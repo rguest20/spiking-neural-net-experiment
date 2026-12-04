@@ -1,4 +1,4 @@
-"""Transfer inspection outcomes between mounts with similar sensory features."""
+"""Experimentally transfer inspection outcomes between similar sensory profiles."""
 
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping

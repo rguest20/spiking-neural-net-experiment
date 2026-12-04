@@ -6,7 +6,7 @@ from copy import deepcopy
 from itertools import product
 
 from brain import MotorController, SpikingLattice, SpikingNode
-from brain.working_memory import RecurrentMemory
+from .scaffolding.working_memory import RecurrentMemory
 
 from .sensorimotor_detour import MOTOR, SEEDS, Detour
 

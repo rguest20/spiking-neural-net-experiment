@@ -7,8 +7,8 @@ from itertools import combinations
 from statistics import mean
 from typing import NamedTuple
 
-from brain.encoding import CompetitiveEncoder
 from brain.lattice import Position
+from .scaffolding.encoding import CompetitiveEncoder
 
 from .association_stress import EMPTY, SEEDS, make_circuit
 

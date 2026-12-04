@@ -18,6 +18,29 @@ CUES = ((0, 0), (0, 1))
 SEEDS = (11, 22, 33, 44, 55)
 
 
+class CueLatchMotorController(MotorController):
+    """Experimental non-neural retention of the latest cue."""
+
+    def __init__(
+        self, lattice: SpikingLattice, motors: tuple[Position, ...], rng: random.Random, *,
+        exploration: float = 0.25, discount: float = 0.8, rate: float = 0.12,
+        memory_cues: frozenset[Position] = frozenset(),
+    ):
+        super().__init__(lattice, motors, rng, exploration=exploration, discount=discount, rate=rate)
+        self.memory_cues = memory_cues
+        self.context: set[Position] = set()
+
+    def reset(self):
+        self.context.clear()
+        super().reset()
+
+    def act(self, sensory: set[Position], *, learning: bool) -> int | None:
+        cue = sensory & self.memory_cues
+        if cue:
+            self.context = cue
+        return super().act(sensory | self.context, learning=learning)
+
+
 def move(position: Position, action: int) -> Position:
     row, col = position
     dr, dc = MOVES[action]
@@ -49,7 +72,7 @@ class Detour:
         return -0.03 if self.steps == 5 else 0
 
 
-def make_brain(rng: random.Random, *, memory: bool, discount: float = 0.9) -> MotorController:
+def make_brain(rng: random.Random, *, memory: bool, discount: float = 0.9) -> CueLatchMotorController:
     nodes = {motor: SpikingNode((), threshold=0.04) for motor in MOTOR}
     for cue in CUES:
         nodes[cue] = SpikingNode(())
@@ -67,7 +90,7 @@ def make_brain(rng: random.Random, *, memory: bool, discount: float = 0.9) -> Mo
                 node = nodes[cue]
                 node.neighbours += (relay,)
                 node.forge_link(relay, 0.6, plastic=False)
-    return MotorController(
+    return CueLatchMotorController(
         SpikingLattice(nodes=nodes), MOTOR, rng, exploration=0.4, discount=discount, rate=0.08,
         memory_cues=frozenset(CUES) if memory else frozenset(),
     )
@@ -83,8 +106,8 @@ def episode(brain: MotorController, world: Detour, *, training: bool) -> bool:
             return reward > 0
 
 
-def evaluate(brain: MotorController, seed: int) -> int:
-    probe = MotorController(brain.lattice, MOTOR, random.Random(seed), memory_cues=brain.memory_cues)
+def evaluate(brain: CueLatchMotorController, seed: int) -> int:
+    probe = CueLatchMotorController(brain.lattice, MOTOR, random.Random(seed), memory_cues=brain.memory_cues)
     return sum(episode(probe, Detour(goal), training=False) for _ in range(50) for goal in range(2))
 
 

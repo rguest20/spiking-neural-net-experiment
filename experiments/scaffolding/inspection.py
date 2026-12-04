@@ -1,4 +1,4 @@
-"""Learn when a further sensory observation is worth its cost."""
+"""Experimentally learn when a further sensory observation is worth its cost."""
 
 import random
 from collections import defaultdict, deque

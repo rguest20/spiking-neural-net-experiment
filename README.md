@@ -2,7 +2,7 @@
 
 This Python 3.10+ experiment reads a text file, routes pulses through a 3D lattice, and writes a response file. It has no third-party dependencies.
 
-The reusable spiking model lives in `brain/`. The routing model is split by class under `brain/routing/`, with `Node`, `Pulse`, and `Lattice` in separate modules. Runnable demonstrations and benchmarks live in `experiments/`.
+The reusable spiking model lives in `brain/`. The non-spiking routing model lives in `experiments/routing/`. Experimental non-neural orchestration, learned tables, and statistical controls live in `experiments/scaffolding/` or their respective experiments; they are not evidence of neural reasoning.
 
 1. Each input byte activates a node on the first face of a `4 × 16 × 16` lattice. The byte value picks the node and its file offset identifies the pulse.
 2. Each routing node starts with a forward link. At each layer, a pulse can move directly forward or visit one adjacent node before moving forward. The pulse usually follows the highest-weight existing link, breaking ties randomly. During training, each routing decision has a 20% chance of trying a random neighbour instead. The originating node creates the link if it hasn't used that neighbour before. The pulse records every coordinate it visits.
@@ -100,9 +100,9 @@ python3 -m experiments.scale_associations --wide
 python3 -m experiments.scale_associations --fixed-bank
 ```
 
-A beacon provides direction and distance cues in the straight corridor. In the detour, the agent senses nearby exits and sees a brief cue at the start. The brain package handles competition between motor cells, exploration during training, and assigning the final reward to eligible links from earlier actions. [Corridor protocol](EXPERIMENTS.md#learn-a-sensorimotor-loop-from-delayed-reward) · [Detour results](EXPERIMENTS.md#take-a-detour-using-a-remembered-cue)
+A beacon provides direction and distance cues in the straight corridor. In the detour, the agent senses nearby exits and sees a brief cue at the start; an external Python latch retains that cue. The spiking controller handles motor competition, exploration during training, and assigning the final reward to eligible links from earlier actions. [Corridor protocol](EXPERIMENTS.md#learn-a-sensorimotor-loop-from-delayed-reward) · [Detour results](EXPERIMENTS.md#take-a-detour-using-a-remembered-cue)
 
-The selective memory experiment presents five brief signals and uses the final reward to learn which channel to write into a one-bit recurrent circuit. It changes the useful channel after training to test whether the brain can stop selecting an old cue. [Selective memory results](EXPERIMENTS.md#learn-which-signal-to-remember)
+The selective memory experiment presents five brief signals and uses the final reward to learn which channel to write into a one-bit recurrent circuit. Channel selection and its learned values are non-neural experimental scaffolding; the stored bit uses the spiking circuit. The experiment changes the useful channel after training to test adaptation. [Selective memory results](EXPERIMENTS.md#learn-which-signal-to-remember)
 
 The memory overwrite experiment adds a late cue at the junction. A reward-trained spiking gate decides whether to keep the stored bit or write the new one. Writing triggers an inhibitory pulse that interrupts the old recurrent loop. [Overwrite results](EXPERIMENTS.md#learn-when-to-overwrite-working-memory)
 
@@ -119,7 +119,7 @@ python3 -m experiments.sleep_generalization
 python3 -m experiments.sleep_relearning
 ```
 
-During wake, the model records a feature pattern and its later event. During sleep, it groups similar episodes as a batch, keeps fading evidence for features and events, and builds a spiking readout from those summaries. It can recover a feature that previously missed the recall threshold and retire a prediction as new outcomes replace it. [Sleep protocol and results](EXPERIMENTS.md#consolidate-repeated-experiences-during-sleep)
+During wake, the experimental scaffolding records a feature pattern and its later event. During sleep, non-neural code groups episodes, maintains fading evidence, and builds a spiking readout from those summaries. These experiments do not establish neural consolidation. [Sleep protocol and results](EXPERIMENTS.md#consolidate-repeated-experiences-during-sleep)
 
 ## Give the brain a game
 
@@ -134,3 +134,12 @@ python3 -m experiments.games inspection-transfer --seeds 17 --trace
 ```
 
 The games test adaptation to changing food safety, planning with learned dungeon transitions, discovering a partner's signals, and finding a hidden prize by completing a partial cue. [Game mechanics, learning interfaces, and results](GAMES.md)
+
+## Learn hidden sorting rules
+
+```sh
+python3 -m rule_crossing --level 4 --trace
+python3 -m rule_crossing --level 4 --roster
+```
+
+Rule Crossing gives the spiking brain single-feature rules, AND and OR, XOR and XNOR, and relational XOR over pairs of travelers. The brain receives trait spikes and the simulator returns gate feedback. [Simulator interface, levels, and results](rule_crossing/README.md)

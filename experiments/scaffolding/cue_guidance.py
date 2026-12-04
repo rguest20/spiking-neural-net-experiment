@@ -1,4 +1,4 @@
-"""Recall a useful action and its preconditions from a partially visible cue."""
+"""Experimental recall of a useful action and its preconditions from a visible cue."""
 
 import json
 

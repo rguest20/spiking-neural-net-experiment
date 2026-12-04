@@ -4,10 +4,10 @@ import random
 from dataclasses import dataclass, replace
 from itertools import combinations
 
-from brain.action_memory import ActionMemory
-from brain.cue_guidance import CueGuide
-from brain.planning import Mode, Observation, PlanningBrain, Transition
-from brain.sleep import SleepMemory
+from experiments.scaffolding.action_memory import ActionMemory
+from experiments.scaffolding.cue_guidance import CueGuide
+from experiments.scaffolding.planning import Mode, Observation, PlanningBrain, Transition
+from experiments.scaffolding.sleep import SleepMemory
 
 
 ROOMS = {"courtyard": (0, 0), "hallway": (0, 1), "vault": (0, 2), "garden": (1, 1)}

@@ -1,8 +1,8 @@
 import random
 import unittest
 
-from brain.inspection import Inspection, InspectionPolicy
-from brain.inspection_transfer import InspectionTransfer
+from experiments.scaffolding.inspection import Inspection, InspectionPolicy
+from experiments.scaffolding.inspection_transfer import InspectionTransfer
 
 
 class InspectionPolicyTest(unittest.TestCase):

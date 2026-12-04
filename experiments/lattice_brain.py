@@ -6,7 +6,7 @@ import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from brain.routing import Lattice, Pulse, SHAPE
+from .routing import Lattice, Pulse, SHAPE
 
 VOWELS = b"AEIOUaeiou"
 

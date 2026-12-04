@@ -4,8 +4,8 @@ import argparse
 import random
 from dataclasses import dataclass, field
 
-from brain.routing import SHAPE, Lattice
-from brain.types import Coordinate, RouteWeights
+from .routing import SHAPE, Lattice
+from .routing.types import Coordinate, RouteWeights
 
 
 @dataclass

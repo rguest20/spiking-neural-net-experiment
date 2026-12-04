@@ -1,4 +1,4 @@
-"""Keep contradictory outcomes available until the next consolidation."""
+"""Experimentally keep contradictory outcomes available until consolidation."""
 
 from collections.abc import Hashable
 

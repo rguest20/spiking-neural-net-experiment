@@ -1,4 +1,4 @@
-"""Shared coordinate and learned-route types."""
+"""Coordinate and learned-route types for the routing experiment."""
 
 from typing import TypeAlias
 

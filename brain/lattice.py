@@ -1,15 +1,11 @@
-"""Test whether overlapping experiences produce associative recall in a spiking lattice."""
+"""Spiking nodes, synapses, and lattice activity propagation."""
 
-import argparse
-import json
-from copy import deepcopy
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 
 
 Position = tuple[int, int]
 ROWS, COLUMNS = 4, 12
-STIMULI = {name: {(1, col), (2, col)} for col, name in enumerate("ABCD", start=1)}
 
 
 @dataclass
@@ -102,6 +98,7 @@ class SpikingLattice:
         if not 0 <= retention_floor < 0.65:
             raise ValueError("retention floor must be between 0 and 0.65")
         self.spikes: set[Position] = set()
+        self.last_drive: dict[Position, float] = {}
         self.eligibility: dict[Position, float] = {}
         self.pending: set[Position] | None = set() if sparse else None
         self.global_learners: set[Position] = set()
@@ -137,6 +134,7 @@ class SpikingLattice:
 
     def reset_activity(self, *, preserve: frozenset[Position] = frozenset()):
         self.spikes.intersection_update(preserve)
+        self.last_drive.clear()
         self.eligibility.clear()
         positions = self.nodes if self.pending is None else self.pending
         for position in positions:
@@ -150,6 +148,7 @@ class SpikingLattice:
     def tick(
         self, stimulus: set[Position] | None = None, *, learning: bool = False,
         competition: tuple[Position, ...] = (),
+        currents: Mapping[Position, float] | None = None,
     ) -> set[Position]:
         drive = dict.fromkeys(stimulus or (), 1.25)
         for source in sorted(self.spikes):
@@ -161,6 +160,10 @@ class SpikingLattice:
                 for target in fanout.targets:
                     if target != fanout.exempt:
                         drive[target] = drive.get(target, 0.0) + fanout.weight
+        if currents:
+            for target, current in currents.items():
+                drive[target] = drive.get(target, 0.0) + current
+        self.last_drive = drive
         available = (position for position in competition if not self.nodes[position].refractory)
         winner = max(
             available, key=lambda position: self.nodes[position].potential * 0.6 + drive.get(position, 0.0),
@@ -191,68 +194,6 @@ class SpikingLattice:
             self.eligibility[position] = 1.0
         return self.spikes.copy()
 
-    def train(self, experiences: tuple[str, ...], repeats: int):
-        for _ in range(repeats):
-            for experience in experiences:
-                self.reset_activity()
-                self.tick(set().union(*(STIMULI[name] for name in experience)), learning=True)
-
     def probe(self, stimulus: set[Position], ticks: int = 6) -> list[set[Position]]:
         self.reset_activity()
         return [self.tick(stimulus)] + [self.tick() for _ in range(ticks - 1)]
-
-
-def experiment(repeats: int):
-    untrained = SpikingLattice()
-    unpaired = SpikingLattice()
-    unpaired.train(("A", "B", "B", "C"), repeats)
-    first_pair = SpikingLattice()
-    first_pair.train(("AB",), repeats)
-    paired = SpikingLattice()
-    paired.train(("AB", "BC"), repeats)
-
-    cut = deepcopy(paired)
-    for source in STIMULI["B"]:
-        for target in STIMULI["C"]:
-            cut.nodes[source].links.pop(target, None)
-
-    return [
-        ("Untrained, cue A", untrained.probe(STIMULI["A"])),
-        ("Unpaired training, cue A", unpaired.probe(STIMULI["A"])),
-        ("A+B training, cue A", first_pair.probe(STIMULI["A"])),
-        ("A+B and B+C training, cue A", paired.probe(STIMULI["A"])),
-        ("A+B and B+C training, cue C", paired.probe(STIMULI["C"])),
-        ("A+B and B+C training, unrelated cue D", paired.probe(STIMULI["D"])),
-        ("A+B and B+C training, one cell of A", paired.probe({min(STIMULI["A"])})),
-        ("B→C links removed, cue A", cut.probe(STIMULI["A"])),
-    ]
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repeats", type=int, default=8, help="presentations of each training experience")
-    parser.add_argument("--trace", type=Path, help="optional JSON file of every spike in each probe")
-    args = parser.parse_args()
-    if args.repeats < 1:
-        parser.error("repeats must be positive")
-
-    results = experiment(args.repeats)
-    print("| Probe | Full patterns firing at ticks 0, 1, 2, 3, 4, 5 |")
-    print("| --- | --- |")
-    for name, trace in results:
-        activity = ["+".join(name for name, cells in STIMULI.items() if cells <= spikes) or "–" for spikes in trace]
-        print(f"| {name} | {', '.join(activity)} |")
-    if args.trace:
-        data = {
-            "shape": [ROWS, COLUMNS],
-            "stimuli": {name: sorted(cells) for name, cells in STIMULI.items()},
-            "probes": {name: [sorted(tick) for tick in trace] for name, trace in results},
-        }
-        try:
-            args.trace.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        except OSError as error:
-            parser.error(str(error))
-
-
-if __name__ == "__main__":
-    main()

@@ -5,8 +5,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from math import isfinite
 
-from .competition import build_competition
-from .lattice import Position, SpikingLattice, SpikingNode
+from brain.competition import build_competition
+from brain.lattice import Position, SpikingLattice, SpikingNode
 
 
 @dataclass

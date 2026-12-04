@@ -2,8 +2,8 @@
 
 import random
 
-from brain.action_memory import ActionMemory
-from brain.sleep import SleepMemory
+from experiments.scaffolding.action_memory import ActionMemory
+from experiments.scaffolding.sleep import SleepMemory
 
 
 CHIRPS = ("chirp_1", "chirp_2", "chirp_3")

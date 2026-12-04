@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from ..types import Coordinate
+from .types import Coordinate
 
 
 @dataclass

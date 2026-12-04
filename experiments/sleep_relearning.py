@@ -3,7 +3,7 @@
 import random
 from itertools import permutations
 
-from brain import SleepMemory
+from .scaffolding.sleep import SleepMemory
 
 
 def reordered_batch() -> tuple[int, int]:

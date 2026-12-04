@@ -3,8 +3,8 @@
 import random
 from collections import Counter
 
-from brain.sleep import SleepMemory
-from brain.wake_memory import WakeVeto
+from experiments.scaffolding.sleep import SleepMemory
+from experiments.scaffolding.wake_memory import WakeVeto
 
 
 SPECIES = (

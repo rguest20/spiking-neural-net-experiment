@@ -3,11 +3,11 @@
 from dataclasses import dataclass
 from itertools import product
 
-from brain.action_memory import ActionMemory
-from brain.inspection import Inspection, InspectionPolicy
-from brain.inspection_transfer import InspectionTransfer
-from brain.planning import PlanningBrain
-from brain.sleep import SleepMemory
+from experiments.scaffolding.action_memory import ActionMemory
+from experiments.scaffolding.inspection import Inspection, InspectionPolicy
+from experiments.scaffolding.inspection_transfer import InspectionTransfer
+from experiments.scaffolding.planning import PlanningBrain
+from experiments.scaffolding.sleep import SleepMemory
 
 from .context_doors import KEYS
 from .distractors import THRESHOLDS

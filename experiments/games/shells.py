@@ -3,7 +3,7 @@
 import random
 from collections import Counter
 
-from brain.sleep import SleepMemory
+from experiments.scaffolding.sleep import SleepMemory
 
 
 CALIBRATED_THRESHOLDS = (0.75, 1.05, 1.30, 1.55, 1.80, 2.05, 2.30, 2.55, 2.80)

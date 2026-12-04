@@ -1,4 +1,4 @@
-"""Plan from consolidated transitions and update a model during wakefulness."""
+"""Experimental planning from consolidated transitions and wake observations."""
 
 import json
 import random

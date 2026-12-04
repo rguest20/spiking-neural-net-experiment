@@ -1,4 +1,4 @@
-"""Select sensory marks using their ability to predict action outcomes."""
+"""Experimentally select sensory marks by their ability to predict action outcomes."""
 
 from collections import Counter, defaultdict
 

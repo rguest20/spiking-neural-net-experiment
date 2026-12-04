@@ -1,4 +1,4 @@
-"""Action-specific sleep memories for predicting consequences and choosing moves."""
+"""Experimental action-specific memories for predicting consequences and choosing moves."""
 
 import random
 from collections.abc import Callable

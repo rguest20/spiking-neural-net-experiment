@@ -5,17 +5,26 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
-from brain import ROWS, COLUMNS, STIMULI, SpikingLattice
+from brain import ROWS, COLUMNS, SpikingLattice
+
+STIMULI = {name: {(1, col), (2, col)} for col, name in enumerate("ABCD", start=1)}
+
+
+def train(lattice: SpikingLattice, experiences: tuple[str, ...], repeats: int):
+    for _ in range(repeats):
+        for experience in experiences:
+            lattice.reset_activity()
+            lattice.tick(set().union(*(STIMULI[name] for name in experience)), learning=True)
 
 
 def experiment(repeats: int):
     untrained = SpikingLattice()
     unpaired = SpikingLattice()
-    unpaired.train(("A", "B", "B", "C"), repeats)
+    train(unpaired, ("A", "B", "B", "C"), repeats)
     first_pair = SpikingLattice()
-    first_pair.train(("AB",), repeats)
+    train(first_pair, ("AB",), repeats)
     paired = SpikingLattice()
-    paired.train(("AB", "BC"), repeats)
+    train(paired, ("AB", "BC"), repeats)
 
     cut = deepcopy(paired)
     for source in STIMULI["B"]:

@@ -2,7 +2,9 @@
 
 import argparse
 
-from brain import STIMULI, SpikingLattice
+from brain import SpikingLattice
+
+from .associative_lattice import STIMULI, train
 
 
 def active_patterns(lattice: SpikingLattice, cue: str) -> list[str]:
@@ -28,11 +30,11 @@ def run(repeats: int, gap: int, refresh: int):
         for rule_name, floor, protect_used, protection_rate, global_decay in rules:
             lattice = SpikingLattice(retention_floor=floor, protect_used=protect_used,
                                      protection_rate=protection_rate, global_decay=global_decay)
-            lattice.train(tuple(schedule), 1)
+            train(lattice, tuple(schedule), 1)
             before_gap = active_patterns(lattice, "A")
-            lattice.train(tuple("CD" for _ in range(gap)), 1)
+            train(lattice, tuple("CD" for _ in range(gap)), 1)
             after_gap = active_patterns(lattice, "A")
-            lattice.train(tuple("AB" for _ in range(refresh)), 1)
+            train(lattice, tuple("AB" for _ in range(refresh)), 1)
             after_refresh = active_patterns(lattice, "A")
             links = sum(len(node.links) for node in lattice.nodes.values())
             results.append((schedule_name, rule_name, before_gap, after_gap, after_refresh, links))

@@ -3,9 +3,9 @@
 import random
 from dataclasses import dataclass
 
-from brain.action_memory import ActionMemory
-from brain.planning import Observation, PlanningBrain, Transition
-from brain.sleep import SleepMemory
+from experiments.scaffolding.action_memory import ActionMemory
+from experiments.scaffolding.planning import Observation, PlanningBrain, Transition
+from experiments.scaffolding.sleep import SleepMemory
 
 
 KEYS = ("bronze", "glass", "iron")

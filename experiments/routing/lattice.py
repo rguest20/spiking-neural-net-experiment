@@ -5,9 +5,9 @@ import math
 import random
 from pathlib import Path
 
-from ..types import Coordinate, RouteWeights
 from .node import Node
 from .pulse import Pulse
+from .types import Coordinate, RouteWeights
 
 
 SHAPE = (4, 16, 16)

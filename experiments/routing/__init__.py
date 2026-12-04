@@ -1,4 +1,4 @@
-"""Pulse-routing model components."""
+"""Experimental non-spiking pulse-routing model components."""
 
 from .lattice import Lattice, MEMORY_POSITION, SHAPE
 from .node import Node

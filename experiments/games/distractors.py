@@ -3,10 +3,10 @@
 import random
 from dataclasses import dataclass
 
-from brain.action_memory import ActionMemory
-from brain.context_attention import ContextAttention
-from brain.planning import Observation, PlanningBrain, Transition
-from brain.sleep import SleepMemory
+from experiments.scaffolding.action_memory import ActionMemory
+from experiments.scaffolding.context_attention import ContextAttention
+from experiments.scaffolding.planning import Observation, PlanningBrain, Transition
+from experiments.scaffolding.sleep import SleepMemory
 
 from .context_doors import DOOR, KEYS, OPEN
 from .signaling import CHIRPS

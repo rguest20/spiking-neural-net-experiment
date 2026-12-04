@@ -1,18 +1,28 @@
 """Motor competition, exploration, and eligibility for environmental rewards."""
 
 import random
+from typing import Protocol
 
 from .lattice import Position, SpikingLattice
-from .memory_gate import SynapticWriteGate
-from .working_memory import RecurrentMemory
+
+
+class MemoryInterface(Protocol):
+    cells: frozenset[Position]
+
+    def reset(self) -> None: ...
+
+    def prepare(
+        self, lattice: SpikingLattice, sensory: set[Position], rng: random.Random, *, learning: bool,
+    ) -> set[Position]: ...
+
+    def feedback(self, reward: float) -> None: ...
 
 
 class MotorController:
     def __init__(
         self, lattice: SpikingLattice, motors: tuple[Position, ...], rng: random.Random,
         *, exploration: float = 0.25, discount: float = 0.8, rate: float = 0.12,
-        memory_cues: frozenset[Position] = frozenset(),
-        memory: RecurrentMemory | SynapticWriteGate | None = None,
+        memory: MemoryInterface | None = None,
         continuous: bool = False,
     ):
         self.lattice = lattice
@@ -21,24 +31,18 @@ class MotorController:
         self.exploration = exploration
         self.discount = discount
         self.rate = rate
-        self.memory_cues = memory_cues
         self.memory = memory
         self.continuous = continuous
-        self.context: set[Position] = set()
         self.eligibility: dict[tuple[Position, Position], float] = {}
 
     def reset(self):
-        self.context.clear()
         self.eligibility.clear()
         self.lattice.reset_activity()
         if self.memory is not None:
             self.memory.reset()
 
     def act(self, sensory: set[Position], *, learning: bool) -> int | None:
-        cue = sensory & self.memory_cues
-        if cue:
-            self.context = cue
-        inputs = sensory | self.context
+        inputs = sensory.copy()
         if not self.continuous:
             self.lattice.reset_activity(preserve=self.memory.cells if self.memory is not None else frozenset())
         if self.memory is not None:

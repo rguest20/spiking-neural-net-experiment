@@ -6,7 +6,7 @@ import random
 from collections import Counter
 from itertools import combinations
 
-from brain import SleepMemory
+from .scaffolding.sleep import SleepMemory
 
 
 Landmark = tuple[str, int, int]

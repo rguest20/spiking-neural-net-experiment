@@ -1,4 +1,4 @@
-"""A sparse encoder with independent winner-take-all feature pools."""
+"""An experimental sparse encoder with independent winner-take-all feature pools."""
 
 import math
 import random

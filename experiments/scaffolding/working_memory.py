@@ -2,7 +2,7 @@
 
 import random
 
-from .lattice import Position, SpikingLattice, SpikingNode
+from brain.lattice import Position, SpikingLattice, SpikingNode
 
 
 class RecurrentMemory:
