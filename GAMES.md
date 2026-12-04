@@ -205,3 +205,136 @@ The first probe freezes feedback on the held-out mounts. The same controllers th
 | Random inspection | 431/960 · 0.249 | 427/960 · 0.245 | 418/960 · 0.235 |
 
 The table shows first-try openings and net points per visit across the twelve seeds. Before feedback, the learned filter used 816 inspections and the all-feature version used 900. That saved enough inspection cost to give the learned filter a higher net score despite six fewer openings. After local practice the all-feature version had the higher score. When recall was quiet, the feature selector kept seat observations across all seeds and bevel observations on three seeds. It discarded depth, paint, and trim. Depth affects the helpful angle through its interaction with bevel, so a marginal relevance filter can discard a useful feature. When the held-out cues agreed, all controllers opened 960/960 locks with zero inspections.
+
+## Relational and delayed comparison games
+
+```sh
+python3 -m experiments.relational_games --seeds 17 19 23 --episodes 512 --hidden 32
+python3 -m experiments.relational_games --game matching two-trait --seeds 17 19 23 --comparison-cues
+python3 -m experiments.relational_games --game delayed --seeds 17 19 23 --delay 2
+```
+
+[These experiments](experiments/relational_games.py) use raw observations and scalar feedback; the hidden rules are used only to sample, reward, and score. Each game and seed starts with a fresh circuit, so transfer or retention across games is not tested. Evaluation freezes weights and includes untrained and random-action controls. The optional `--comparison-cues` supplies externally computed same/different signals to paired games as a control, not as evidence of neural comparison.
+
+- **Matching:** choose whether a hidden trait is the same across two travelers. Practice and evaluation contain equal numbers of matches and mismatches.
+- **Two-trait:** choose whether both hidden traits match. Each pool is balanced between both matching and at least one differing.
+- **Reversal:** train matching, reverse the action outcomes, and restore the original rule. Before and after each phase, score the active rule on the same held-out parties; also probe the original rule. This is an unannounced reversal, not a test of retaining two independently cued rules.
+- **Delayed:** show one of 12 symbols, wait for blank ticks, and show another through the same sensory cells. The environment scores same or different. Matched and mismatched trials are sampled equally during training. Evaluation holds out four identical and four unordered distinct symbol pairs; both presentation orders are absent from practice. Every symbol appears in practice.
+
+The paired games sample balanced hidden relation rows using the Rule Crossing simulator. Practice and held-out **full traveler pairs** are disjoint, including reversed order, but individual trait values and their combinations may overlap. Swapped probes reverse held-out travelers. They do not establish transfer to new trait values or new hidden rules.
+
+The delayed game uses a separate, fixed feed-forward spiking circuit and the existing motor reward rule. It resets between trials, not between the two observations, but has no recurrent connections. It is not the same controller used for the paired games. Its first-value sensitivity reports the number of second symbols for which changing the first symbol changes the frozen action, with exploration RNG controlled. This is an output probe, not proof of an internal memory representation. A missing motor spike counts as incorrect. Practice scores are split by class because the number of distinct practice pairs differs between classes.
+
+### Exploratory results
+
+With the commands above, each seed received 512 rewards per game or reversal phase. Totals below combine seeds 17, 19, and 23; they are held-out scores after training. They are small exploratory probes, not a fresh final test set.
+
+| Game | Untrained | Random | Raw trained | Comparison-cue control |
+| --- | ---: | ---: | ---: | ---: |
+| Matching | 94/192 | 91/192 | 93/192 | 192/192 |
+| Two-trait | 45/96 | 47/96 | 53/96 | 92/96 |
+| Delayed | 11/24 | 11/24 | 12/24 | not supplied |
+
+Despite raw matching practice reaching 336/384, held-out matching was near chance. Two-trait practice reached 190/192 while held-out performance was 53/96. Swapped held-out scores were 113/192 and 46/96 respectively. The comparison-cue results demonstrate use of externally supplied relations, not discovery of them.
+
+In the reversal game, the switched rule scored 99/192 immediately after the switch and 103/192 after retraining. On return to the original rule, it scored 89/192 before retraining and 113/192 afterward. These results do not establish robust adaptation or retention. In delayed matching, trained outputs depended on the first symbol for 2, 0, and 0 of 12 second-symbol choices across the three seeds. The circuit did not demonstrate reliable delayed comparison. The separate circuit and small held-out set limit comparisons with the paired games.
+
+### Fixed recurrent connections
+
+```sh
+python3 -m experiments.recurrent_memory --seeds 101 103 107 109 113 127 --episodes 2048 --delay 2
+python3 -m experiments.recurrent_memory --seeds 101 103 107 109 113 127 --episodes 2048 --delay 5
+```
+
+The [recurrent experiment](experiments/recurrent_memory.py) tests whether activity from the first input can persist and support delayed matching. It uses the same delayed-game split, raw sensory cells, reward schedule, hidden and motor populations, initial sensory-to-hidden and motor weights, and trial budget for both conditions. The recurrent condition adds sparse, randomly chosen, fixed signed connections between hidden neurons. The wiring does not depend on symbol identity or the matching rule. Only motor links learn from reward; the recurrent connections do not learn. The post-training ablation temporarily zeros those links and repeats the frozen held-out probe.
+
+For each first symbol, the activity probe records hidden spikes immediately before the second observation. The table counts symbols producing at least one hidden spike; distinct spike patterns are also reported by the command. This does not measure subthreshold potentials, nor does it prove the retained activity is used to compare inputs. Each seed has only eight held-out pairs, so these results remain exploratory.
+
+| Blank ticks | Condition | Untrained | Random | Trained held-out | Reversed order | After recurrence ablation | First symbols with pre-second hidden spikes |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | No recurrence | 21/48 | 25/48 | 21/48 | 22/48 | not applicable | 0/72 |
+| 2 | Recurrent | 21/48 | 25/48 | 23/48 | 20/48 | 23/48 | 72/72 |
+| 5 | No recurrence | 21/48 | 25/48 | 18/48 | 19/48 | not applicable | 0/72 |
+| 5 | Recurrent | 21/48 | 25/48 | 22/48 | 23/48 | 22/48 | 21/72 |
+
+At two ticks, each recurrent circuit produced 12 distinct pre-second spike patterns for the 12 first symbols; the non-recurrent circuits produced one empty pattern. Activity decayed more often by five ticks. Neither condition reliably learned delayed comparison, and removing recurrence after training did not reduce the aggregate held-out score. These results support transient input-dependent activity, not successful neural comparison or a causal improvement in performance. The simultaneous-traveler games and cross-task retention were not tested by this experiment.
+
+### Reward-modulated recurrent plasticity
+
+```sh
+python3 -m experiments.reward_recurrence --seeds 281 283 293 307 311 313 --episodes 2048 --delay 2
+python3 -m experiments.reward_recurrence --seeds 281 283 293 307 311 313 --episodes 2048 --delay 5
+```
+
+The [reward-trace lattice](brain/reward_plasticity.py) tracks recent presynaptic spikes and postsynaptic spikes on existing recurrent links. Each trace decays by 0.8 per tick and is capped at one. Positive reward increases an eligible link's magnitude; negative reward decreases it, at rate 0.01, with fixed polarity and magnitude bounded by one. This is a general local co-activity rule; it does not calculate whether symbols match. Updates are applied in batches of 16 trials, including the final partial batch.
+
+The [experiment](experiments/reward_recurrence.py) compares identical initial circuits and input schedules with fixed recurrent weights, actual reward-gated recurrent weights, and rewards shuffled across each batch before updating recurrent weights. Motor links receive actual reward online in all conditions. Each condition generates its own rewards from its own actions, so the shuffled control preserves its batch's reward counts but is not a replay of another condition's feedback. The game supplies only raw symbols and outcomes.
+
+Frozen probes include held-out pairs, reversed order, and post-training recurrent-link ablation. A diagnostic varies the first symbol while holding the second fixed and counts how many second symbols produce different hidden spike patterns immediately after the second input. This external diagnostic does not train the circuit or establish that a comparison was learned.
+
+| Blank ticks | Recurrent learning | Untrained | Random | Held-out | Reversed | Ablated |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | Fixed | 24/48 | 24/48 | 21/48 | 21/48 | 23/48 |
+| 2 | Reward | 24/48 | 24/48 | 20/48 | 21/48 | 25/48 |
+| 2 | Shuffled reward | 24/48 | 24/48 | 21/48 | 21/48 | 25/48 |
+| 5 | Fixed | 24/48 | 24/48 | 18/48 | 20/48 | 20/48 |
+| 5 | Reward | 24/48 | 24/48 | 20/48 | 19/48 | 23/48 |
+| 5 | Shuffled reward | 24/48 | 24/48 | 20/48 | 16/48 | 22/48 |
+
+Across the six seeds, all 964 recurrent links changed in each plastic condition, but none changed in the fixed condition. At two ticks, mean absolute changes were approximately 0.414 with actual reward and 0.319 with shuffled reward. The hidden post-second diagnostic was sensitive to the first input for all 72 second-symbol probes even before training, in all conditions. At five ticks, pre-second spikes occurred for 22/72 first-symbol presentations with fixed weights, 47/72 with reward, and 66/72 with shuffled reward.
+
+The reward-gated rule changed synapses but did not outperform the controls on held-out matching. For two-tick practice, its frozen policy chose correctly for 48/48 same-symbol pairs but only 71/372 different-symbol pairs. The small test sets, fixed sensory-to-hidden weights, and this particular eligibility rule limit the conclusion: the experiment does not show that recurrent plasticity generally cannot work. It also does not test transfer, retention across games, or Level 4 with simultaneous travelers.
+
+### Activity-dependent neuronal context
+
+```sh
+python3 -m experiments.context_adaptation --seeds 331 337 347 349 353 359 --episodes 2048 --delay 2
+python3 -m experiments.context_adaptation --seeds 331 337 347 349 353 359 --episodes 2048 --delay 5
+```
+
+In the opt-in [node mechanism](brain/lattice.py), each spike adds 0.5 to that node's adaptation state. At every tick, including refractory ticks, the state decays by a factor of 0.8; values below 0.000001 are cleared. The state increases the firing threshold, temporarily changing how the node responds to subsequent drive. It depends only on the node's own spikes, not symbol identities, match labels, or game rules. Adaptation is disabled by default; activity reset clears it except for explicitly preserved nodes.
+
+The [experiment](experiments/context_adaptation.py) applies adaptation to hidden nodes of the fixed recurrent circuit. Its fixed-threshold control has identical initial wiring and weights, the same raw input and trial schedule, and the same motor-learning budget. Feedback is an external outcome signal; only motor links learn from it. The threshold state is neural activity, not an external comparison. The ablation sets the adaptation rate to zero while running a reset, frozen held-out probe after training, then restores it. It changes inference dynamics, not the previously learned motor weights.
+
+| Blank ticks | Condition | Untrained | Random | Held-out | Reversed order | Adaptation ablated |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | Fixed threshold | 23/48 | 25/48 | 25/48 | 25/48 | not applicable |
+| 2 | Adaptive threshold | 23/48 | 25/48 | 18/48 | 20/48 | 20/48 |
+| 5 | Fixed threshold | 23/48 | 25/48 | 21/48 | 21/48 | not applicable |
+| 5 | Adaptive threshold | 23/48 | 25/48 | 18/48 | 18/48 | 20/48 |
+
+At both delays, the adaptive circuits retained nonzero hidden-node adaptation for all 72 first-symbol presentations, with 12 distinct adaptation patterns per seed. This is a measurement of local state, not evidence that the network learned a comparison. The post-second hidden spikes varied with the first symbol for all 72 second-symbol probes in both conditions even before training. At two ticks, the trained action changed with the first symbol for 67/72 second-symbol probes with adaptation versus 22/72 with fixed thresholds. Despite this increased sensitivity, adaptive held-out matching was worse, and disabling adaptation after training did not lower aggregate performance. Adaptive practice scores at two ticks were 45/48 same-symbol and 166/372 different-symbol pairs.
+
+These are exploratory results from six seeds and eight held-out unordered pairs per seed, using one adaptation setting. They do not establish that activity-dependent context generally cannot help. This experiment did not test transfer, retention across games, or Level 4 with simultaneous travelers.
+
+### Reward-modulated sensory connections
+
+```sh
+python3 -m experiments.sensory_plasticity --seeds 367 373 379 383 389 397 --episodes 2048 --delay 2
+python3 -m experiments.sensory_plasticity --seeds 367 373 379 383 389 397 --episodes 2048 --delay 5
+```
+
+The [experiment](experiments/sensory_plasticity.py) tests whether fixed sensory-to-hidden connections limit delayed matching. For each seed it compares fixed sensory weights, reward-modulated weights, and rewards shuffled across each batch, both with and without the activity-dependent threshold mechanism above. Conditions start with identical sensory, recurrent, and motor weights and use the same presentation schedule and 2,048-trial budget. Each condition generates its own rewards through its actions, so feedback can differ between conditions. The shuffled control reassigns its own rewards within each batch; motor connections still receive actual rewards in every condition.
+
+The sensory learning rule reuses [reward eligibility](brain/reward_plasticity.py): local presynaptic and postsynaptic spikes create decaying traces, and scalar outcome reward adjusts eligible weights in batches of 16. It does not receive a match label, symbol comparison, or inferred rule. The sensory links have their original initial range of 0.25–1.25, so this experiment sets the generic magnitude bound to 1.25 instead of the existing default of 1.0; initial weights are not rescaled. Fixed recurrent links remain unchanged. The environment generates raw observations and scores actions; it does not supply a solution to the network.
+
+Scores use eight held-out unordered pairs per seed, four matching and four different; the individual symbols also appear in practice. Evaluation freezes learning, includes reversed input order, and counts missing actions as incorrect. The restored-sensory probe temporarily replaces learned sensory weights with their initial values while retaining the trained motor weights, then restores the learned sensory weights; it tests their effect at inference, not the effect of having trained with them. Random actions scored 25/48, and each untrained condition scored 21/48.
+
+| Blank ticks | Threshold | Sensory learning | Held-out | Abstentions | Reversed | Initial sensory weights restored |
+| ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 2 | Fixed | Fixed | 22/48 | 0/48 | 23/48 | 22/48 |
+| 2 | Fixed | Reward | 4/48 | 20/48 | 4/48 | 23/48 |
+| 2 | Fixed | Shuffled reward | 24/48 | 0/48 | 26/48 | 22/48 |
+| 2 | Adaptive | Fixed | 21/48 | 0/48 | 24/48 | 21/48 |
+| 2 | Adaptive | Reward | 13/48 | 4/48 | 12/48 | 21/48 |
+| 2 | Adaptive | Shuffled reward | 20/48 | 0/48 | 20/48 | 19/48 |
+| 5 | Fixed | Fixed | 21/48 | 0/48 | 20/48 | 21/48 |
+| 5 | Fixed | Reward | 12/48 | 12/48 | 13/48 | 24/48 |
+| 5 | Fixed | Shuffled reward | 23/48 | 0/48 | 21/48 | 23/48 |
+| 5 | Adaptive | Fixed | 19/48 | 0/48 | 15/48 | 19/48 |
+| 5 | Adaptive | Reward | 23/48 | 0/48 | 20/48 | 22/48 |
+| 5 | Adaptive | Shuffled reward | 21/48 | 0/48 | 17/48 | 22/48 |
+
+At two ticks, fixed-threshold reward learning scored below its fixed-weight control on every seed. It changed all 2,304 sensory links across the six seeds and had mean absolute change 0.260; the shuffled control changed 2,300 links, with mean absolute change 0.149. Restoring the initial sensory weights increased the reward condition's score from 4/48 to 23/48, while its 20 abstentions account for some, not all, of its errors. With adaptive thresholds at five ticks, reward learning scored 23/48 versus 19/48 fixed and 21/48 shuffled, but the random control scored 25/48 and restoring initial sensory weights scored 22/48.
+
+This particular local learning rule did not establish reliable matching or show that fixed sensory weights are the limiting factor. The small held-out sets, one plasticity setting, and fixed recurrent weights limit the conclusion; other general-purpose rules may behave differently. These probes do not test unseen symbols, transfer, cross-game retention, or Level 4 with simultaneous travelers.

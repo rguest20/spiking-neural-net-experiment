@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from math import isfinite
 
 
 Position = tuple[int, int]
@@ -40,6 +41,15 @@ class SpikingNode:
     threshold: float = 1.0
     refractory_ticks: int = 2
     fanout: InhibitoryFanout | None = None
+    adaptation_rate: float = 0.0
+    adaptation_decay: float = 0.8
+    adaptation: float = field(default=0.0, init=False)
+
+    def __post_init__(self):
+        if not isfinite(self.adaptation_rate) or self.adaptation_rate < 0:
+            raise ValueError("adaptation rate must be finite and nonnegative")
+        if not 0 <= self.adaptation_decay < 1:
+            raise ValueError("adaptation decay must be in [0, 1)")
 
     def forge_link(self, target: Position, weight: float, *, plastic: bool = True):
         if target not in self.neighbours:
@@ -47,14 +57,18 @@ class SpikingNode:
         self.links.setdefault(target, Synapse(weight, plastic))
 
     def integrate(self, drive: float, *, inhibited: bool = False) -> bool:
+        self.adaptation *= self.adaptation_decay
+        if self.adaptation < 1e-6:
+            self.adaptation = 0.0
         if self.refractory:
             self.refractory -= 1
             return False
         self.potential = max(0.0, self.potential * 0.6 + drive)
-        if inhibited or self.potential < self.threshold:
+        if inhibited or self.potential < self.threshold + self.adaptation:
             return False
         self.potential = 0.0
         self.refractory = self.refractory_ticks
+        self.adaptation += self.adaptation_rate
         return True
 
     def learn(self, spikes: set[Position], excitatory_spikes: set[Position], fired: bool, trace: float):
@@ -105,7 +119,8 @@ class SpikingLattice:
         if nodes is not None:
             self.nodes = nodes
             if self.pending is not None:
-                self.pending.update(position for position, node in nodes.items() if node.potential or node.refractory)
+                self.pending.update(position for position, node in nodes.items()
+                                    if node.potential or node.refractory or node.adaptation)
                 self.global_learners.update(position for position, node in nodes.items() if node.global_decay)
             return
         self.nodes: dict[Position, SpikingNode] = {}
@@ -142,6 +157,7 @@ class SpikingLattice:
                 node = self.nodes[position]
                 node.potential = 0.0
                 node.refractory = 0
+                node.adaptation = 0.0
         if self.pending is not None:
             self.pending.intersection_update(preserve)
 
@@ -178,7 +194,7 @@ class SpikingLattice:
             inhibited = position in losers
             if node.integrate(0.0 if inhibited else drive.get(position, 0.0), inhibited=inhibited):
                 next_spikes.add(position)
-            if self.pending is not None and (node.potential or node.refractory):
+            if self.pending is not None and (node.potential or node.refractory or node.adaptation):
                 next_pending.add(position)
         self.spikes = next_spikes
         if self.pending is not None:

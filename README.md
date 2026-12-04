@@ -143,3 +143,18 @@ python3 -m rule_crossing --level 4 --roster
 ```
 
 Rule Crossing gives the spiking brain single-feature rules, AND and OR, XOR and XNOR, and relational XOR over pairs of travelers. The brain receives trait spikes and the simulator returns gate feedback. [Simulator interface, levels, and results](rule_crossing/README.md)
+
+The [relational games](GAMES.md#relational-and-delayed-comparison-games) separately probe one-trait matching, two-trait matching, rule reversal, and delayed matching:
+
+```sh
+python3 -m experiments.relational_games --seeds 17 19 23
+python3 -m experiments.recurrent_memory --seeds 101 103 107 109 113 127 --episodes 2048
+python3 -m experiments.reward_recurrence --seeds 281 283 293 307 311 313
+python3 -m experiments.context_adaptation --delay 2
+python3 -m experiments.sensory_plasticity --delay 2
+```
+
+The context adaptation experiment adds an opt-in, locally decaying firing-threshold adjustment
+to hidden neurons and compares it with fixed thresholds. [Protocol and results](GAMES.md#activity-dependent-neuronal-context)
+The sensory plasticity experiment tests reward-modulated sensory connections.
+[Protocol and results](GAMES.md#reward-modulated-sensory-connections)

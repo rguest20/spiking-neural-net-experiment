@@ -1,5 +1,6 @@
 __pycache__/
 *.py[cod]
+/AGENTS.md
 *.jsonl
 association-trace.json
 memory-trace.jsonl
