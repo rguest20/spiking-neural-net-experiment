@@ -94,6 +94,7 @@ python3 -m experiments.selective_memory
 python3 -m experiments.memory_overwrite
 python3 -m experiments.integrated_brain
 python3 -m experiments.integrated_brain --continuous
+python3 -m experiments.games.delayed_report
 python3 -m experiments.association_stress
 python3 -m experiments.scale_associations
 python3 -m experiments.scale_associations --wide
@@ -109,6 +110,8 @@ The memory overwrite experiment adds a late cue at the junction. A reward-traine
 The integrated experiment puts sign learning, inhibition, working memory, and motor reward learning on one lattice. Signs encountered at the junction can update the remembered goal. The benchmark checks whether the same network can learn new signs while it moves and still recall earlier signs afterward. [Integration protocol and results](EXPERIMENTS.md#learn-new-signs-while-navigating)
 
 The continuous option keeps the live lattice ticking across detours. All phases of each memory ring can drive the motor relays, and a terminal reward or penalty activates an inhibition circuit at the trial boundary. The association stress tests reverse learned pairings and grow vocabularies with overlapping pixels and genuinely held-out feature combinations. [Stress-test results](EXPERIMENTS.md#stress-test-continuous-activity-relearning-and-capacity)
+
+The delayed-report game sends a recognized sign into working memory through a synapse. After a silent interval, the same go cue asks the brain to report either sign through its learned motor links. The game measures whether new training erases old responses and whether an intervening recognized sign disrupts recall. The detour still forwards the recognized sign from its experiment runner. [Delayed-report results and controls](GAMES.md#report-a-sign-after-a-delay)
 
 The scaling experiment widens the feature bank while keeping activity sparse. It compares assigned codes with an encoder that adapts its prototypes from unlabelled examples, then measures recall and relearning in the same spiking association circuit. The fixed-bank sweep holds width at 4,096 and raises the vocabulary to 3,072, tracking early and recent signs separately. [Scaling results](EXPERIMENTS.md#scale-sparse-feature-banks)
 
@@ -152,9 +155,21 @@ python3 -m experiments.recurrent_memory --seeds 101 103 107 109 113 127 --episod
 python3 -m experiments.reward_recurrence --seeds 281 283 293 307 311 313
 python3 -m experiments.context_adaptation --delay 2
 python3 -m experiments.sensory_plasticity --delay 2
+python3 -m experiments.learning_diagnostics --delay 2
+python3 -m experiments.three_mechanisms --delay 2
+python3 -m experiments.post_outcome --delay 2
+python3 -m experiments.temporal_memory --delays 2 10
 ```
 
 The context adaptation experiment adds an opt-in, locally decaying firing-threshold adjustment
 to hidden neurons and compares it with fixed thresholds. [Protocol and results](GAMES.md#activity-dependent-neuronal-context)
 The sensory plasticity experiment tests reward-modulated sensory connections.
 [Protocol and results](GAMES.md#reward-modulated-sensory-connections)
+The diagnostics trace neural activity, reward credit, and exploration.
+[Investigation](GAMES.md#investigating-delayed-matching)
+Three opt-in neural mechanisms are tested separately and together.
+[Protocol and results](GAMES.md#local-credit-exploration-and-inhibitory-readout)
+The post-outcome experiment tests whether additional neural time and raw outcome cues help learning.
+[Protocol and results](GAMES.md#post-outcome-neural-time)
+The temporal memory experiment compares short-lived synaptic facilitation and slower reward-dependent stability.
+[Protocol and results](GAMES.md#two-timescales-for-synaptic-memory)

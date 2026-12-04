@@ -338,3 +338,209 @@ Scores use eight held-out unordered pairs per seed, four matching and four diffe
 At two ticks, fixed-threshold reward learning scored below its fixed-weight control on every seed. It changed all 2,304 sensory links across the six seeds and had mean absolute change 0.260; the shuffled control changed 2,300 links, with mean absolute change 0.149. Restoring the initial sensory weights increased the reward condition's score from 4/48 to 23/48, while its 20 abstentions account for some, not all, of its errors. With adaptive thresholds at five ticks, reward learning scored 23/48 versus 19/48 fixed and 21/48 shuffled, but the random control scored 25/48 and restoring initial sensory weights scored 22/48.
 
 This particular local learning rule did not establish reliable matching or show that fixed sensory weights are the limiting factor. The small held-out sets, one plasticity setting, and fixed recurrent weights limit the conclusion; other general-purpose rules may behave differently. These probes do not test unseen symbols, transfer, cross-game retention, or Level 4 with simultaneous travelers.
+
+### Investigating delayed matching
+
+The [diagnostic runner](experiments/learning_diagnostics.py) instruments the existing delayed-matching experiment. It does not feed its measurements or comparisons back into the network. Training, exploration, motor learning, and reward-trace updates follow the preceding experiment. Probes reset activity between trials, freeze learning, and preserve the training random generator. The runner emits JSON lines at zero, 512, and 2,048 training trials.
+
+```sh
+python3 -m experiments.learning_diagnostics --seeds 401 409 419 421 431 433 --delay 2
+python3 -m experiments.learning_diagnostics --seeds 401 409 419 421 431 433 --delay 5
+python3 -m experiments.learning_diagnostics --seeds 443 449 457 461 463 467 --delay 2
+python3 -m experiments.learning_diagnostics --seeds 443 449 457 461 463 467 --delay 2 --pulse-boost 64
+```
+
+#### Reward credit and hidden activity
+
+With fixed neuronal thresholds at two blank ticks, each seed uses the same sampling schedule for the fixed, actual-reward, and shuffled-reward sensory conditions, choosing same- and different-symbol classes with equal probability. Across seeds, all 48 untrained held-out motor decisions are tied before competition; their 27/48 score is therefore a seeded tie-breaking baseline, not evidence of learned comparison.
+
+After 512 trials per seed in the actual-reward condition, the network gave a positive outcome on 1,586/1,602 same-symbol training trials and a negative outcome on 1,455/1,470 different-symbol trials. The average total sensory eligibility trace was 23.51 on those positive same-symbol trials and 34.97 on those negative different-symbol trials. Across all outcomes, positive trials contributed 37,778 units of trace and negative trials contributed 51,250. Reward applies to every eligible sensory connection, not just connections responsible for the chosen action. This association between larger traces and negative outcomes can bias the weight updates downward even when outcomes are nearly balanced. Different-symbol presentations activate two distinct sensory cells; repeated symbols activate the same cell. The measurements do not establish which aspect of the circuit causes the trace-size difference.
+
+By 2,048 trials per seed, mean sensory weight fell from 0.756 to 0.582 in that condition, and 1,583/2,304 sensory links were below their initial weights. On held-out presentations, average hidden spikes immediately after the first input fell from 15.75 to 6.85, and after the second input from 14.29 to 6.04. All 18 held-out abstentions had no hidden spikes immediately before the motor decision; none had both motor neurons refractory at that decision. Held-out accuracy was 5/48. Temporarily restoring the initial sensory weights with trained motor weights raised it to 24/48; restoring initial motor weights instead yielded 15/48. These interventions change inference after training, so they do not isolate all effects of learning history.
+
+The fixed-sensory control retained its initial weights and scored 23/48 held-out. The shuffled-reward control's mean sensory weight rose from 0.756 to 0.825 and it scored 25/48, with no abstentions. Shuffling changes the relation between trace and reward and each condition generates its own outcomes; it is not a replay of another condition's rewards.
+
+For different-symbol training presentations in the fixed-sensory control, the first and second sensory sources had average trace masses of 19.73 and 16.24 at two ticks, but 11.79 and 21.11 at five ticks. These are aggregate local eligibility measurements, not decoded memories. They show that the credit balance changes with delay in this circuit; they do not prove that the first observation was absent or that a specific credit ratio is optimal.
+
+#### Exploration and decoding controls
+
+During the first 512 trials per seed in the fixed-sensory, two-tick condition, 412/779 randomly targeted motor exploration pulses resulted in the targeted motor firing. The other 367 did not: an exploration pulse contributes 1.25 drive, but it competes with learned motor drive and can lose. A targeted pulse that fires may also have selected the motor that would have won anyway, so this is not a count of changed choices.
+
+To test this limitation, a separate control adds 64 units of current to the already randomly selected exploration motor, only when an exploration pulse is issued during training. It supplies no rule, label, or chosen answer. On six fresh delayed-game seeds, all 2,989 targeted pulses reached their selected motor in the stronger-pulse control, versus 1,650–2,124 in the corresponding standard conditions. The frozen held-out probes use no boosted pulse. Untrained held-out and random-action scores were 26/48 and 28/48 respectively.
+
+| Threshold | Sensory learning | Standard held-out | Strong pulse held-out | Standard abstentions | Strong pulse abstentions |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fixed | Fixed | 24/48 | 25/48 | 0/48 | 0/48 |
+| Fixed | Reward | 5/48 | 19/48 | 18/48 | 5/48 |
+| Adaptive | Fixed | 16/48 | 23/48 | 0/48 | 0/48 |
+| Adaptive | Reward | 16/48 | 21/48 | 2/48 | 1/48 |
+
+The stronger pulse reduced abstentions in the fixed-threshold reward condition, but its frozen practice policy got 48/48 same-symbol pairs and only 2/372 different-symbol pairs right, versus 48/48 and 29/372 with the standard pulse. The held-out gain does not establish that it learned matching; a near-constant same-symbol choice scores about half of this balanced test. Stronger exploration alone is not a demonstrated solution.
+
+A separate frozen contrast probe holds the second symbol and the motor tie-breaking seed fixed, compares its matching first symbol with each of the other eleven, and repeats this for all twelve symbols. It includes both practice and held-out pairs, so it is a diagnostic rather than a generalisation score. In the fixed-threshold, fixed-sensory standard condition, the post-second hidden spike pattern differed for all 792/792 contrasts across the six seeds, both before and after training. After training, motor actions differed for only 30/792 contrasts. This shows input-dependent hidden activity alongside a largely insensitive motor output; it does not establish that the hidden representation encodes a usable equality rule.
+
+These findings are specific to this circuit, the tested reward rule, and small held-out sets. They do not test cross-game retention or simultaneous-traveler Level 4. Potential follow-ups include testing general reward baselines, activity homeostasis, or action-linked credit with matched controls—not supplying comparison features or a task-specific decision rule.
+
+### Local credit, exploration, and inhibitory readout
+
+The [experiment](experiments/three_mechanisms.py) tests three opt-in mechanisms, separately and together. All are disabled by default in the underlying APIs:
+
+- [Reward eligibility](brain/reward_plasticity.py) can normalize the tracked incoming traces **per postsynaptic neuron** by dividing each by the larger of one and their sum. This caps total eligible credit per target without checking input identities or outcomes. The same rule applies to positive and negative rewards.
+- [Motor exploration](brain/motor.py) can select a randomly ordered motor that is not refractory and add current to the existing random exploration pulse. This experiment uses an additional current of 64. The network still integrates the drive and runs motor competition; no action is selected from a game rule. If all motors are refractory, no pulse is issued. Different circuits may need different current and a selected motor is not guaranteed to fire.
+- Motor feedback can include eligible inhibitory links. Positive reward reduces inhibition of the selected motor; negative reward increases it, without reversing link polarity. The experiment randomly gives one quarter of hidden sources inhibitory links to both motors. This assignment is independent of symbol identities and outcomes. Recurrent links retain their prior random signs, so this is not a Dale's-law biological model.
+
+The preliminary six-seed run exposed that stronger pulses could still target refractory motors; the available-motor option was added before testing fresh seeds. The fixed-threshold experiment compares all eight combinations, plus fixed sensory weights and shuffled-reward controls. Conditions share initial sensory and recurrent weights, input schedules, and training budgets; inhibitory conditions deliberately change motor-link signs. Each condition generates its own rewards. Only the environment determines success. Frozen evaluation uses eight held-out unordered pairs per seed, reversed-order probes, and inhibitory-link ablation; the same symbols also appear in practice.
+
+```sh
+python3 -m experiments.three_mechanisms --seeds 523 541 547 557 563 569 --delay 2
+python3 -m experiments.three_mechanisms --seeds 523 541 547 557 563 569 --delay 5
+python3 -m experiments.three_mechanisms --seeds 577 587 593 599 601 607 --adaptation --delay 2 --conditions 'balance=0,explore=0,inhibit=0' 'balance=1,explore=0,inhibit=0' 'balance=0,explore=1,inhibit=0' 'balance=0,explore=0,inhibit=1' 'balance=1,explore=1,inhibit=1' fixed-sensory shuffled-combined
+python3 -m experiments.three_mechanisms --seeds 577 587 593 599 601 607 --adaptation --delay 5 --conditions 'balance=0,explore=0,inhibit=0' 'balance=1,explore=0,inhibit=0' 'balance=0,explore=1,inhibit=0' 'balance=0,explore=0,inhibit=1' 'balance=1,explore=1,inhibit=1' fixed-sensory shuffled-combined
+```
+
+In the table, each cell is held-out correct / reversed-order correct / held-out abstentions, out of 48. Random actions scored 18/48 at both delays. Untrained held-out scores were 15/48, except for inhibitory circuits at five ticks, which scored 13/48.
+
+| Balanced credit | Strong exploration | Inhibitory readout | Two ticks | Five ticks |
+| --- | --- | --- | --- | --- |
+| No | No | No | 5 / 5 / 17 | 21 / 21 / 4 |
+| No | No | Yes | 9 / 8 / 14 | 16 / 14 / 15 |
+| No | Yes | No | 16 / 16 / 6 | 22 / 22 / 0 |
+| No | Yes | Yes | 14 / 13 / 14 | 23 / 23 / 6 |
+| Yes | No | No | 21 / 21 / 4 | 19 / 19 / 5 |
+| Yes | No | Yes | 17 / 16 / 9 | 20 / 23 / 6 |
+| Yes | Yes | No | 23 / 23 / 0 | 23 / 23 / 0 |
+| Yes | Yes | Yes | 22 / 22 / 1 | 17 / 14 / 7 |
+| Fixed sensory weights | No | No | 24 / 24 / 0 | 22 / 18 / 0 |
+| Shuffled reward, no mechanisms | No | No | 22 / 22 / 0 | 24 / 24 / 0 |
+| Shuffled reward, balanced | Yes | Yes | 20 / 21 / 0 | 21 / 24 / 4 |
+
+At two ticks, during the first 512 trials per seed, the unbalanced baseline's average effective sensory trace mass was 26.3 for positive outcomes and 32.2 for negative outcomes. With balancing alone it was 24.1 for each. After training, mean sensory weight was 0.630 unbalanced and 0.741 balanced, versus 0.752 initially; held-out abstentions fell from 17 to 4. These are condition-specific observations, not a guarantee of balanced rewards or stable activity in every circuit.
+
+In the full combined condition, all 3,214 selected exploration pulses fired their target at two ticks; seven of the 3,221 matched random exploration opportunities had no available motor. At five ticks, 3,112 selected pulses fired their target and 109 opportunities had no available motor. The standard baseline fired the target on 1,690/3,221 pulses at two ticks. The counts measure whether the targeted motor fired, not whether the pulse changed what it would otherwise have done.
+
+At two ticks, inhibitory readout alone produced different motor actions on 88/792 frozen first-input contrasts versus 33/792 in the baseline. This did not demonstrate reliable comparison: held-out scores were 9/48 and 5/48 respectively. With all three mechanisms, only 16/792 contrasts produced different actions, and practice scored 48/48 same-symbol pairs but 8/372 different-symbol pairs. Removing the learned inhibitory links at evaluation changed the combined held-out score from 22/48 to 23/48 at two ticks and from 17/48 to 18/48 at five ticks. These small ablations do not show a useful inhibitory contribution.
+
+With the earlier activity-dependent thresholds enabled, an independent six-seed subset yielded the following held-out scores out of 48; random actions scored 24/48 at both delays.
+
+| Condition | Two ticks | Five ticks |
+| --- | ---: | ---: |
+| No mechanisms | 19 | 20 |
+| Balanced credit only | 22 | 21 |
+| Strong exploration only | 20 | 18 |
+| Inhibitory readout only | 20 | 20 |
+| All three | 21 | 21 |
+| Fixed sensory weights | 22 | 15 |
+| All three, shuffled sensory rewards | 23 | 21 |
+
+The local balancing and exploration mechanisms addressed their measured failure modes in these tests, but the inhibitory pathway did not establish reliable neural comparison. The full combination did not outperform the relevant controls consistently, and output contrasts include practice pairs as well as held-out pairs. Results are exploratory: the held-out sets are small, no unseen-symbol or cross-game transfer was tested, and Level 4 with simultaneous travelers was not tested.
+
+### Post-outcome neural time
+
+```sh
+python3 -m experiments.post_outcome --seeds 601 607 613 617 --checkpoints 0 512 2048
+```
+
+The [experiment](experiments/post_outcome.py) tests a limited prerequisite for reflection: continued neural activity after an outcome. It uses the two-tick delayed-matching task with fixed recurrent connections, normalized sensory eligibility, and stronger exploration. The environment samples raw symbol pairs, evaluates the action and returns its scalar outcome. No comparisons, inferred hypotheses, correct actions, or replay are supplied to the circuit.
+
+Each condition starts from the same circuit and presentation schedule per seed. Two additional fixed, randomly wired sensory neurons can signal the observed positive or negative outcome. They are present in every circuit and are used only during the post-outcome window. The motor links receive the actual reward immediately in every condition. Sensory eligibility is sampled either immediately or after four ticks and used for reward updates in batches of 16:
+
+| Condition | Post-outcome ticks | Sensory credit |
+| --- | --- | --- |
+| Immediate | None | Trace at the decision |
+| Wait, frozen credit | Four blank ticks | Trace at the decision |
+| Wait, evolving credit | Four blank ticks | Trace after the window |
+| Wait, neutral cue | Four ticks, same cue for both outcomes | Trace after the window |
+| Wait, outcome cue | Four ticks, separate cues for positive and negative outcomes | Trace after the window |
+| Wait, shuffled sensory reward | As outcome cue | Trace after the window, reward shuffled within each batch |
+
+The frozen-credit wait controls for the additional ticks; the neutral cue controls for additional sensory stimulation without distinguishing outcomes. In the shuffled condition, the outcome cue and motor updates still use the real outcome; only sensory-credit rewards are shuffled. Each condition generates its own outcomes from its own actions, so feedback sequences need not match. Eligibility traces evolve during the window, but no synaptic updates occur during it. A cue spike reports the experienced outcome, not the correct action or a comparison between observations.
+
+The window is externally scheduled after every outcome; the network cannot choose when or whether to wait. It does not construct an explicit hypothesis, and activity during the window is not evidence of reflection. The experiment measures hidden spikes and trace mass as well as frozen scores on eight held-out symbol pairs per seed, their reversed order, and practice pairs split by class. The same held-out pairs are repeatedly probed at the checkpoints, so these are exploratory measurements, not an untouched final test. Symbols occur in practice. It does not test broader scene observations, Level 4, transfer, or retention across tasks.
+
+On the four specified seeds, all conditions scored 15/32 held-out before training:
+
+| Condition | After 512 | After 2,048 | Reversed at 2,048 |
+| --- | ---: | ---: | ---: |
+| Immediate | 16/32 | 16/32 | 16/32 |
+| Wait, frozen credit | 16/32 | 16/32 | 16/32 |
+| Wait, evolving credit | 16/32 | 15/32 | 14/32 |
+| Wait, neutral cue | 15/32 | 15/32 | 15/32 |
+| Wait, outcome cue | 14/32 | 16/32 | 17/32 |
+| Wait, shuffled sensory reward | 15/32 | 16/32 | 14/32 |
+
+Across 8,192 training trials in the outcome-cue condition, at least one hidden neuron fired during the window on 7,805 trials, with 168,985 hidden spikes in total. The blank evolving-credit condition had 7,771 active windows and 62,872 hidden spikes. These totals use each condition's own learning trajectory. Despite the additional activity, outcome-cue practice scored 32/32 same-symbol and only 11/248 different-symbol pairs at 2,048 trials; the immediate condition scored 32/32 and 0/248. The equal-class held-out score can therefore be near half even when the circuit predominantly chooses one class. These small exploratory results do not demonstrate neural reflection, reliable comparison, or an improvement from the outcome cue. Longer training and other neural mechanisms remain untested.
+
+### Two timescales for synaptic memory
+
+The opt-in [temporal lattice](brain/temporal_plasticity.py) extends the existing reward-trace lattice with two local states on selected existing synapses:
+
+- **Facilitation** increases when a presynaptic spike travels over the synapse, is capped at one, and decays by 0.95 per tick. When that same source spikes again, its synaptic drive is multiplied by `1 + facilitation` in this experiment. It does not change the stored weight and produces no drive without a new spike. Resetting activity clears it.
+- **Stability** starts at zero and changes by `0.0005 × reward × eligibility` on feedback, bounded between zero and 0.9. It scales that synapse's subsequent reward-driven weight changes by `1 - stability`. Both positive and negative updates remain possible; negative feedback also reduces stability. This is a local metaplasticity hypothesis, not a guarantee that a useful skill has been identified or preserved. Stability persists across trial resets in a running circuit but is not saved to a model file.
+
+Both use local neural activity and the existing scalar outcome, without a rule, inferred comparison, or externally selected action. The existing reward-credit rule still assigns feedback to eligible sensory connections without proving that each contributed to the choice. Thus it can stabilise irrelevant or incorrect connections. Facilitation here applies only to sensory-to-hidden connections; recurrent connections are fixed, while motor connections still learn from actual outcome feedback. The original APIs and experiments do not enable these mechanisms by default.
+
+```sh
+python3 -m experiments.temporal_memory --seeds 631 641 643 647 --episodes 2048 --delays 2 10
+python3 -m experiments.temporal_memory --seeds 631 641 643 647 --episodes 0 --delays 2 5 10 20 40 --conditions control short
+```
+
+The runner crosses facilitation on/off with stability on/off using the same initial wiring, training schedule, and budget for each condition. Each circuit gets 2,048 trials of the original delayed-matching task, 2,048 of a reversed outcome rule, and 2,048 after the original rule returns. Conditions generate their own outcomes from their own actions. Frozen checkpoints score disjoint held-out pairs, their swapped order, and practice pairs; all symbols also appear in practice. A missing motor spike is incorrect under either rule. These are exploratory repeated probes, not a separate untouched final set.
+
+The memory diagnostic presents every ordered symbol pair with learning frozen, then repeats the same presentation while clearing **only** facilitation immediately before the second symbol. It counts changed hidden spike patterns and motor actions, with motor randomness matched. These pairs include practice and held-out examples, so this is an ablation of a neural mechanism, not a generalisation score. Both presentations of a symbol use the same sensory neuron: facilitation naturally favours repeated use of that neuron, an architectural inductive bias. It does not show learned comparison between separate sensory channels, unseen symbols, or simultaneous Level 4 travelers. There is no replay or learned choice about what to remember.
+
+In a separate two-synapse correctness probe, both weights start at 0.6. An externally scripted eligibility of one and 2,000 positive feedback events are applied only to the first synapse; its weight reaches 1.0 and stability reaches 0.9, while the other synapse's stability remains zero. After ten negative updates to both synapses, the stable condition's weights are 0.9898 and 0.5; without stability they are 0.9 and 0.5. More contradictory feedback reduces stability and can still reverse the first weight. This illustrates **local** resistance to change while an unused connection stays plastic. It is not a learned skill or a test of retaining useful behaviour.
+
+On the four specified seeds, the untrained facilitation condition had the following hidden-pattern changes when facilitation was removed before the second observation. The control had no such changes.
+
+| Blank ticks | Same-symbol pairs changed | Different-symbol pairs changed |
+| ---: | ---: | ---: |
+| 2 | 42/48 | 0/528 |
+| 5 | 48/48 | 0/528 |
+| 10 | 48/48 | 0/528 |
+| 20 | 48/48 | 0/528 |
+| 40 | 43/48 | 0/528 |
+
+This demonstrates a lingering, source-specific effect on hidden spikes when the same sensory neuron is activated again, including after 40 blank ticks. It does not show spontaneous recall or a memory accessible to other sensory neurons. The untrained motor action never changed under this ablation at any tested delay.
+
+After 2,048 original-rule trials per seed, frozen held-out results were:
+
+| Facilitation | Stability | Two ticks: correct / abstentions | Ten ticks: correct / abstentions |
+| --- | --- | --- | --- |
+| Off | Off | 16 / 1 | 15 / 0 |
+| On | Off | 15 / 2 | 16 / 4 |
+| Off | On | 16 / 1 | 14 / 0 |
+| On | On | 15 / 2 | 15 / 5 |
+
+Each cell is out of 32 held-out pairs; all untrained conditions scored 13/32. In the facilitation-only condition at ten ticks, removing facilitation changed hidden patterns on 47/48 same-symbol diagnostic pairs after original training, but it never switched an actual motor action to the other action. Five cases changed between an action and no action. Across all four conditions and all three trained checkpoints at two and ten ticks, the diagnostic found no action-to-action switches under facilitation ablation; observed action changes were abstention changes. The diagnostic pairs include practice pairs and do not establish learned matching.
+
+After reversal and restoration, abstentions increased substantially in some circuits. At two ticks, the control scored 0/32 under the restored rule with 23 abstentions; facilitation scored 15/32 with nine abstentions. The latter scored 32/32 same-symbol practice pairs and 0/248 different-symbol practice pairs, so that score does not demonstrate reliable comparison. No condition first established the original skill, so these phases cannot establish retention of a learned skill.
+
+Stability in the full circuits remained small: after original training, the mean was 0.0036 without facilitation and 0.0034 with it at two ticks; at ten ticks it was 0.0080 and 0.0073. Local eligibility was not one on every trial and positive and negative outcomes could cancel, unlike the scripted two-synapse probe. The game results do not demonstrate useful consolidation or establish the number of successful uses required. Neither interference during the blank interval nor cross-game retention was tested.
+
+## Report a sign after a delay
+
+```sh
+python3 -m experiments.games.delayed_report
+python3 -m experiments.games.delayed_report --seeds 107 118 129 156 203 305 --delays 12 31 101
+```
+
+The game shows a synthetic sign for one tick, waits, and gives the same go cue for either response. The sign's learned associations drive its word neuron and a fixed synapse to a three-cell ring. A spike circulates in the ring, and every phase can drive a readout neuron when the go sensor also fires. Two motor synapses start with equal weights at each readout and learn a randomly assigned response from scalar feedback. The runner presents pixels and go cues, resets activity at trial boundaries, scores motor outcomes, and observes spikes for diagnostics. It never reissues a recognized word as sensory input. [Circuit wiring](brain/recurrent_readout.py) · [Game protocol](experiments/games/delayed_report.py)
+
+Each phase teaches two picture-to-word associations with supplied labels, then trains actions for 128 reward trials. The second pair shares a pixel with the first pair and gets its own action mapping. The old signs receive no refresher training. Evaluation freezes weights and uses a held-out pair of pixels for each sign, four unseen clutter pixels, and delays beyond the training range of zero to four extra ticks. A one-pixel distractor from the other sign arrives after the original sign. The alternative condition presents a full competing sign instead. The scoring counts abstention as an incorrect response.
+
+| Frozen probe | Three seeds, 8–42 extra ticks | Six fresh seeds, 12–101 extra ticks |
+| --- | ---: | ---: |
+| Old signs after teaching labels, before motor training | 37/72 | 78/144 |
+| Old signs after first motor training block | 72/72 | 144/144 |
+| Old signs after learning new ones, standard decay | 0/72 | 0/144 |
+| Old signs after learning new ones, use-dependent retention | 72/72 | 144/144 |
+| New signs after learning, either decay rule | 72/72 | 144/144 |
+| Correct on new signs when either the handoff or recurrence is cut | 0/72 each | 0/144 each |
+| Correct on new signs when transient state is cleared before go, or go is omitted | 0/72 each | 0/144 each |
+| Correct with a full competing sign | 36/72 | 72/144 |
+
+In all four controls, the original word still fired and the motor was silent on every trial. No motor fired before go. Under standard decay, the old word fell silent after overlapping sign training, locating the observed forgetting in picture recognition. The experiment uses shared pixels and motor neurons, with separate ring and motor-input synapses for each sign. It measures interference through the visual associations.
+
+The whole-sign distractor reliably fired its word neuron. Swapping the same two signs with matched motor randomness changed the selected action on 0/36 pairs and 0/72 fresh pairs. Both rings can circulate together and the shared go cue exposes both readouts. The circuit holds a recognized cue across a delay, but the experiment leaves selecting, protecting and replacing relevant memories unresolved. Ring wiring and the read cue are designed, and trial resets clear the rings. This gives no estimate of spontaneous forgetting during an uninterrupted run. The older integrated detour remains a separate experiment with a runner-mediated sign handoff.
+
+A separate exploratory probe taught only the second sign pair, then trained with both signs present on every reward trial. It alternated which sign came first, used the two training masks and 8–11 extra ticks, and rewarded the response associated with the first sign. After 2,048 reward trials per seed (107, 118, 129), it scored 36/72 on the held-out masks at 12, 31 and 101 extra ticks. Reversing the sign order changed 0/36 actions. Additional practice with competing signs did not yield order-sensitive behaviour under this circuit and reward rule.
