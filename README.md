@@ -111,3 +111,12 @@ The integrated experiment puts sign learning, inhibition, working memory, and mo
 The continuous option keeps the live lattice ticking across detours. All phases of each memory ring can drive the motor relays, and a terminal reward or penalty activates an inhibition circuit at the trial boundary. The association stress tests reverse learned pairings and grow vocabularies with overlapping pixels and genuinely held-out feature combinations. [Stress-test results](EXPERIMENTS.md#stress-test-continuous-activity-relearning-and-capacity)
 
 The scaling experiment widens the feature bank while keeping activity sparse. It compares assigned codes with an encoder that adapts its prototypes from unlabelled examples, then measures recall and relearning in the same spiking association circuit. The fixed-bank sweep holds width at 4,096 and raises the vocabulary to 3,072, tracking early and recent signs separately. [Scaling results](EXPERIMENTS.md#scale-sparse-feature-banks)
+
+## Consolidate experiences during sleep
+
+```sh
+python3 -m experiments.sleep_generalization
+python3 -m experiments.sleep_relearning
+```
+
+During wake, the model records a feature pattern and its later event. During sleep, it groups similar episodes as a batch, keeps fading evidence for features and events, and builds a spiking readout from those summaries. It can recover a feature that previously missed the recall threshold and retire a prediction as new outcomes replace it. [Sleep protocol and results](EXPERIMENTS.md#consolidate-repeated-experiences-during-sleep)

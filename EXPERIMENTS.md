@@ -199,6 +199,32 @@ The first loss on the early panel appears between the 256 and 384 checkpoints. E
 
 In a seed-11 control with assigned codes at the same width, fading protection first showed a loss on the early panel at the 1,024-sign checkpoint. At 3,072 signs it recalled 2,961/6,144 probes overall, 2/8 early probes, and 8/8 recent probes. Changing only the protection rule to permanent raised recall to 6,084/6,144 and retained all eight early probes, with a label swap taking 246 cycles. Reproduce with `--fixed-bank --encoders assigned --seeds 11`, adding `--permanent` for the second condition.
 
+### Consolidate repeated experiences during sleep
+
+Run `python3 -m experiments.sleep_generalization`. Each wake episode contains coarse locations of seven shared or distinctive landmarks, transient clutter, and a later sensory event. The four layouts share common features and differ in where three landmarks sit. Across two sleep cycles, the model groups episodes by cue overlap without access to layout labels or later events during grouping. Each sleep batch is assigned against the existing prototypes before they are updated. New groups are built in canonical cue order and require each cue to match every other member. The model updates the summaries, builds the readout, and clears the episode buffer. This is an offline consolidation rule that installs synapses in the spiking simulator. It draws on the distinction between fast episode storage and gradual integration described in [McClelland, McNaughton, and O’Reilly](https://pubmed.ncbi.nlm.nih.gov/7624455/).
+
+At recall, frequent features shared by many prototypes get less input weight. Candidate prototypes compete through inhibitory relays. A prototype spike can reinstate its stable features and activate a neuron for a frequent later event. The API reports completion and prediction only when it observes a single prototype across the readout window. The benchmark controls the landmark vocabulary, spatial binning, grouping threshold, and readout wiring. It measures synthetic layout recognition.
+
+| Property | Probe | Default three-seed result |
+| --- | --- | ---: |
+| Separation | Two similar layouts activate distinct prototypes | 18/18 pairs |
+| Completion | Recover the stable layout with one distinctive landmark hidden | 144/144 |
+| Abstraction | Recognize held-out shifted examples with new clutter | 144/144 |
+| Abstraction beyond a bin | Recover the layout with one landmark moved into another coarse cell | 144/144 |
+| Prediction | Emit the frequent later event from a partial cue alone | 144/144 |
+| Prediction control | Shuffle the later events across wake episodes | 0/144 |
+
+The circuit left all three shared-landmark-only probes quiet. It compressed 288 wake episodes into 12 prototypes, reducing stored feature entries from 2,584 to 121. The compact JSON payload for those summaries was 4,254 bytes, compared with 34,649 bytes for the individual episodes. The summary includes subthreshold evidence and effective observation counts. Runtime graph objects are outside the comparison.
+
+Nearest-episode retrieval using the same coarse features recovered the hidden landmark on 140/144 partial probes and predicted the event on 119/144. It also reinstated clutter on 144/144 probes. The consolidated circuit recovered the hidden landmark on 144/144, predicted the event on 144/144, and emitted no extra layout features in that test. Five additional seeds (`101 102 103 104 105`) reproduced 240/240 completion and prediction, with 0/240 correct predictions after the event shuffle.
+
+`python3 -m experiments.sleep_relearning` compares all six orders of an ambiguous three-episode batch and tests changes over repeated sleep cycles. Sleep separates the 60% firing threshold from the evidence it retains. When a prototype receives new observations, old feature counts, event counts, and the effective observation count fade together with a default half-life of 16 new episodes for that prototype. Very weak evidence is retired.
+
+- All six orders produced the same summaries. This verifies invariance to arrival order within a batch. The canonical grouping heuristic and the division into sleep batches can still affect which groups form.
+- A detail seen in 11 of 20 episodes stayed below the readout threshold, then became recallable after five further supporting episodes and one sleep cycle.
+- When the later event switched, the circuit abstained after the first sleep, predicted the new event after the second, and retired the previous event evidence after the seventh. Each sleep in this test received ten episodes with the new outcome.
+- A separate run with 32 distinct prototypes predicted all 32 associated events after two sleep cycles.
+
 In this circuit the candidate associations and inhibitory links are specified by the graph. Relabelling positions with a fourth spatial coordinate would leave those links the same. A spatial comparison would need a locality rule and matched budgets for neurons and connections.
 
 ## 1. Build the retention benchmark
