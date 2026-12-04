@@ -127,6 +127,10 @@ During wake, the model records a feature pattern and its later event. During sle
 python3 -m experiments.games all --seeds 103 107 131 173
 python3 -m experiments.games foraging --seeds 101 --trace
 python3 -m experiments.games adaptive-dungeon --seeds 17 --trace
+python3 -m experiments.games context-doors --seeds 17 --trace
+python3 -m experiments.games distractors --seeds 17 --trace
+python3 -m experiments.games inspection --seeds 17 --trace
+python3 -m experiments.games inspection-transfer --seeds 17 --trace
 ```
 
 The games test adaptation to changing food safety, planning with learned dungeon transitions, discovering a partner's signals, and finding a hidden prize by completing a partial cue. [Game mechanics, learning interfaces, and results](GAMES.md)

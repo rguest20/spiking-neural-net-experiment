@@ -101,3 +101,107 @@ The sign experiment uses one brain to learn during navigation. It starts with si
 On seeds `239 241 251 257`, the repair policy opened both replacement locks before sleep (8/8). The frozen, veto, and wake-memory-only controls each won 0/8 on the changed lock. The repair policy also won 8/8 when the original lock returned. The first change took 2.5 unlock attempts on average and the return took 2.0. Both averaged 11 total moves.
 
 The same brain opened the lock on the first attempt in all 24 learned-sign trials, including the earlier red and blue signs after learning amber. It inspected in all 12 trials that started with shared marks and skipped inspection in all 12 trials that showed distinctive marks.
+
+## Two identical doors with different rules
+
+```sh
+python3 -m experiments.games context-doors --seeds 17 --trace
+python3 -m experiments.games context-doors --seeds 401 409 419 421 431 433 439 443
+```
+
+In [Context Doors](experiments/games/context_doors.py), a sign with five arbitrary marks appears once at the start of a visit. After two to five blank corridor frames, the brain faces the same visible lock features at either door. Independent clutter accompanies the lock. There are three keys. The game permutes their roles per seed and sends only the sign features, the visible lock, and the result of trying a key. One door changes to a previously unused key after practice while visits to both doors remain interleaved.
+
+[PlanningBrain](brain/planning.py) keeps the most recent sign for the current visit and uses it in both wake transition lookup and spiking recall. It clears the sign between visits while keeping learned outcomes. This is a brain-owned Python latch holding exact sign features. The corridor presents blank frames, so the experiment measures retention with no intervening task. The test uses five firing tiers up to 3.0 so the shared lock features can drive both prototypes without saturating the competition before the remembered sign arrives.
+
+After practice and sleep, the brain receives 16 interleaved visits per door with up to three attempts per visit and no consolidation between visits. At the next sleep, the replay condition replays the latest contradictory outcome 12 times for each affected context, state, and action. Each replay comes from an actual outcome held in the brain. All conditions run single-attempt probes after sleep without new feedback, so scores reflect consolidated memory. The wake-frozen control still collects observations for sleep.
+
+### Fresh-seed results
+
+Each cell shows first-try openings for the changed door followed by the unchanged door.
+
+| Policy | Before the switch | After the switch, before sleep | After sleep |
+| --- | ---: | ---: | ---: |
+| Context, wake updates, and surprise replay | 96/96, 96/96 | 119/128, 128/128 | 96/96, 96/96 |
+| Context and wake updates | 96/96, 96/96 | 119/128, 128/128 | 48/96, 96/96 |
+| Wake updates without context | 34/96, 37/96 | 63/128, 64/128 | 46/96, 23/96 |
+| Context with wake updates frozen | 96/96, 96/96 | 0/128, 128/128 | 35/96, 96/96 |
+
+With context and wake updates, the changed door first opened on the first attempt by its third visit on every seed. The very next visit to the unchanged door after the new key first worked succeeded on the first attempt in 8/8 runs with context and 0/8 without it. The replay result was measured with deterministic outcomes, where a failed key is reliable evidence of a rule change.
+
+## Learn which sensory marks matter
+
+```sh
+python3 -m experiments.games distractors --seeds 17 --trace
+python3 -m experiments.games distractors --seeds 457 461 463 467 479 487 491 499
+```
+
+The [distractor experiments](experiments/games/distractors.py) extend the identical-door and scripted-partner tasks. Each early sign contains stable marks, a misleading group that usually agrees with the true setting, and random marks. More random marks arrive after the sign leaves view. One of those late marks is unique to the visit. All groups use the same sensory token format. During practice the misleading group agrees with the true setting on 80% of door visits and 90% of partner visits. A separate control sees agreement on every practice visit.
+
+[ContextAttention](brain/context_attention.py) compares the success rate for the same action when a mark is present or absent. It measures how much that distinction reduces squared prediction error, pooling across actions. During the first sleep, it keeps features that reach 80% of the strongest gain, requiring at least 12 observations on both sides of each split used in the score. It then consolidates the original outcomes using the selected features. The mask stays fixed for the rest of the run. The selection and wake memory are Python code in the brain, and the filtered cues drive the existing spiking recall.
+
+The probes first preserve the practice correlation, then reverse the misleading cue while keeping the actual rules intact. Neither probe supplies feedback. Later, feedback resumes and the simulator changes the rule for one door or swaps the partner's responses. The final probes freeze feedback again after consolidation.
+
+### Fresh-seed results
+
+| Task and condition | Familiar mix | Misleading cue reversed | After rule change and sleep |
+| --- | ---: | ---: | ---: |
+| Doors, retain every mark | 254/768 | 240/768 | 277/768 |
+| Doors, learn which marks predict outcomes | 768/768 | 768/768 | 768/768 |
+| Doors, learn with a perfectly correlated shortcut | 665/768 | 245/768 | 272/768 |
+| Partner, retain every mark | 252/768 | 265/768 | 261/768 |
+| Partner, learn which marks predict outcomes | 768/768 | 768/768 | 768/768 |
+| Partner, learn with a perfectly correlated shortcut | 712/768 | 238/768 | 259/768 |
+
+On all eight seeds in both tasks, the selector trained with disagreements retained all eight useful marks and discarded every misleading and random mark. After a rule change and before sleep, the unchanged door still opened first try in 256/256 visits and the changed door opened first try in 244/256. In the perfectly correlated control the selector retained both sets of marks. Once the shortcut was reversed, this control produced no plan on any of the reversed-cue probes and scored through fallback guesses.
+
+## Learn when and where to inspect
+
+```sh
+python3 -m experiments.games inspection --seeds 17 --trace
+python3 -m experiments.games inspection --seeds 503 509 521 523 541 547 557 563
+```
+
+In the [inspection game](experiments/games/inspection.py), a plaque displays an engraved sign and a decal. Those marks always agree during practice with the locks. After that first sleep, some decals contradict the engraving. The brain can choose a key immediately or spend one move looking from the left, right, or rim. One view shows the engraving, one shows the decal, and the other shows both again. The helpful view depends on the plaque mount. The simulator supplies the visible mount, the offered actions and costs, each resulting view, and the final lock event.
+
+[InspectionPolicy](brain/inspection.py) learns from the terminal result. Inside the brain, it groups outcomes by the visible mount, whether spiking recall found a plan, and which inspection was chosen, including the option to go straight to the lock. It estimates the chance of opening from observed successes and chooses the option with the highest estimated success minus its cost. During practice, 30% of choices sample an option randomly. The key associations remain frozen after their initial consolidation. Spiking recall interprets the new view, while Python state in the brain learns the inspection policy.
+
+Evaluation uses the same visits and a budget of one optional inspection and one unlock attempt for each controller. An opening earns one point and an inspection normally costs 0.20. The random control chooses a random view when spiking recall supplies no plan. The immediate control uses the ordinary planner and its fallback. A price probe raises the inspection cost to 0.85. The controller trained for 288 visits on key associations and 1,024 visits on inspection choices.
+
+| Inspection policy | Agreeing marks | Conflicting marks | Inspections | Net score |
+| --- | ---: | ---: | ---: | ---: |
+| Learned | 768/768 | 768/768 | 768 | 1,382.40 |
+| Random view when recall is quiet | 768/768 | 351/768 | 768 | 965.40 |
+| Immediate choice | 768/768 | 254/768 | 0 | 1,022.00 |
+| Learned, high cost | 768/768 | 249/768 | 0 | 1,017.00 |
+
+The simulator then swaps the helpful and misleading angles on one mount. Both marks and their key associations stay the same. The full policy keeps the last 24 outcomes per option and starts a local recheck when an option estimated to be at least 80% reliable fails three successive times. It saves the old estimates for that mount and recall condition, then tests each available option three times. It replaces the estimates only if the old option fails every confirmation attempt and an alternative succeeds at least twice. Otherwise it combines the new outcomes with the saved estimates. The controls use ordinary exploration and keep either recent outcomes or all outcomes.
+
+| Memory for inspection results | Changed mount, immediately | Changed mount, after 48 practice visits | Unchanged mount, after practice |
+| --- | ---: | ---: | ---: |
+| Recent outcomes and targeted rechecks | 0/384 | 384/384 | 384/384 |
+| Recent outcomes | 0/384 | 141/384 | 384/384 |
+| All outcomes | 0/384 | 0/384 | 384/384 |
+
+Finally, a 10% independent jam chance perturbs feedback during 192 practice visits per seed. Across the eight seeds, 142 of 1,536 visits had a jam. These runs produced zero rechecks and the subsequent clean probes opened 768/768 locks. On an additional sweep of seeds 1000–1063, 1,204 of 12,288 visits had a jam. The learner initiated nine rechecks and confirmed zero changes, then opened 6,144/6,144 clean probes. The mounts in the probes were familiar, and the game tested relearning their inspection angles.
+
+## Transfer inspection to unfamiliar layouts
+
+```sh
+python3 -m experiments.games inspection-transfer --seeds 17 --trace
+python3 -m experiments.games inspection-transfer --seeds 601 607 613 617 619 631 641 643 647 653 659 661
+```
+
+[The transfer experiment](experiments/games/inspection_transfer.py) generates 30 combinations of plaque seat, bevel, and recess depth. These measurements determine the aperture position. The camera closest to that position shows the engraving. The farthest shows the decal, and the third shows both. Paint and trim vary independently across all geometries. Each seed reserves 10 entire geometry combinations, with all their paint and trim variants, for evaluation. The brain sees the sensory features and outcomes of its actions. The camera rule remains inside the simulator.
+
+All controllers use the same consolidated key associations. The three learned controllers take randomly chosen inspection actions during practice with the 20 training geometries. At sleep, [InspectionTransfer](brain/inspection_transfer.py) builds a prior over inspection outcomes using experience from similar sensory profiles. One version uses all visible features for similarity. The other uses [ContextAttention](brain/context_attention.py) to select features that predict whether a given inspection helps. The prior has the weight of two observations. New feedback updates the exact mount's estimate during wake and can outweigh the prior. The prior remains fixed during held-out visits, so adaptation on one held-out mount cannot change the prior for another.
+
+The first probe freezes feedback on the held-out mounts. The same controllers then receive feedback with a budget of four visits per mount and again at twelve total visits per mount. Evaluation freezes feedback at each checkpoint. A successful opening earns one point and an inspection costs 0.20. Each visit permits at most one inspection and one unlock attempt.
+
+| Inspection policy | Before feedback | After 4 visits per mount | After 12 visits per mount |
+| --- | ---: | ---: | ---: |
+| Share using learned features | 751/960 · 0.612 | 840/960 · 0.695 | 912/960 · 0.760 |
+| Share using all features | 757/960 · 0.601 | 867/960 · 0.716 | 927/960 · 0.772 |
+| Exact mount only | 313/960 · 0.326 | 585/960 · 0.499 | 798/960 · 0.674 |
+| Random inspection | 431/960 · 0.249 | 427/960 · 0.245 | 418/960 · 0.235 |
+
+The table shows first-try openings and net points per visit across the twelve seeds. Before feedback, the learned filter used 816 inspections and the all-feature version used 900. That saved enough inspection cost to give the learned filter a higher net score despite six fewer openings. After local practice the all-feature version had the higher score. When recall was quiet, the feature selector kept seat observations across all seeds and bevel observations on three seeds. It discarded depth, paint, and trim. Depth affects the helpful angle through its interaction with bevel, so a marginal relevance filter can discard a useful feature. When the held-out cues agreed, all controllers opened 960/960 locks with zero inspections.

@@ -2,13 +2,17 @@
 
 import argparse
 
-from . import dungeon, foraging, shells, signaling
+from . import context_doors, distractors, dungeon, foraging, inspection, inspection_transfer, shells, signaling
 
 
 GAMES = {
     "foraging": foraging.run,
     "dungeon": dungeon.run,
     "adaptive-dungeon": dungeon.run_adaptive,
+    "context-doors": context_doors.run,
+    "distractors": distractors.run,
+    "inspection": inspection.run,
+    "inspection-transfer": inspection_transfer.run,
     "signaling": signaling.run,
     "shells": shells.run,
 }
