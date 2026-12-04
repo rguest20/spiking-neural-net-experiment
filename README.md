@@ -1,0 +1,113 @@
+# A trainable pulse lattice
+
+This Python 3.10+ experiment reads a text file, routes pulses through a 3D lattice, and writes a response file. It has no third-party dependencies.
+
+The reusable spiking model lives in `brain/`. The routing model is split by class under `brain/routing/`, with `Node`, `Pulse`, and `Lattice` in separate modules. Runnable demonstrations and benchmarks live in `experiments/`.
+
+1. Each input byte activates a node on the first face of a `4 × 16 × 16` lattice. The byte value picks the node and its file offset identifies the pulse.
+2. Each routing node starts with a forward link. At each layer, a pulse can move directly forward or visit one adjacent node before moving forward. The pulse usually follows the highest-weight existing link, breaking ties randomly. During training, each routing decision has a 20% chance of trying a random neighbour instead. The originating node creates the link if it hasn't used that neighbour before. The pulse records every coordinate it visits.
+3. A node on the final face emits a `0` or `1` according to its column. The effector writes the bits in input-file order.
+4. The evaluator compares each emitted bit with its expected bit. A match gives the traversed links a reward of `+1`. A mismatch gives them `−1`. Each update moves the link weight toward the reward, with smaller updates for hops farther from the output. Pulses share the link weights, so learning one route can influence other routes.
+
+## Run the experiment
+
+```sh
+printf 'The quick brown fox jumps over the lazy dog.\nTHE QUICK BROWN FOX JUMPS OVER THE LAZY DOG.\n' > train.txt
+printf 'Hello, lattice!\nA quick brown fox.\n' > sample.txt
+
+python3 -m experiments.lattice_brain run sample.txt --output baseline.txt
+python3 -m experiments.lattice_brain train train.txt --model model.json --output train-output.txt
+python3 -m experiments.lattice_brain run sample.txt --model model.json --output response.txt --trace trace.jsonl
+```
+
+With a fresh checkpoint and the default seed, sample accuracy goes from **29/35 (82.9%)** before training to **35/35 (100%)** afterward. The sample has a different byte sequence from the training text, and some bytes appear in both.
+
+`response.txt` holds one bit per input byte, followed by a newline. `trace.jsonl` holds one evaluated pulse per line, including its zero-based byte offset, start-to-finish path, emitted bit, expected bit, and reward. A checkpoint saves the links that exist and their weights. `train` resumes from the checkpoint if it already exists.
+
+The default target is `1` for an ASCII vowel and `0` for any other byte. Spaces, line endings, and each byte of a multibyte UTF-8 character get their own pulse. Pass `--targets labels.txt` to either command to score a different binary task. The label file needs one bit per input byte and may include whitespace between bits.
+
+## Store and recall a bit
+
+The `memory` command sends control pulses through the node at `(1, 8, 8)`. That node holds a bit between pulses. `WRITE` stores or overwrites the value, `READ` carries the stored value to an output node, and `CLEAR` empties the node. `PULSE` sends ordinary UTF-8 byte pulses through the same lattice. Those pulses can pass through the memory node without modifying it.
+
+```sh
+printf 'READ\nWRITE 1\nPULSE unrelated text\nREAD\nWRITE 0\nPULSE unrelated text\nREAD\nCLEAR\nREAD\n' > memory.txt
+python3 -m experiments.lattice_brain memory memory.txt --output recall.txt --trace memory-trace.jsonl
+cat recall.txt
+```
+
+The four reads print `EMPTY`, `1`, `0`, and `EMPTY`, one per line. The trace records each operation's path and each read's result. You can supply `--model model.json` to use links formed during classification training. The fixed memory location starts empty each time you invoke `memory` and holds its value for the duration of that run.
+
+## Compare face sizes with cued recall
+
+```sh
+python3 -m experiments.memory_benchmark
+python3 -m experiments.memory_benchmark --faces 16 32 64 --cues 64 --episodes 150 --trials 20 --seed 43
+```
+
+In each round, every cue writes a fresh random bit to the node where its pulse lands. The cues then read in a shuffled order. Write and read pulses use the same cue-specific routing weights. During training, exploration can create new links and feedback adjusts those weights after the round. The benchmark keeps its cue weights in memory for that run.
+
+Exact recall counts a read only when the slot still holds that cue's write. Bit accuracy can be higher because two cues can write the same bit to a shared slot. The table also reports overwritten writes and the distinct nodes visited across training and final evaluation.
+
+With 64 cues and the default seed, exact recall went from 25.0% before training to 59.4% on the `16 × 16` face and 84.4% on both wider faces. All three cases use four layers, the same training budget, and the same 16 entry nodes, packed in a `4 × 4` block at the corner of the original face. The one-hop-per-layer rule puts 43 output slots within reach on the original face and 76 on either wider face. The `64 × 64` run added nodes beyond that reach, so it visited the same 234 nodes as the `32 × 32` run.
+
+## Recall an association through shared connections
+
+```sh
+python3 -m experiments.associative_lattice
+python3 -m experiments.associative_lattice --repeats 8 --trace association-trace.json
+python3 -m experiments.retention_benchmark
+python3 -m experiments.picture_word --repeats 8
+python3 -m experiments.picture_word --repeats 8 --dropout 0.25
+python3 -m experiments.picture_word_benchmark
+python3 -m experiments.picture_word_competition
+```
+
+The spiking experiments use a `4 × 12` lattice with horizontal, vertical, and diagonal neighbours. Nodes accumulate incoming pulses, leak charge each tick, fire at a threshold, and rest for two ticks after firing. Fixed inhibitory links subtract charge from neighbouring nodes. During training, adjacent excitatory nodes that fire together can form links. A short local eligibility trace also allows a recently active source node to link to a neighbour that fires a moment later. Under global decay, inactive plastic links weaken after every training tick. The retention experiment also compares active source decay, which weakens a link only when its source fires and its target does not.
+
+The synthetic picture task prints training and held-out recall scores, and it tests whether picture-to-word recall tolerates a fraction of missing input cells. Its label permutation control currently follows the remapped labels on **0/9** probes. The bitmap patterns and output cells are spatially arranged, and local links cannot reach every remapped output. This is a useful limitation exposed by the control. The current score alone does not show that the network learned labels independently of the hand-designed layout.
+
+The picture-to-word benchmark gives every pixel the same candidate word outputs. It compares training with and without a penalty for links that contribute to incorrect word spikes. It selects the penalty on validation layouts and reports exact recall, multiple outputs, and abstention on fresh patterns across all six label permutations. [Setup and results](EXPERIMENTS.md#penalizing-incorrect-word-spikes)
+
+The competition experiment uses positively learned input associations to drive excitatory and inhibitory relays. The inhibitory relays send negative signals to competing word neurons. The benchmark compares the same circuit with the inhibitory links connected and disconnected. [Circuit and results](EXPERIMENTS.md#lateral-inhibition-at-word-outputs)
+
+Each stimulus is a hand-assigned pair of cells. Training presents `A+B` and `B+C` in separate trials, resetting node activity between presentations. The only training state that carries over is the connections and their weights. Recall starts with the same reset and runs with learning frozen. A pattern counts as active when both cells fire in the same tick. No learned excitatory link is strong enough to trigger a cell on its own.
+
+| Probe | First three ticks |
+| --- | --- |
+| A before training | A, quiet, quiet |
+| A after separate A, B, B, C presentations | A, quiet, quiet |
+| A after training on A+B | A, B, quiet |
+| A after training on A+B and B+C | A, B, C |
+| C after training on A+B and B+C | C, B, A |
+| D after training on A+B and B+C | D, quiet, quiet |
+| A after removing the learned B→C links | A, B, quiet |
+
+B sits next to both A and C in this layout, making the shared route possible. The probe shows that the route through B forms from the paired presentations and carries activation during recall. The trace includes every firing cell, including inhibition and partial patterns that the table leaves out.
+
+## Learn actions from their outcomes
+
+```sh
+python3 -m experiments.sensorimotor_corridor
+python3 -m experiments.sensorimotor_detour
+python3 -m experiments.selective_memory
+python3 -m experiments.memory_overwrite
+python3 -m experiments.integrated_brain
+python3 -m experiments.integrated_brain --continuous
+python3 -m experiments.association_stress
+python3 -m experiments.scale_associations
+python3 -m experiments.scale_associations --wide
+python3 -m experiments.scale_associations --fixed-bank
+```
+
+A beacon provides direction and distance cues in the straight corridor. In the detour, the agent senses nearby exits and sees a brief cue at the start. The brain package handles competition between motor cells, exploration during training, and assigning the final reward to eligible links from earlier actions. [Corridor protocol](EXPERIMENTS.md#learn-a-sensorimotor-loop-from-delayed-reward) · [Detour results](EXPERIMENTS.md#take-a-detour-using-a-remembered-cue)
+
+The selective memory experiment presents five brief signals and uses the final reward to learn which channel to write into a one-bit recurrent circuit. It changes the useful channel after training to test whether the brain can stop selecting an old cue. [Selective memory results](EXPERIMENTS.md#learn-which-signal-to-remember)
+
+The memory overwrite experiment adds a late cue at the junction. A reward-trained spiking gate decides whether to keep the stored bit or write the new one. Writing triggers an inhibitory pulse that interrupts the old recurrent loop. [Overwrite results](EXPERIMENTS.md#learn-when-to-overwrite-working-memory)
+
+The integrated experiment puts sign learning, inhibition, working memory, and motor reward learning on one lattice. Signs encountered at the junction can update the remembered goal. The benchmark checks whether the same network can learn new signs while it moves and still recall earlier signs afterward. [Integration protocol and results](EXPERIMENTS.md#learn-new-signs-while-navigating)
+
+The continuous option keeps the live lattice ticking across detours. All phases of each memory ring can drive the motor relays, and a terminal reward or penalty activates an inhibition circuit at the trial boundary. The association stress tests reverse learned pairings and grow vocabularies with overlapping pixels and genuinely held-out feature combinations. [Stress-test results](EXPERIMENTS.md#stress-test-continuous-activity-relearning-and-capacity)
+
+The scaling experiment widens the feature bank while keeping activity sparse. It compares assigned codes with an encoder that adapts its prototypes from unlabelled examples, then measures recall and relearning in the same spiking association circuit. The fixed-bank sweep holds width at 4,096 and raises the vocabulary to 3,072, tracking early and recent signs separately. [Scaling results](EXPERIMENTS.md#scale-sparse-feature-banks)
