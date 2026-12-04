@@ -120,3 +120,13 @@ python3 -m experiments.sleep_relearning
 ```
 
 During wake, the model records a feature pattern and its later event. During sleep, it groups similar episodes as a batch, keeps fading evidence for features and events, and builds a spiking readout from those summaries. It can recover a feature that previously missed the recall threshold and retire a prediction as new outcomes replace it. [Sleep protocol and results](EXPERIMENTS.md#consolidate-repeated-experiences-during-sleep)
+
+## Give the brain a game
+
+```sh
+python3 -m experiments.games all --seeds 103 107 131 173
+python3 -m experiments.games foraging --seeds 101 --trace
+python3 -m experiments.games adaptive-dungeon --seeds 17 --trace
+```
+
+The games test adaptation to changing food safety, planning with learned dungeon transitions, discovering a partner's signals, and finding a hidden prize by completing a partial cue. [Game mechanics, learning interfaces, and results](GAMES.md)
