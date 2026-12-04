@@ -63,6 +63,21 @@ class RewardPlasticityTest(unittest.TestCase):
             with self.subTest(bound=bound), self.assertRaises(ValueError):
                 RewardTraceLattice(nodes, ((source, target),), max_magnitude=bound)
 
+    def test_target_local_normalization_limits_shared_credit_without_cross_target_coupling(self):
+        first, second, target, other = (0, 0), (0, 1), (1, 0), (1, 1)
+        nodes = {
+            first: SpikingNode((target, other)), second: SpikingNode((target,)),
+            target: SpikingNode(()), other: SpikingNode(()),
+        }
+        edges = ((first, target), (second, target), (first, other))
+        for source, destination in edges:
+            nodes[source].forge_link(destination, 0.5)
+        lattice = RewardTraceLattice(nodes, edges, rate=0.1, normalize_by_target=True)
+        lattice.apply_reward({edge: 1.0 for edge in edges}, -1.0)
+        self.assertAlmostEqual(nodes[first].links[target].weight, 0.45)
+        self.assertAlmostEqual(nodes[second].links[target].weight, 0.45)
+        self.assertAlmostEqual(nodes[first].links[other].weight, 0.4)
+
     def test_shuffle_preserves_rewards_but_reassigns_them_to_traces(self):
         lattice = self.circuit(0.5)
         edges = [((0, index), (1, 0)) for index in range(4)]

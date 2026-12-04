@@ -15,6 +15,7 @@ class RewardTraceLattice(SpikingLattice):
     def __init__(
         self, nodes: dict[Position, SpikingNode], edges: tuple[Edge, ...], *,
         rate: float = 0.01, decay: float = 0.8, max_magnitude: float = 1.0,
+        normalize_by_target: bool = False,
     ):
         if not edges or len(set(edges)) != len(edges):
             raise ValueError("reward eligibility needs distinct existing synapses")
@@ -31,6 +32,7 @@ class RewardTraceLattice(SpikingLattice):
         self.rate = rate
         self.decay = decay
         self.max_magnitude = max_magnitude
+        self.normalize_by_target = normalize_by_target
         self.polarity = {(source, target): 1 if nodes[source].links[target].weight > 0 else -1
                          for source, target in edges}
         self.pre_trace = dict.fromkeys((source for source, _ in edges), 0.0)
@@ -59,12 +61,22 @@ class RewardTraceLattice(SpikingLattice):
     def snapshot_reward_trace(self) -> dict[Edge, float]:
         return {edge: trace for edge, trace in self.reward_trace.items() if trace > 0}
 
+    def _apply_reward_update(self, edge: Edge, change: float):
+        source, target = edge
+        link = self.nodes[source].links[target]
+        magnitude = min(self.max_magnitude, max(0.0, abs(link.weight) + change))
+        link.weight = self.polarity[edge] * magnitude
+
     def apply_reward(self, trace: Mapping[Edge, float], reward: float):
         if not -1 <= reward <= 1:
             raise ValueError("reward must be in [-1, 1]")
         if any(edge not in self.polarity or not 0 <= eligibility <= 1 for edge, eligibility in trace.items()):
             raise ValueError("eligibility must identify tracked synapses and be in [0, 1]")
+        totals: dict[Position, float] = {}
+        if self.normalize_by_target:
+            for (_, target), eligibility in trace.items():
+                totals[target] = totals.get(target, 0.0) + eligibility
         for (source, target), eligibility in trace.items():
-            link = self.nodes[source].links[target]
-            magnitude = min(self.max_magnitude, max(0.0, abs(link.weight) + self.rate * reward * eligibility))
-            link.weight = self.polarity[source, target] * magnitude
+            if self.normalize_by_target:
+                eligibility /= max(1.0, totals[target])
+            self._apply_reward_update((source, target), self.rate * reward * eligibility)

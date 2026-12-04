@@ -1,6 +1,7 @@
 """Motor competition, exploration, and eligibility for environmental rewards."""
 
 import random
+from math import isfinite
 from typing import Protocol
 
 from .lattice import Position, SpikingLattice
@@ -23,8 +24,11 @@ class MotorController:
         self, lattice: SpikingLattice, motors: tuple[Position, ...], rng: random.Random,
         *, exploration: float = 0.25, discount: float = 0.8, rate: float = 0.12,
         memory: MemoryInterface | None = None,
-        continuous: bool = False,
+        continuous: bool = False, exploration_current: float = 0.0, learn_inhibitory: bool = False,
+        explore_available: bool = False,
     ):
+        if not isfinite(exploration_current) or exploration_current < 0:
+            raise ValueError("exploration current must be finite and nonnegative")
         self.lattice = lattice
         self.motors = motors
         self.rng = rng
@@ -33,6 +37,9 @@ class MotorController:
         self.rate = rate
         self.memory = memory
         self.continuous = continuous
+        self.exploration_current = exploration_current
+        self.learn_inhibitory = learn_inhibitory
+        self.explore_available = explore_available
         self.eligibility: dict[tuple[Position, Position], float] = {}
 
     def reset(self):
@@ -52,8 +59,18 @@ class MotorController:
 
         order = list(self.motors)
         self.rng.shuffle(order)
-        pulse = {order[0]} if learning and self.rng.random() < self.exploration else None
-        fired = self.lattice.tick(pulse, competition=tuple(order))
+        target = None
+        if learning and self.rng.random() < self.exploration:
+            if self.explore_available:
+                target = next((motor for motor in order if not self.lattice.nodes[motor].refractory), None)
+            else:
+                target = order[0]
+        pulse = {target} if target is not None else None
+        if target is not None and self.exploration_current:
+            fired = self.lattice.tick(pulse, competition=tuple(order),
+                                      currents={target: self.exploration_current})
+        else:
+            fired = self.lattice.tick(pulse, competition=tuple(order))
         action = next((position for position in order if position in fired), None)
 
         if learning and self.rate:
@@ -63,7 +80,8 @@ class MotorController:
             if action is not None:
                 for source in sorted(sources):
                     link = self.lattice.nodes[source].links.get(action)
-                    if link is not None and link.plastic and link.weight > 0:
+                    if (link is not None and link.plastic
+                            and (link.weight > 0 or (self.learn_inhibitory and link.weight < 0))):
                         edge = source, action
                         self.eligibility[edge] = self.eligibility.get(edge, 0.0) + 1.0
 
@@ -78,5 +96,9 @@ class MotorController:
             node = self.lattice.nodes[source]
             link = node.links[target]
             change = self.rate * reward * trace
-            link.weight = min(1.0, max(0.04, node.retention_floor, link.weight + change))
+            if self.learn_inhibitory and link.weight < 0:
+                floor = max(0.04, node.retention_floor)
+                link.weight = max(-1.0, min(-floor, link.weight + change))
+            else:
+                link.weight = min(1.0, max(0.04, node.retention_floor, link.weight + change))
         self.eligibility.clear()
