@@ -102,6 +102,58 @@ The curriculum spends 8,192 trials on AND, 8,192 on OR and 16,384 on XOR. The co
 
 The curriculum helped on all four seeds. It measures transfer between rule types on the same hidden traits and traveler vocabulary. Transfer to a different set of hidden traits remains untested.
 
+### Learn by watching
+
+```sh
+python3 -m rule_crossing --level 4 5 --pair-practice 4096 --episodes 8192 --seeds 1021 1031 1033 1039 --watch expert
+python3 -m rule_crossing --curriculum --pair-practice 4096 --episodes 32768 --seeds 1021 1031 1033 1039 --watch explorer
+```
+
+The observer sees raw traits and the gate the demonstrator tries. Its sensory layers fire, and the observed gate selects which motor pathway receives credit. The learner's motors stay silent during demonstrations. Frozen evaluation uses the learner's own gate choices with learning disabled and no demonstrator input. [Observational credit](../brain/spiking_choice.py)
+
+With `--watch expert`, the simulator demonstrates an accepted choice and the learner imitates the visible action. The learner receives no outcome signal. With `--watch explorer`, a seeded actor picks a gate randomly and the learner observes whether that attempt was accepted or rejected. With `--watch imitation-control`, the learner sees that same random actor's choices and copies them without seeing the outcomes. Omitting `--watch` runs the direct-interaction baseline. All conditions use the same practice sequence, architecture, budget and held-out pairs.
+
+| Practice mode | Level 4 AND | Level 5 OR | Level 6 XOR after curriculum |
+| --- | ---: | ---: | ---: |
+| Learner acts and receives feedback | 252/256 | 253/256 | 233/256 |
+| Watch an expert's actions | 252/256 | 253/256 | 230/256 |
+| Watch random actions and outcomes | 252/256 | 253/256 | 223/256 |
+| Copy the same random actions | 150/256 | 102/256 | 127/256 |
+
+The random-imitation control's gate-balanced accuracy was 49.5%, 48.4% and 49.6%. The raw scores on AND and OR reflect differences in how often each gate was correct. The XOR result establishes transfer to new pairs after observational training. The environment supplies a known correspondence between observed gates and the learner's actions. Because the two gates are complementary, a rejection identifies the other gate as the correct choice in this task. This spiking learner has only been tested on single choices here.
+
+#### Watch an expert who sometimes gets rejected
+
+```sh
+python3 -m rule_crossing --level 4 5 --pair-practice 4096 --episodes 8192 --seeds 1021 1031 1033 1039 --watch fallible
+python3 -m rule_crossing --curriculum --pair-practice 4096 --episodes 32768 --seeds 1021 1031 1033 1039 --watch fallible
+```
+
+The demonstrator flips its correct gate choice with 25% probability. With `--watch fallible`, the learner sees the acceptance or rejection. Replace it with `--watch fallible-imitation` to show the exact same actions and hide the outcomes. Both tests use the same budgets as above and the learner makes no training attempts.
+
+| Visible part of the demonstration | Relational AND | Relational OR | Relational XOR after curriculum |
+| --- | ---: | ---: | ---: |
+| Action and outcome | 252/256 | 253/256 | 229/256 |
+| Action alone | 194/256 | 172/256 | 134/256 |
+
+Across these runs the expert made 8,221 mistakes in 32,768 demonstrations for each of AND and OR, and 32,805 in 131,072 for the XOR curriculum. Reversing the held-out XOR pairs yielded 234/256 with visible outcomes and 136/256 with action-only imitation. This experiment uses spiking reward credit. The [watched dungeon route](../GAMES.md#compose-a-dungeon-route-from-watched-clips) uses the prototype readout and route-planning scaffolding.
+
+#### Watch a demonstrator who always gets rejected
+
+```sh
+python3 -m rule_crossing --level 4 5 --pair-practice 4096 --episodes 8192 --seeds 1021 1031 1033 1039 --watch dunce
+python3 -m rule_crossing --curriculum --pair-practice 4096 --episodes 32768 --seeds 1021 1031 1033 1039 --watch dunce
+```
+
+With `--watch dunce`, the learner sees a rejection on every demonstration. With `--watch dunce-imitation`, it copies the identical choices without seeing the rejections. No learner gate attempts occur during practice.
+
+| Visible part of the demonstration | Relational AND | Relational OR | Relational XOR after curriculum |
+| --- | ---: | ---: | ---: |
+| Action and rejection | 252/256 | 253/256 | 219/256 |
+| Action alone | 0/256 | 0/256 | 29/256 |
+
+Every watched attempt was rejected, including all 131,072 attempts in the four-seed XOR curriculum. On reversed held-out XOR pairs the outcome observer scored 230/256 and the copying control scored 31/256. Because the gates are complementary, a failure supplies information about the only alternative. The [three-gate experiment](../GAMES.md#learn-which-gates-to-avoid-from-rejections-alone) also tests what happens when one observed failure leaves two possible choices.
+
 ### More varied raw pair experience
 
 ```sh

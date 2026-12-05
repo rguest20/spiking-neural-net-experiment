@@ -1,4 +1,4 @@
-"""Learn to select one of two spiking effectors from trial reward."""
+"""Learn to select one of two spiking effectors from actions and their outcomes."""
 
 import random
 from collections.abc import Iterable
@@ -78,7 +78,7 @@ class SpikingChoice:
         return sum(abs(link.weight) >= 0.15 for source in self.feature_sources
                    for link in self.lattice.nodes[source].links.values())
 
-    def act(self, channels: Iterable[str], *, learning: bool) -> int:
+    def _sense(self, channels: Iterable[str], *, learning: bool) -> tuple[tuple[FeatureTrace, ...], set[Position]]:
         self.lattice.reset_activity()
         self._trace = None
         sensory = {self.inputs[name] for name in channels}
@@ -90,6 +90,30 @@ class SpikingChoice:
             if learning and self.plastic_features:
                 margins = {feature: self.lattice.last_drive.get(feature, 0.0) - 1.0 for feature in features}
                 traces.append(FeatureTrace(tuple(sorted(sources)), margins))
+        return tuple(traces), fired
+
+    def _remember_choice(
+        self, traces: tuple[FeatureTrace, ...], fired: set[Position], action: int, difference: float,
+    ):
+        other_probability = 1.0 / (1.0 + exp(min(60, max(-60, difference / self.temperature))))
+        self._trace = ChoiceTrace(traces, tuple(sorted(fired)), action, other_probability)
+
+    def watch(self, channels: Iterable[str], demonstrated_action: int, *, imitate: bool = False):
+        """Mark a witnessed action for feedback, or copy it without an external outcome."""
+        if not isinstance(demonstrated_action, int) or demonstrated_action not in (0, 1):
+            raise ValueError("demonstrated action must be 0 or 1")
+        traces, fired = self._sense(channels, learning=True)
+        observed, other = self.motors[demonstrated_action], self.motors[1 - demonstrated_action]
+        nodes = self.lattice.nodes
+        # Use the same afferent drive as the motor competition would see.
+        difference = sum(nodes[source].links[observed].weight - nodes[source].links[other].weight
+                         for source in sorted(fired))
+        self._remember_choice(traces, fired, demonstrated_action, difference)
+        if imitate:
+            self.feedback(1.0)
+
+    def act(self, channels: Iterable[str], *, learning: bool) -> int:
+        traces, fired = self._sense(channels, learning=learning)
         order = list(self.motors)
         noise = dict.fromkeys(self.motors, 0.0)
         if learning:
@@ -103,8 +127,7 @@ class SpikingChoice:
             loser = self.motors[1 - action]
             drive = self.lattice.last_drive
             difference = (drive[winner] - noise[winner]) - (drive[loser] - noise[loser])
-            other_probability = 1.0 / (1.0 + exp(min(60, max(-60, difference / self.temperature))))
-            self._trace = ChoiceTrace(tuple(traces), tuple(sorted(fired)), action, other_probability)
+            self._remember_choice(traces, fired, action, difference)
         return action
 
     def feedback(self, reward: float):

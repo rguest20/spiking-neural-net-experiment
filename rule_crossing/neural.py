@@ -3,10 +3,20 @@
 import random
 from collections import Counter
 from statistics import mean
+from typing import Literal, get_args
 
 from brain.spiking_choice import SpikingChoice
 from .simulator import Crossing, GATES, VARIATIONS
 from .types import Party
+
+
+Demonstrator = Literal[
+    "expert", "explorer", "imitation-control", "fallible", "fallible-imitation", "dunce", "dunce-imitation",
+]
+DEMONSTRATORS = get_args(Demonstrator)
+IMITATION = ("expert", "imitation-control", "fallible-imitation", "dunce-imitation")
+SCRIPTED_ERRORS = {"expert": 0.0, "fallible": 0.25, "fallible-imitation": 0.25,
+                   "dunce": 1.0, "dunce-imitation": 1.0}
 
 
 def channels(party: Party, *, comparisons: bool) -> tuple[str, ...]:
@@ -29,6 +39,7 @@ def play(
     world: Crossing, seed: int, *, episodes: int, hidden: int, plastic_features: bool, comparisons: bool,
     pair_practice: int | None = None, depth: int = 1, trace: bool = False, ablate_growth: bool = False,
     balance_gates: bool = False, curriculum: tuple[Crossing, Crossing] | None = None,
+    demonstrator: Demonstrator | None = None,
 ) -> list[str]:
     if curriculum and (world.level != 6 or episodes < 4 or episodes % 4):
         raise ValueError("the curriculum requires Level 6 and a positive reward budget divisible by four")
@@ -42,7 +53,12 @@ def play(
     if ablate_growth:
         initial_targets = {source: frozenset(brain.lattice.nodes[source].links) for source in brain.feature_sources}
     schedule = random.Random(seed + 2000)
+    actor = random.Random(seed + 3000) if demonstrator is not None else None
+    unit = "demonstrations" if demonstrator is not None else "rewards"
     lines = []
+    if demonstrator is not None:
+        lines.append(f"  Watch-only practice: {demonstrator}, no learner gate attempts during training.")
+    demo_rejections = 0
     practice_rules = {0: world}
     if curriculum:
         quarter = episodes // 4
@@ -74,17 +90,38 @@ def play(
     for trial in range(episodes + 1):
         if trial in checkpoints:
             hits = check(held_out)
-            lines.append(f"  {trial} rewards: {hits.total()}/{len(held_out)} held-out openings")
+            lines.append(f"  {trial} {unit}: {hits.total()}/{len(held_out)} held-out openings")
         if trial != episodes:
             if trial and trial in practice_rules:
                 training_world = practice_rules[trial]
                 pools = practice_pool(training_world)
             party = schedule.choice(schedule.choice(pools) if balance_gates else pools[0])
-            gate = GATES[brain.act(channels(party, comparisons=comparisons), learning=True)]
+            cues = channels(party, comparisons=comparisons)
+            if actor is not None and demonstrator in SCRIPTED_ERRORS:
+                action = int(not training_world.attempt(party, GATES[0]))
+                error = SCRIPTED_ERRORS[demonstrator]
+                if error == 1.0 or (error > 0 and actor.random() < error):
+                    action = 1 - action
+            elif actor is not None:
+                action = actor.randrange(len(GATES))
+            else:
+                action = brain.act(cues, learning=True)
+            gate = GATES[action]
             accepted = training_world.attempt(party, gate)
-            brain.feedback(1.0 if accepted else -1.0)
+            if demonstrator is not None:
+                demo_rejections += not accepted
+            if demonstrator in IMITATION:
+                brain.watch(cues, action, imitate=True)
+            else:
+                if demonstrator is not None:
+                    brain.watch(cues, action)
+                brain.feedback(1.0 if accepted else -1.0)
             if trace and trial < 8:
-                lines.append(f"    {world.describe_party(party)} → {gate} → {'accepted' if accepted else 'rejected'}")
+                source = "Watched: " if demonstrator is not None else ""
+                lines.append(f"    {source}{world.describe_party(party)} → {gate} → "
+                             f"{'accepted' if accepted else 'rejected'}")
+    if demonstrator is not None:
+        lines.append(f"  Demonstrator rejections: {demo_rejections}/{episodes}.")
     cases = ", ".join(f"{''.join(str(int(bit)) for bit in row)} {hits[row]}/{count}"
                       for row, count in sorted(coverage.items()))
     lines.append(f"  Final held-out rows: {cases}")

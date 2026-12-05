@@ -84,7 +84,7 @@ def main():
     parser.add_argument("--count", type=int, help="number of travelers in the roster")
     parser.add_argument("--reveal-rule", action="store_true", help="show the roster's hidden rule")
     parser.add_argument("--learner", choices=("spiking", "table"), default="spiking")
-    parser.add_argument("--episodes", type=int, default=4096, help="rewarded trials for the spiking learner")
+    parser.add_argument("--episodes", type=int, default=4096, help="training trials or watched demonstrations")
     parser.add_argument("--hidden", type=int, default=64, help="intermediate neurons in the spiking learner")
     parser.add_argument("--depth", type=int, choices=(1, 2), default=1, help="number of intermediate layers")
     parser.add_argument("--pair-practice", type=int, help="use a larger pool of distinct practice pairs at Levels 4–6")
@@ -92,6 +92,9 @@ def main():
                         help="sample the correct gate uniformly during spiking practice")
     parser.add_argument("--curriculum", action="store_true",
                         help="spend one quarter of the rewards each on Levels 4 and 5, then train Level 6")
+    parser.add_argument("--watch",
+                        choices=neural.DEMONSTRATORS,
+                        help="learn from demonstrations, including an actor that always fails")
     parser.add_argument("--freeze-features", action="store_true", help="keep initial sensory-to-hidden weights")
     parser.add_argument("--comparison-cues", action="store_true", help="supply same/different spikes for pairs")
     parser.add_argument("--ablate-growth", action="store_true", help="test again after removing newly formed links")
@@ -117,6 +120,8 @@ def main():
     if args.curriculum and (args.roster or args.learner != "spiking"
                             or any(level != 6 for level, _ in tasks)):
         parser.error("--curriculum requires the spiking learner and Level 6")
+    if args.watch is not None and (args.roster or args.learner != "spiking"):
+        parser.error("--watch requires spiking practice")
     for seed in args.seeds:
         if args.roster:
             level, rule = random.Random(seed).choice(tasks)
@@ -139,7 +144,7 @@ def main():
                                             plastic_features=not args.freeze_features, comparisons=args.comparison_cues,
                                             pair_practice=args.pair_practice, depth=args.depth, trace=args.trace,
                                             ablate_growth=args.ablate_growth, balance_gates=args.balance_gates,
-                                            curriculum=curriculum)
+                                            curriculum=curriculum, demonstrator=args.watch)
                     except ValueError as error:
                         parser.error(str(error))
                     print("\n".join(lines), flush=True)

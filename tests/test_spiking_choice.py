@@ -1,7 +1,8 @@
 import unittest
+from unittest.mock import patch
 
 from brain.spiking_choice import SpikingChoice
-from rule_crossing.neural import channels
+from rule_crossing.neural import channels, play
 from rule_crossing.simulator import Crossing
 
 
@@ -17,6 +18,55 @@ class SpikingChoiceTest(unittest.TestCase):
         after = link.weight
         brain.feedback(-1)
         self.assertEqual(link.weight, after)
+
+    def test_observed_outcome_updates_a_silent_motor_path(self):
+        brain = SpikingChoice(("cue",), 17, hidden=0)
+        node = brain.lattice.nodes[brain.inputs["cue"]]
+        observed, other = (node.links[motor] for motor in brain.motors)
+        before, other_before = observed.weight, other.weight
+        rng = brain.random.getstate()
+
+        brain.watch(("cue",), 0)
+        self.assertTrue(brain.lattice.spikes.isdisjoint(brain.motors))
+        self.assertTrue(all(brain.lattice.nodes[motor].refractory == 0 for motor in brain.motors))
+        self.assertEqual(observed.weight, before)
+        brain.feedback(-1)
+        self.assertLess(observed.weight, before)
+        self.assertGreater(other.weight, other_before)
+
+        after = observed.weight
+        brain.feedback(-1)
+        self.assertEqual(observed.weight, after)
+        brain.watch(("cue",), 0, imitate=True)
+        self.assertGreater(observed.weight, after)
+        self.assertTrue(brain.lattice.spikes.isdisjoint(brain.motors))
+        self.assertEqual(brain.random.getstate(), rng)
+
+    def test_watch_only_game_uses_learner_actions_only_for_evaluation(self):
+        choice = SpikingChoice.act
+        observed = SpikingChoice.watch
+        attempts = []
+        demonstrations = []
+
+        def act(brain, cues, *, learning):
+            attempts.append(learning)
+            return choice(brain, cues, learning=learning)
+
+        def watch(brain, cues, action, *, imitate=False):
+            demonstrations.append(imitate)
+            return observed(brain, cues, action, imitate=imitate)
+
+        for teacher, imitate, rejections in (("expert", True, 0), ("dunce", False, 4), ("dunce-imitation", True, 4)):
+            with self.subTest(teacher=teacher):
+                attempts.clear()
+                demonstrations.clear()
+                with patch.object(SpikingChoice, "act", act), patch.object(SpikingChoice, "watch", watch):
+                    lines = play(Crossing(4, "relational-and", 17), 17, episodes=4, hidden=8,
+                                 plastic_features=True, comparisons=False, demonstrator=teacher)
+                self.assertTrue(attempts)
+                self.assertFalse(any(attempts))
+                self.assertEqual(demonstrations, [imitate] * 4)
+                self.assertIn(f"  Demonstrator rejections: {rejections}/4.", lines)
 
     def test_frozen_features_preserve_links_and_outcome_probes_are_read_only(self):
         brain = SpikingChoice(("a", "b", "c"), 17, hidden=8, plastic_features=False)
