@@ -143,9 +143,12 @@ python3 -m experiments.games context-doors --seeds 17 --trace
 python3 -m experiments.games distractors --seeds 17 --trace
 python3 -m experiments.games inspection --seeds 17 --trace
 python3 -m experiments.games inspection-transfer --seeds 17 --trace
+python3 -m experiments.games.demonstrations all --seeds 1091 1093 1097 1103
 ```
 
 The games test adaptation to changing food safety, planning with learned dungeon transitions, discovering a partner's signals, and finding a hidden prize by completing a partial cue. [Game mechanics, learning interfaces, and results](GAMES.md)
+
+The demonstration runs test dungeon planning, foraging and inspection with zero self-practice. [Observation-only results](GAMES.md#learn-from-demonstrations-in-the-existing-games)
 
 ## Learn hidden sorting rules
 
@@ -155,6 +158,8 @@ python3 -m rule_crossing --level 4 --roster
 ```
 
 Rule Crossing gives the spiking brain single-traveler rules and a pair progression. Levels 4, 5 and 6 require travelers to share both, at least one, or exactly one of two hidden traits. The brain receives raw trait spikes and the simulator returns gate feedback. [Simulator interface, levels, and results](rule_crossing/README.md)
+
+With `--watch`, the learner can imitate a demonstrator or learn from its visible outcomes while keeping the learner's own motors silent. [Observational learning results](rule_crossing/README.md#learn-by-watching)
 
 The [relational games](GAMES.md#relational-and-delayed-comparison-games) separately probe one-trait matching, two-trait matching, rule reversal, and delayed matching:
 

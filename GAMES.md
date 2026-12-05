@@ -18,6 +18,64 @@ The simulator presents sensory features, executes the agent's move, and returns 
 
 [WakeVeto](experiments/scaffolding/wake_memory.py) records an executed action whose outcome contradicted its forecast and can suppress that action in the same context. It is a Python working-memory mechanism outside the spiking lattice. The dungeon uses the visible scene as context. Foraging uses the recalled prototype, so rain or a different site can still evoke the same veto.
 
+## Learn from demonstrations in the existing games
+
+```sh
+python3 -m experiments.games.demonstrations all --seeds 1091 1093 1097 1103
+python3 -m experiments.games.demonstrations dungeon --seeds 1091 --trace
+```
+
+All observers get zero self-practice. Tests use fresh scenery with learning frozen. Dungeon, foraging and inspection use `SleepMemory` to consolidate demonstrations in Python and use the resulting spiking circuits to recall cues or predicted transitions. The dungeon's route search and the inspection policy run in the existing Python scaffolding. The three-gate test uses synaptic updates in the motor controller. [Demonstration protocol](experiments/games/demonstrations.py)
+
+### Compose a dungeon route from watched clips
+
+The demonstrator shows each clip six times, then the observer calls sleep once. It records visible states, the demonstrator's actions and the resulting states. The frozen test counts only routes completed by the planner, with random fallback disallowed. There are 30 probes from each start per seed.
+
+| Watched demonstrations | Start in hallway with red key | Start in courtyard empty-handed |
+| --- | ---: | ---: |
+| Six full routes, original readout thresholds | 0/120 | 0/120 |
+| Six full routes, calibrated thresholds | 120/120 | 120/120 |
+| Six hallway-to-vault clips, calibrated thresholds | 120/120 | 0/120 |
+| Six vault clips and six separate key clips, calibrated thresholds | 120/120 | 120/120 |
+
+The original readout sometimes predicted that opening from the hallway would yield treasure. Raising its lowest threshold from 0.65 to 6.2 on development seeds 17 and 19 reduced those false matches. The table uses four other seeds with that threshold fixed. The separately demonstrated vault clip is shown before the key clip in each round. Their visible hallway state connects the two, so the planner can combine the learned steps without a demonstration of the full route. Hallway-only viewing gives it no demonstrated transition for the missing prerequisite. The experiment holds the map and red lock fixed.
+
+### Watch a fallible forager
+
+The demonstrator always eats the safe species and sometimes eats toxic ones. The occasional-error condition tries each toxic patch with 25% probability. The biased condition tries one of the toxic species with 80% probability and the other with 25%. One observer records the visible consequence of each meal, while the other records the choice to eat or ignore at every patch. Both use the same 60% agreement threshold and 90 watched patches per seed. The frozen probe uses a fixed season and sites absent from the demonstrations.
+
+| Teacher and observer | Safe eats | Toxic eats |
+| --- | ---: | ---: |
+| Occasional errors, observe consequences | 120/120 | 0/240 |
+| Occasional errors, copy choices | 120/120 | 0/240 |
+| Biased errors, observe consequences | 120/120 | 0/240 |
+| Biased errors, copy choices | 120/120 | 120/240 |
+
+The imitation readout filtered out the occasional errors. The frequent bad habit passed its agreement threshold. Seeing sickness allowed the outcome learner to avoid it.
+
+### Learn where to inspect from watched outcomes
+
+The key associations come from watched attempts at plaques with agreeing cues. On conflicting plaques, a demonstrator tries a randomly chosen view or attempts a key immediately. The existing planner chooses its key from what it sees. `InspectionPolicy` records the observed view and terminal outcome and estimates success minus inspection cost. The control shuffles outcomes within the same visible mount and initial planning condition, keeping the actions and success totals. [Observation interface](experiments/scaffolding/inspection.py)
+
+Across four seeds, the demonstrator opened 308/768 conflicting plaques. On 384 frozen probes, the outcome-trained observer chose the helpful view and opened the lock on 384/384. The shuffled control opened 139/384 and selected no helpful views. The mount types and layouts were familiar, with fresh visit clutter.
+
+### Learn which gates to avoid from rejections alone
+
+```sh
+python3 -m experiments.games.demonstrations three-gates --seeds 1091 1093 1097 1103
+```
+
+Each of three familiar cues has one accepting gate and two rejecting gates. The simulator assigns the accepting gates separately for each seed. The demonstrator always picks a rejecting gate. Each trained condition watches 72 attempts per seed and sees no successful attempt. In the outcome conditions a rejection weakens only the synapses from the active cue relay to the witnessed gate. The learner finishes sensing before its motor competition tick and makes no gate attempts during practice. Evaluation presents familiar cues with unfamiliar distractors. [Motor credit](brain/motor.py)
+
+| Demonstrations | Correct | Chose a gate it watched fail for that cue |
+| --- | ---: | ---: |
+| None | 130/360 | — |
+| Only one wrong gate per cue | 183/360 | 0/360 |
+| Both wrong gates per cue | 360/360 | 0/360 |
+| Both wrong gates per cue, actions only | 0/360 | 360/360 |
+
+Seeing one failure repeatedly was enough to avoid that gate and left two viable alternatives. Showing both failures identified the remaining gate through elimination. This experiment tests choice among three actions with a fixed cue vocabulary and one accepting gate per cue.
+
 ## Rule-shifting foraging
 
 [Foraging](experiments/games/foraging.py) presents a species' stable marks alongside weather and site distractors. The agent can eat or ignore the patch. Eating returns energy or sickness, and ignoring reveals no outcome for that patch. Exactly one of three species is safe at a time. The simulator changes it without an announcement and later draws sites from an unseen set.
