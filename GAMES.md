@@ -1,6 +1,6 @@
 # Game experiments
 
-Run the four Python games from the repository root. Each seed controls the simulator and the agent's sampling. `--trace` prints selected observations, choices, and consequences.
+Run the Python games from the repository root. Each seed controls the simulator and the agent's sampling. `--trace` prints selected observations, choices, and consequences.
 
 ```sh
 python3 -m experiments.games all --seeds 103 107 131 173
@@ -14,7 +14,7 @@ python3 -m experiments.games adaptive-dungeon --seeds 17 --trace
 
 The simulator presents sensory features, executes the agent's move, and returns its observed consequence. The agent can submit that experience to [SleepMemory](experiments/scaffolding/sleep.py). Non-neural experimental code consolidates cues and consequences into prototypes and builds a spiking readout. During play, firing and inhibition determine whether the prototype emits a remembered feature or a predicted outcome. A quiet prediction can mean that the cue failed to activate a unique prototype, or that the activated prototype lacks enough evidence for any one outcome.
 
-[ActionMemory](experiments/scaffolding/action_memory.py) gives each action its own `SleepMemory` in games that compare consequences. Two observations with identical scenery can therefore predict different outcomes for different actions. External Python scaffolding supplies exploration, action scoring, dungeon search, and the sleep schedule. Each game starts with fresh memory; a combined run that preserves one brain's knowledge as it switches between tasks is a separate experiment.
+[ActionMemory](experiments/scaffolding/action_memory.py) gives each action its own `SleepMemory` in games that compare consequences. Two observations with identical scenery can therefore predict different outcomes for different actions. External Python scaffolding supplies exploration, action scoring, dungeon search, and the sleep schedule. Individual games start with fresh memory. The playground keeps each agent's learned weights across activities.
 
 [WakeVeto](experiments/scaffolding/wake_memory.py) records an executed action whose outcome contradicted its forecast and can suppress that action in the same context. It is a Python working-memory mechanism outside the spiking lattice. The dungeon uses the visible scene as context. Foraging uses the recalled prototype, so rain or a different site can still evoke the same veto.
 
@@ -709,3 +709,660 @@ The mixed-reversal test teaches all four signs on one lattice. It gives one conf
 The stable-only probe clears every labile weight on a frozen copy of the lattice. Correct recall of the replacement labels survives that ablation.
 
 The guard is calibrated to the existing supervised sign circuit, where the paired label produces the competing spike and unrelated memories share only one feature. A more strongly overlapping cue could also reach the guard threshold. The result establishes revision under those controlled conflicts and leaves the source of corrective signals in unsupervised play open.
+
+## Multi-agent playground
+
+Two independent brains share a lobby, a foraging grove, a key vault and an inspection bench. Each has its own lattice, synapses, eligibility, initialization, exploration RNG and sleep clock. A sees the grove species and bench pair. B sees the vault rune. The agents exchange the same four initially arbitrary tokens. They can also remain silent. The simulator delivers the public result of an action and the shared reward.
+
+```sh
+python3 -m experiments.games playground --seeds 17 29 --trace
+python3 -m experiments.games playground --seeds 17 29 --station-only
+python3 -m experiments.games playground --seeds 17 29 --condition controls --stranger-swap --different-rules
+python3 -m experiments.games playground --seeds 47 59 --condition controls --stranger-swap
+python3 -m experiments.games playground --seeds 47 59 --stranger-swap --different-rules
+python3 -m experiments.games playground --seeds 17 29 47 59 --raw-traits
+python3 -m experiments.games playground --seeds 17 29 47 59 --intrinsic
+python3 -m experiments.games all --seeds 17 --rounds 40
+```
+
+| Option | Effect |
+| --- | --- |
+| `--rounds N` | 1,200 training turns per seed by default. A turn is one lobby negotiation or one activity. Failed attempts and sleep turns advance the clock. |
+| `--warmup-rounds N` | Zero by default. Before free play, the same pair practices in rotating blocks of 15 activities per station, without lobby entry or depletion. Sleeping turns advance the same clock but do not count as practice; 450 activities give each station 150. The grove uses its initial rule during practice. |
+| `--basic-training [N]` | Opt-in fixed curriculum before free choice; bare flag uses 150. Public station practice gives each agent N attempts, followed by N private attempts per station, N raw bench attempts and N partner-introduction attempts: 11N practice turns, plus sleep interruptions. Cannot combine with staged warmup, frozen-only runs or station-only runs. |
+| `--depletion-turns N` | A depleted station recovers after 12 lobby turns by default; this can be changed independently of practice. |
+| `--signal-ticks N` | Three simultaneous, two-way channel ticks per turn by default. Set one tick to test a single exchange with input traces still available across turns. |
+| `--protocol original` | Use one simultaneous exchange in the lobby and one signal from the agent with the private cue at each station. The two-way conversation stays the default. |
+| `--plasticity MODE` | Selects the cooperative learner's credit-assignment rules. Existing modes retain their behavior; additional experimental modes are `symmetric`, `covariance` and `value`. Value plasticity requires action-centered credit. |
+| `--rewards SCHEME` | `task-outcome` (default) makes entry neutral and charges 0.20 for a missed safe patch. `legacy` restores the +0.25 entry reward and neutral misses. `neutral-entry` and `missed-harvest` isolate one change each. |
+| `--spotlight` | One awake agent sees a private cue highlighting a randomly chosen ready station. A productive completion there earns a shared +0.25 bonus. |
+| `--condition NAME` | `normal`, `disconnected`, `shuffled`, `no-observation`, `stable`, `mutual`, `random` or `controls`. Normal already has mutual adaptation. In stable, a fresh A learns with the B from that seed's normal run frozen. |
+| `--sleep-every N --sleep-turns N --sleep-offsets A B` | Every 16 turns by default, first at turn 16 for A and turn 8 for B. Sleep lasts two turns. A period of zero disables sleep. |
+| `--stranger-swap --recovery-rounds N --rules-seed N` | Train independent pairs under shared rules from seed 910. Clone and exchange partners, adapt for 1,200 turns by default, then repeat with the reunited originals. |
+| `--different-rules` | Also exchange partners trained with their original per-seed world rules. Each stranger pair plays under A's rules. |
+| `--raw-traits` | Give the inspector the hair, eyes, feet and clothes of both travelers. The simulator scores hair equality. The sensory stream contains each traveler's traits and position. |
+| `--intrinsic` | Add up to 0.16 to terminal feedback from the agent's own absolute reward prediction error. The reward metrics continue to use environmental reward. |
+| `--curiosity MODE` | `none` (default), `novelty`, or `progress` applies an experimental local relay signal during terminal credit. Cannot be combined with the legacy `--intrinsic` bonus. |
+| `--credit MODE` | `relay` (default) shares predictions across a relay's motor contacts. `action` puts separate reward and curiosity predictors on each contact and enables prediction-error credit. |
+| `--exploration MODE` | `standard` (default) retains the 0.22 drive-spread temperature floor; `broad` uses 0.5. `homeostatic` adds learned motor-rate inhibition. Agents have independent exploration streams. Frozen evaluation omits noise and freezes, but retains, learned motor biases. |
+| `--frozen` | Skip practice and use fixed weights throughout the run. Normal training already includes frozen probes and channel ablations. Seeded ordering resolves exact tied motor drives. |
+| `--station-only` | Practice each station with a fresh pair and no lobby or depletion. Sleep consolidation still runs at the configured offsets. These isolated trials omit turn occupancy during sleep. |
+| `--trace` | Show sample observations at signaling and commitment, token deliveries, actions, consequences, feedback and sleep. Each agent receives only its own observations. |
+
+### Learning mechanisms and experimental boundaries
+
+- [Spiking policy](brain/cooperative.py). Raw marks and all co-present pairs activate fixed sensory pathways with no outcome-based feature selection. Relays excite the available motor pool, where the lattice selects a spike through competition. One pool handles signals throughout the playground. The non-signaling pools correspond to the effectors available for that interaction. Reward changes the eligible synapses through a normalized local update. Earlier firing remains eligible at a discount of 0.82 per later decision, allowing a station outcome to affect its preceding lobby choices and signal.
+- [Environment](experiments/games/playground.py). On each conversation tick, both agents select their emissions before either sees that tick's delivery. Each agent receives pulses through its own input channel. The current task cues remain available during the exchange and the brain can respond to recent pulses. Entry is neutral under the default rewards. The station result supplies the activity reward. Mismatches, attempts to enter the same depleted station, and attempts to enter while the partner sleeps still cost 0.25. Six successful cooperative outcomes deplete a station for twelve subsequent lobby turns. Correctly ignoring a toxic patch counts toward the six and earns zero food reward. The environment publicly indicates when a partner is asleep. The awake agent can still signal, wait or attempt entry. Sleep that starts before a station activity interrupts that entry.
+- [Motor eligibility](brain/motor.py) tags the chosen effector and can tag a witnessed effector. After a physical move, the observer can credit its own equivalent effector using its own view of the scene. A matching lobby commitment already credits both agents' own actions. Each awake brain also receives the public outcome directly and carries it into its next decision, including when witnessing is disabled. Agents receive their own private cues and the tokens delivered by the configured channel.
+- [Synaptic consolidation](brain/sleep_replay.py) supplies labile and stable contacts and experience-dependent weakening. At sleep, the brain walks its own recently changed contacts and consolidates labile gains. The scheduler and changed-contact queue are simulator and Python bookkeeping. This is local synaptic consolidation without assembly replay, prototype clustering or structural pruning. The contacts keep a small positive floor. Existing `ActionMemory`, `SleepMemory`, `PlanningBrain`, `ContextAttention`, wake veto and surprise replay were reviewed. The playground uses motor eligibility and synaptic consolidation for the learning path. Relay encoding and effector menus are designed parts of the architecture.
+- [Controls and probes](experiments/games/playground_report.py). Practice uses Gumbel noise in the motor competition. The base temperature decays from 0.32 to a floor of 0.065, with a floor relative to the current drive spread to retain exploration when weights diverge. Unknown contacts start near a neutral weight, and positive or negative reinforcement shifts motor drive. Frozen probes disable the noise and weight updates. Explicit silence is a firing motor action. A tied drive and a quiet motor readout have their own counts. The shuffled channel resamples from each recipient's previous transmitted-token frequencies and preserves silence.
+- Staged practice is an externally scheduled experimental control, not an acquired station preference. It retains each agent's separate weights, eligibility, exploration stream and sleep schedule. Practice is interrupted when either agent sleeps; free play resumes on the same clock. A schedule with no shared awake time is rejected. Frozen post-warmup probes use the initial grove rule, and final probes use the reversed rule; directional ablations do not train either brain.
+- Environment, initialization, exploration and channel sampling have separate random streams. Each station and role has its own environmental stream, so a visit to another station does not shift its samples. Frozen free play starts with a fresh lobby and uses 200 turns. Balanced frozen probes force the station and sensory state for evaluation only, using twelve examples per species, rune or pair state and clutter marks withheld from practice. Token substitution holds scene and tie-breaking fixed. These probes also report the dominant emissions and replies, silence and how consistent they are across clutter.
+
+### Initial playground results
+
+These runs used the initial implementation, where witnessing affected learning only after a mismatched lobby commitment. The follow-up below measures explicit observation during activities and its effect on the next decision.
+
+The historical runs through the receptor plasticity comparison used the rewards now available as `--rewards legacy`.
+
+Seeds 17 and 29 are the development cohort. Seeds 47 and 59 are the fresh cohort. Lobby figures use turns with both agents awake. A uniform policy would coordinate successfully on a ready station with probability `ready_count / 9` on each such turn. The tables count only ready entries. A reward figure includes lobby feedback plus activity reward, counted once per shared outcome.
+
+| Normal seed | First 200 lobby | Final 200 lobby | Whole run lobby | Grove | Vault | Bench | Reward per turn |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 17 | 52/102 | 54/97 | 330/583 | 0/1 | 0/0 | 162/318 | +0.011 |
+| 29 | 63/93 | 67/85 | 379/542 | 178/360 | 0/0 | 0/0 | −0.003 |
+| 47 | 40/118 | 71/83 | 385/542 | 182/341 | 0/3 | 6/16 | +0.011 |
+| 59 | 58/96 | 71/84 | 373/546 | 160/355 | 0/1 | 0/0 | −0.017 |
+
+| Condition | Development lobby | Development frozen grove / vault / bench | Fresh lobby | Fresh frozen grove / vault / bench |
+| --- | ---: | --- | ---: | --- |
+| Normal / mutual | 709/1125 | 48/72 · 24/72 · 24/48 | 758/1088 | 48/72 · 33/72 · 24/48 |
+| Disconnected | 746/1093 | 48/72 · 24/72 · 24/48 | 774/1067 | 48/72 · 28/72 · 24/48 |
+| Shuffled | 749/1083 | 48/72 · 24/72 · 24/48 | 702/1130 | 46/72 · 26/72 · 24/48 |
+| No observation | 716/1121 | 36/72 · 24/72 · 24/48 | 672/1158 | 48/72 · 31/72 · 36/48 |
+| Stable partner | 721/1099 | 48/72 · 24/72 · 24/48 | 852/978 | 48/72 · 27/72 · 24/48 |
+| Uniform random | 444/1431 | 39/72 · 22/72 · 21/48 | 456/1431 | 36/72 · 31/72 · 30/48 |
+
+Lobby coordination exceeded the uniform baseline, including with the channel disconnected. Token substitution changed neither partner's commitment on any of the 48 tested lobby scenes per normal seed. The policies frequently selected the same preferred station, persisted at depleted stations and often revisited them after recovery. Leadership cannot be inferred from these synchronous exchanges. The vault received four visits across the four normal runs, too little exposure to evaluate sustained bidirectional communication in free play. Normal play produced +2.75 total reward across 4,800 turns, with −140 from station activities alone.
+
+The default grove agents earned 247 safe meals and 385 toxic meals across training. Seed 59 met a transient post-reversal criterion at turn 838. The criterion uses a rolling 24 grove visits with at least four safe patches, a majority of safe patches eaten, positive food reward and accuracy above always ignoring. In frozen probes all four pairs ignored every patch, missing 48 safe meals while avoiding 96 toxic ones. The fresh seed 59 vault probe scored 21/36 intact, 15/36 disconnected and 10/36 shuffled, with 13/36 for the untrained pair. That pair had made one unsuccessful vault attempt during free play. Its held-out difference is too weak to attribute to acquisition of a useful convention across the playground.
+
+All normal runs scheduled 74 sleeps for A and 75 for B, with 148 and 150 turns asleep respectively. The default schedules had zero overlap. The per-seed traces count waits, partner-unavailable entries, interrupted visits, and consolidation and observed-failure updates. A reward from a station could reach an earlier signal during practice. The observation-disabled control showed no consistent cost to removing watched attempts.
+
+### Isolated stations and signal interventions
+
+| Isolated practice and frozen test | Seed 17 intact / disconnected / shuffled | Seed 29 intact / disconnected / shuffled |
+| --- | --- | --- |
+| Grove | 24/36 · 24/36 · 24/36 | 24/36 · 24/36 · 24/36 |
+| Vault | 24/36 · 12/36 · 12/36 | 24/36 · 12/36 · 14/36 |
+| Bench | 24/24 · 10/24 · 13/24 | 12/24 · 12/24 · 12/24 |
+
+The isolated vault result provides evidence of useful communication from B to A. The isolated bench provides evidence in the other direction for seed 17. These conventions were acquired by different pairs practicing one activity each. The free-play experiments did not show reliable communication in both directions within one pair. Some agents reused a dominant token across activities. Token reuse and stable emissions alone supplied too little evidence of meaningful polysemy.
+
+### Stranger compatibility, interference and optional variants
+
+Matched-rule swaps hold both the safe species and vault mapping fixed while neural initialization and exploration vary. Recovery requires a trailing window of 200 environment turns, at least 12 eligible lobby decisions and 12 visits to each station, and accuracy above 85% in all four measures. Reunion targets the original frozen free-play performance, with the same coverage requirement.
+
+| Matched-rule pair | Original frozen lobby | Stranger frozen lobby | Stranger final 200 lobby | Reunited frozen lobby |
+| --- | ---: | ---: | ---: | ---: |
+| A17 and B17 | 60/92 | 0/152 | 54/97 | 60/92 |
+| A29 and B29 | 76/76 | 0/152 | 53/99 | 54/98 |
+| A47 and B47 | 45/107 | 0/152 | 75/78 | 0/152 |
+| A59 and B59 | 76/76 | 0/152 | 48/104 | 0/152 |
+
+No pair met the all-station recovery criterion. The matched-rule collapse was consistent with incompatible station preferences in the lobby. Fresh seed 47 retained 24/24 balanced bench performance after reunion despite losing access to it through lobby coordination. The different-rule trials also yielded zero recovered pairs. Their initial stranger lobby results were 0/152 for each development pair and 76/76 for each fresh pair. Seeds 17 and 29 happened to share a vault permutation and differed in their second grove rule. Seeds 47 and 59 differed in both. Transfer remained poorly sampled because both of those stranger pairs stayed with the grove.
+
+Raw-trait bench probes yielded 48/96, the same accuracy as the comparison-cue bench in the four corresponding normal runs. This supplies no evidence of relational learning. The optional prediction-error bonus yielded two successful switches while the previous station remained ready across four runs, compared with 28 in normal play. It gave no evidence of improved exploration or of deliberate departure from predictable activities.
+
+The two-seed normal trace took roughly 1.7 seconds, isolated evaluation roughly 1 second, and each cohort's controls and swaps roughly 7–10 seconds in the local Python 3.14 environment. The complete unit suite passed 79 tests. The next experiment can use staged exposure to every activity as an explicit control, then freeze the same pair in free play. That would test whether the integrated lattice can retain conventions that this lobby rarely lets it practice.
+
+### Watch a partner's moves
+
+This experiment used the channels from before multi-tick conversation.
+
+After both lobby commitments are made, each awake agent sees the partner's commitment and the public result. At an activity, the signaller sees the partner use a key, sort the travelers or choose to eat or ignore the patch. The observer learns from the signed public reward and retains the observed action and public outcome for its next turn. Observation uses the observer's own sensory context. In the grove, an ignored patch appears as `ignored` regardless of whether it was safe. Disconnecting the token channel still permits seeing public moves.
+
+The `no-observation` control removes these cues and the corresponding observational synaptic updates. It keeps ordinary token delivery, direct reward, and credit for the observer's own actions. Frozen masking removes the latest witnessed action and outcome while retaining the same scene, received token and seeded motor ordering. This tests whether those observations changed a commitment. The balanced station probes start without a preceding witnessed move.
+
+```sh
+python3 -m experiments.games playground --seeds 17 29 47 59 --trace
+python3 -m experiments.games playground --seeds 47 59 --condition controls --stranger-swap
+python3 -m experiments.games playground --seeds 17 29 --station-only
+```
+
+| Normal seed | Station moves seen by A / B | Frozen lobby with moves visible | Frozen lobby with moves hidden |
+| --- | ---: | ---: | ---: |
+| 17 | 301 / 7 | 58/94 | 58/94 |
+| 29 | 423 / 2 | 76/76 | 76/76 |
+| 47 | 294 / 1 | 45/107 | 45/107 |
+| 59 | 386 / 0 | 76/76 | 76/76 |
+
+Masking individual move and outcome cues changed zero of 171 eligible frozen lobby decisions. Seed 47 learned a functional bench convention, reaching 24/24 in frozen balanced free-play probes. It also reached 24/24 after training with observation disabled, so that result does not establish a benefit from watching. In isolated practice, the vault scored 36/36 and 24/36 for seeds 17 and 29, respectively. Both scored 12/36 with the token channel disconnected. The current free-play roles are fixed, so the signaller's learned motor association for a witnessed move is distinct from whether it can use that association to take over the other role. No fresh-cohort stranger pair met the all-station recovery criterion. The full unit suite passed 81 tests.
+
+### Two-way conversation during a task
+
+Each brain has a private incoming channel driven by the other's signaling motors. Both can send one of four arbitrary pulses or stay silent on every tick, including during station activities. Both choose from the current scene and their own incoming activity. A pulse becomes available after that tick's sends, so either agent can reply on the next tick. The physical move follows the exchange. Credit from the outcome reaches earlier signaling choices through the existing eligibility traces.
+
+The brain retains a decaying input level per pulse type. On reception it rises to one, then falls to 60% of its previous value each channel tick. It is sensed as `heard`, then `recent`, then `fading` before disappearing. A repeat refreshes just that type. The same task observation can therefore reach different motor synapses after different recent pulse sequences. This is a designed short-term input trace implemented in the brain, with learned synapses determining how the activity affects a choice. Traces can carry into the next turn and are cleared when the brain goes to sleep. A sleeping agent drops deliveries.
+
+```sh
+python3 -m experiments.games playground --seeds 17 29 47 59 --trace
+python3 -m experiments.games playground --seeds 17 29 --station-only
+python3 -m experiments.games playground --seeds 17 29 --signal-ticks 1
+```
+
+Frozen probes run the full exchange. Each probe presents the same scene and fixes the seeded motor ordering while substituting an incoming pulse to test reply sensitivity. A separate probe reverses only earlier pulses while holding the final pulse fixed, and checks the physical action. Normal runs include frozen checks with either or both directions muted.
+
+In the first conversation runs, both isolated vault pairs achieved 24/36 with both channels open and 12/36 disconnected. On seed 29, substituting the first pulse changed a possible reply on 36/36 scenes for A and 24/36 for B. Reversing earlier pulses changed zero of 24 eligible vault actions on that seed. Across the four free-play seeds, every frozen station score was unchanged with either or both directions muted. The agents visited the vault six times in those four runs. The audit below reruns the controls after bringing grove depletion, public outcomes and the original channel protocol into line with the brief.
+
+### Audit against the multi-agent brief
+
+| Brief sections | Verification |
+| --- | --- |
+| 1–3 · Runner, architecture and environment | `playground` runs standalone and through `all`. Both agents keep independent lattices, plasticity, brain-owned input traces, exploration streams and sleep state while switching stations. |
+| 4–8 · Channel, lobby and stations | The original protocol reproduces the station information roles and one-way signal path. The current conversation protocol supports replies in both directions without changing who can see the private scene. Grove reversal, all lobby outcomes, six-success depletion, twelve-turn recovery, vault permutations, balanced bench probes and raw traits are covered. |
+| 9–11 · Learning, sleep and switching | Motor eligibility learns from own moves and watched results. Both hear public outcomes even with witnessing off. Only the learning agents modify weights. Fixed asynchronous sleep and local labile/stable consolidation are implemented. Saturation-triggered sleep is optional and unevaluated in this playground. Station switching and the optional prediction-error bonus are measured separately. |
+| 12–13 · Controls and swaps | Normal and mutual are the same experiment. Disconnected, shuffled, observation-off, stable partner and uniform random have matched seeds. Matched-rule and different-rule swaps clone the original brains. The latter deterministically advances a world seed if adjacent partners would have identical rules. Frozen compatibility and lexicons are measured before and after adaptation, including reunion. |
+| 14–15 · Diagnostics | The report includes a lobby lexicon grouped by public readiness, station lexicons, ties, silence, causal substitutions, station coverage, reward per turn, sleep activity, growth and pruning counts. A candidate contextual token must be selective across activities for the same agent and pass a station-level signal sensitivity check. That criterion identifies candidates for testing. |
+| 16–17 · CLI and tests | The trace shows private cues as diagnostics, each emission, delivery, move, outcome, reward and sleep. Tests cover timing, privacy, direct shared outcomes, depletion, recovery, freeze, observation and swap isolation. |
+| 18–20 · Integrity, progression and reporting | The environment owns the rules and scores. The earlier tables preserve the development stages and failed experiments. No game-specific decision algorithm, signal meaning or leader assignment was introduced. |
+
+Stranger recovery still uses a 200-turn window, at least twelve samples from every station and more than 85% on all four measures. It also requires at least one safe meal in the grove window. The display separates correct avoidance and safe meals so abstaining throughout the grove cannot be reported as successful recovery. Reunion uses the original frozen pair's measured performance with the same coverage and safe-meal requirements.
+
+```sh
+python3 -m experiments.games playground --seeds 17 29 --trace
+python3 -m experiments.games playground --seeds 17 29 --protocol original --trace
+python3 -m experiments.games playground --seeds 17 29 --station-only
+python3 -m experiments.games playground --seeds 17 29 --condition controls --stranger-swap --different-rules
+python3 -m experiments.games playground --seeds 47 59 --condition controls --stranger-swap --different-rules
+python3 -m experiments.games playground --seeds 17 29 47 59 --raw-traits
+python3 -m experiments.games playground --seeds 17 29 47 59 --intrinsic
+python3 -m experiments.games all --seeds 17 --rounds 40
+python3 -m unittest discover -s tests
+```
+
+| Current normal seed | First 200 lobby | Final 200 lobby | Whole-run lobby | Frozen grove / vault / bench | Reward per turn |
+| --- | ---: | ---: | ---: | --- | ---: |
+| 17 | 54/100 | 55/97 | 331/584 | 12/36 · 12/36 · 12/24 | +0.011 |
+| 29 | 50/108 | 49/101 | 322/599 | 24/36 · 12/36 · 12/24 | −0.021 |
+| 47 | 55/104 | 57/98 | 340/577 | 24/36 · 24/36 · 0/24 | −0.004 |
+| 59 | 56/103 | 58/94 | 331/584 | 24/36 · 12/36 · 12/24 | +0.009 |
+
+| Current condition | Development lobby | Development frozen grove / vault / bench | Fresh lobby | Fresh frozen grove / vault / bench |
+| --- | ---: | --- | ---: | --- |
+| Normal / mutual | 653/1183 | 36/72 · 24/72 · 24/48 | 671/1161 | 48/72 · 36/72 · 12/48 |
+| Disconnected | 642/1202 | 36/72 · 24/72 · 24/48 | 639/1188 | 48/72 · 24/72 · 24/48 |
+| Shuffled | 647/1185 | 36/72 · 24/72 · 25/48 | 646/1193 | 47/72 · 23/72 · 24/48 |
+| Observation off | 663/1173 | 36/72 · 25/72 · 24/48 | 635/1196 | 48/72 · 25/72 · 36/48 |
+| Stable partner | 575/1246 | 36/72 · 24/72 · 24/48 | 564/1253 | 48/72 · 37/72 · 24/48 |
+| Uniform random | 452/1409 | 37/72 · 21/72 · 25/48 | 467/1411 | 34/72 · 32/72 · 18/48 |
+
+Current normal pairs entered ready stations on 1,324 of 2,344 eligible lobby turns. The uniform expectation on those same availability states was 681.3 entries. Replacing the latest signal or masking a witnessed move while preserving the shared outcome did not change any tested normal lobby commitments. No normal seed met the post-reversal grove recovery criterion.
+
+Both isolated vault pairs retained 24/36 intact and 12/36 disconnected. In free play, seed 47 attempted 315 vault rounds and achieved 24/36 in frozen vault probes, falling to 12/36 when B's outgoing channel was muted, 12/36 when both were disconnected and 14/36 when shuffled. Muting A's outgoing channel left vault accuracy at 24/36. Earlier pulse order did not change the key choice in the twelve eligible reorder probes. This run demonstrates useful communication in the B-to-A direction. It leaves multi-step dependence and useful communication in both directions within one pair unresolved.
+
+No stranger pairing met the all-station recovery criterion within the 1,200-turn budget in either rules condition. With matched rules, both development stranger pairs initially went 0/152 in the frozen lobby, while the fresh strangers scored 56/96 and 58/94. Original partners in the fresh matched-rule cohort recovered their original frozen lobby counts on reunion. Their original evaluations had incomplete station coverage, so the report leaves full retention unresolved. The different-rules swaps also began at 0/152 for all four pairings.
+
+The original signaling protocol scored 646/1189 in the development lobby and 44/72, 26/72 and 24/48 on the frozen grove, vault and bench. The raw-trait bench scored 54/96 across all four seeds, compared with 36/96 for the comparison-cue condition. Seed 29 supplied the only above-chance raw-trait result at 18/24. Both channel mutes lowered that score, but the evaluation reused the available hair values and did not test a new relation or unseen trait vocabulary. The intrinsic bonus produced 48 switches away from an activity that was still ready, compared with 34 during normal practice. That count does not establish that the agents left specifically because the activity was predictable.
+
+The local Python runs took roughly 11 seconds for the two-seed trace, 12 seconds for isolated practice and 54 seconds per cohort for the controls and both swap conditions while jobs ran concurrently. The complete suite passed 87 tests. A short seeded trace matched byte-for-byte across two Python hash seeds. The experiment code is in [the environment](experiments/games/playground.py), [the evaluator](experiments/games/playground_report.py), [the CLI](experiments/games/__main__.py), [the learner](brain/cooperative.py) and [the regression tests](tests/test_playground.py). The most direct follow-up is equal practice opportunity at all three stations as an explicit control, followed by frozen free play with both directional channel ablations.
+
+### Receptor habituation and prediction-error credit
+
+The original learner allocated the same share of an effector's update to each active contact at equal eligibility. In a controlled probe, a 10-feature cue activated 56 contacts after 120 unrewarded presentations of a common mark with varied clutter. A unit reward changed both the bias link and the previously unseen context–pulse link by 0.00750. Habituation changed the updates to 0.00169 and 0.01855 respectively.
+
+- **Habituation.** Each relay counts its own firing during learning. Its share of the effector's update is proportional to `1 / sqrt(hits)` at equal eligibility. The total per-effector update remains bounded when more clutter is present. Rarity changes how credit is distributed, and a rare distractor can also receive a larger share.
+- **Prediction error.** Each eligible relay maintains running estimates of intermediate and terminal reward. The same feedback event updates each relay's estimate once at rate 0.1 times its strongest eligibility, capped at one. Synapses use the error against the prior estimate. Zero reward can weaken a contact that expected a positive payoff. Intermediate entry feedback and terminal rewards do not share an estimate. This is a running reward baseline without bootstrapping a future state's value.
+- **Accumulation.** Active contacts keep the existing 0.82 decay and add one on reactivation, capped at 1.5. Distinct emissions retain their own eligibility. A scalar outcome still reaches every eligible emission, so the mechanism leaves open which conversational step was causal.
+
+Frozen policies leave the new firing counts, reward estimates and synapses unchanged. The comparison holds the task rules, seeds, policy exploration settings, sleep and 1,200-turn budget fixed. The five modes measure each mechanism separately and all three together.
+
+```sh
+for mode in baseline habituation prediction-error accumulation combined; do
+  python3 -m experiments.games playground --seeds 17 29 47 59 --plasticity "$mode" --rewards legacy
+done
+for mode in baseline combined; do
+  python3 -m experiments.games playground --seeds 17 29 --station-only --plasticity "$mode" --rewards legacy
+  python3 -m experiments.games playground --seeds 71 83 --plasticity "$mode" --rewards legacy
+done
+```
+
+| Plasticity | Free-play reward | Vault visits | Frozen grove / vault / bench |
+| --- | ---: | ---: | --- |
+| Baseline | −6.50 | 318 | 84/144 · 60/144 · 36/96 |
+| Habituation | −66.25 | 248 | 84/144 · 60/144 · 48/96 |
+| Prediction error | −18.50 | 2 | 84/144 · 51/144 · 48/96 |
+| Accumulation | −52.25 | 32 | 96/144 · 48/144 · 48/96 |
+| Combined | +129.50 | 7 | 75/144 · 47/144 · 72/96 |
+
+All three mechanisms together raised both seeds 29 and 47 to 24/24 on the frozen bench, with both falling to 12/24 when A's outgoing channel was muted. Seed 47 accounted for +121.25 of the +129.50 total reward. In isolated practice, the combined mode reached 24/24 on the bench for both seeds, up from 12/24 each under baseline. Disconnecting both channels brought both combined pairs back to 12/24. The isolated vault stayed at 24/36 intact and 12/36 disconnected for both seeds and both modes.
+
+Accumulation alone cleared the grove reversal criterion at turn 712 for seed 47. Its frozen grove scored 36/36 and fell to 24/36 with the channel disconnected. Habituation alone changed the credit distribution yet failed to improve total free-play reward. None of the 20 tested free-play pairs changed a frozen lobby commitment when the final incoming token was substituted. In the combined seed 29 bench run, changing the first pulse could change either agent's reply, while reordering earlier pulses left all 12 eligible physical decisions unchanged. The positive results establish useful signals for some tasks. They leave the multi-turn credit problem unresolved.
+
+On additional seeds 71 and 83, the combined mode scored 36/48 on the frozen bench versus 24/48 for baseline. Seed 71 supplied the gain at 24/24. Muting A's channel brought it to 12/24. Total reward across the two fresh seeds was +66.50 versus −34.50 for baseline. Seed 83 remained at 12/24 in both modes. The combined pairs still converged on a favored activity and made just three vault visits across these two runs. Baseline remains the default because the gains were uneven across stations and seeds.
+
+### Completion rewards and a private lobby spotlight
+
+The default reward scheme now sends no direct learning update on entry, preserving eligibility until the activity outcome. Missing a safe patch by ignoring or making no move costs 0.20. Correctly ignoring a toxic patch earns zero. On a uniform stream of species, always ignoring therefore has a mean reward of −0.067 per grove visit and indiscriminate eating has a mean reward of −0.333. The penalty gives the scout and harvester an incentive to improve on avoidance while still allowing avoidance to be the safer blind policy.
+
+The optional spotlight selects uniformly from currently ready stations when both agents are awake. The cue alternates between the agents on eligible lobby turns. The environment adds +0.25 only after a productive completion at the highlighted station. In the grove, the bonus requires a safe meal. The cue is private, and a failed or interrupted activity earns no bonus. Each normal run also probes the same frozen pair with all stations held ready and the same sequence of spotlight offers, first with both channels open, then disconnected or shuffled. A fixed station preference can match a third of these offers on average even with no use of the cue.
+
+```sh
+for scheme in legacy neutral-entry missed-harvest task-outcome; do
+  python3 -m experiments.games playground --seeds 17 29 47 59 --plasticity combined --rewards "$scheme"
+done
+python3 -m experiments.games playground --seeds 17 29 47 59 --plasticity combined --spotlight
+python3 -m experiments.games playground --seeds 17 29 47 59 --plasticity combined --spotlight --condition disconnected
+python3 -m experiments.games playground --seeds 17 29 47 59 --plasticity baseline
+python3 -m experiments.games playground --seeds 17 29 --station-only --plasticity combined
+```
+
+| Four-seed free play | Ready entries | Base activity return | Frozen grove / vault / bench |
+| --- | ---: | ---: | --- |
+| Combined plasticity, legacy rewards | 1275/2393 | +130 | 75/144 · 47/144 · 72/96 |
+| Combined, neutral entry only | 1245/2450 | −42 | 84/144 · 44/144 · 60/96 |
+| Combined, missed-harvest penalty only | 1256/2411 | +202 | 72/144 · 48/144 · 72/96 |
+| Combined, both reward changes | 1261/2448 | −54 | 84/144 · 48/144 · 48/96 |
+| Combined, both changes plus private spotlight | 1135/2556 | +159 | 72/144 · 60/144 · 72/96 |
+| Combined, both changes plus spotlight, trained disconnected | 1297/2396 | −10 | 60/144 · 47/144 · 48/96 |
+| Baseline plasticity, both reward changes | 1067/2697 | −95 | 84/144 · 72/144 · 48/96 |
+
+Base activity return counts productive completions at +1 and toxic meals or failed physical attempts at −1. It excludes lobby payouts, missed-harvest charges and spotlight bonuses. This puts events from different reward schemes on a common scale. The entries and station visitation distributions still differ, so the totals include changes in what each pair chose to practice.
+
+With both changes, combined agents ate 114 of 294 safe opportunities and 151 toxic patches in practice, compared with 38 of 114 safe opportunities and 46 toxic patches under legacy rewards. Their isolated grove probes missed all 24 safe patches across both seeds. In free-play frozen probes three of four pairs ignored every patch, and the fourth ate every patch. The penalty alone improved aggregate base activity return, while removing entry credit worsened it in this run. Neither result establishes selective foraging.
+
+The trained spotlight pairs hit 97/384 highlighted doors with channels open and 97/384 with channels disconnected in the matched fixed-ready probes. Three pairs chose the same door on 96/96 probes each, with the selected door hitting the spotlight about one third of the time. The shuffled ablation hit 99/384. Final-pulse substitution changed none of 192 spotlight listeners' tested commitments. Higher task return with the spotlight therefore supplies no evidence of lobby messages carrying the target. Across the four normal spotlight runs, 194 productive completions earned the bonus.
+
+For the combined task-outcome mode, reversing the earlier pulses while holding the final pulse fixed changed 12 of 12 eligible grove choices on seed 59. All of those trials were incorrect with the original pulse order and correct with the reversed order. The intervention reveals an effect of the earlier signal timing in those scenes without showing that the agents learned to exploit it. The regression suite passed 94 tests.
+
+### Longer practice with the same partner
+
+Four pairs trained with the standard lobby and four with the private spotlight. Each pair stayed together for 12,000 turns using combined plasticity and task-outcome rewards. The learner seeds were 17, 29, 47 and 59, all with world rules from seed 910. The grove reversed at turn 600 in every run, so extending practice did not delay that change. The same two learners and environment continued through the 1,200-, 4,800- and 12,000-turn checkpoints. Held-out evaluations used copies and compared open and disconnected channels on matched scenes.
+
+| Lobby | Practice turns per pair | Cumulative grove / vault / bench visits | Frozen vault open / disconnected | Frozen spotlight matches open / disconnected |
+| --- | ---: | --- | --- | --- |
+| Standard | 1,200 | 677 · 80 · 362 | 60/144 · 48/144 | — |
+| Standard | 4,800 | 3,336 · 80 · 1,338 | 36/144 · 48/144 | — |
+| Standard | 12,000 | 8,631 · 81 · 3,260 | 48/144 · 48/144 | — |
+| Spotlight | 1,200 | 251 · 26 · 901 | 60/144 · 48/144 | 139/384 · 139/384 |
+| Spotlight | 4,800 | 1,140 · 26 · 3,817 | 48/144 · 48/144 | 139/384 · 139/384 |
+| Spotlight | 12,000 | 2,915 · 28 · 9,566 | 48/144 · 48/144 | 139/384 · 139/384 |
+
+At 12,000 turns every frozen station score was identical with the channel open and disconnected. The standard lobby scored 84/144 in the balanced grove probes and the spotlight lobby scored 96/144. Both scored 48/144 in the vault and 48/96 on the bench. The early vault advantage disappeared in both conditions. Frozen free-play lobby coordination was also unchanged at every checkpoint, with open and disconnected channels producing 215/393 ready entries in the standard lobby and 229/379 in the spotlight lobby. Substituting the last incoming token changed zero of 768 frozen lobby commitments at the final checkpoint.
+
+Only three of 109 vault visits occurred after turn 1,200 across the eight pairs. The extra turns provided thousands of grove and bench visits, with different pairs settling on different stations. This experiment tests longer practice under the existing station-selection and exploration policy. It leaves open what the learners could acquire with equal opportunities to practice each task.
+
+To reproduce the checkpoint comparison from the repository root:
+
+```python
+from experiments.games.playground import Config, Rules
+from experiments.games.playground_report import balanced, frozen, game, performance, spotlight_probe, summary
+
+rules = Rules.generate(910)
+for spotlight in (False, True):
+    config = Config(rounds=12_000, plasticity="combined", spotlight=spotlight)
+    for seed in (17, 29, 47, 59):
+        sim = game(seed, config, rules=rules)
+        sim.run(600, reversal=False)
+        for checkpoint in (1_200, 4_800, 12_000):
+            sim.run(checkpoint - len(sim.history), reversal=True)
+            print(spotlight, seed, checkpoint, summary("practice", sim.history))
+            for mode in ("normal", "disconnected"):
+                print(mode, performance(balanced(seed + 20_000, sim.agents, config, rules, mode=mode)))
+                print(summary(mode, frozen(seed + 10_000, config, rules, sim.agents, mode)))
+                if spotlight:
+                    print(spotlight_probe(seed + 50_000, config, rules, sim.agents, mode))
+```
+
+### Equal staged practice before lobby negotiation
+
+The following runs use development seeds 17 and 29 and fresh seeds 47 and 59, without selecting successful pairs. Each pair gets 150 activities per station in 15-activity blocks, then 1,200 free-play turns. Sleep continues across the boundary: the 450 activities take 598 clock turns under the default staggered schedule. The grove reverses halfway through free play, not halfway through the combined clock. The same separate brains and their plasticity histories persist throughout. The final held-out probes use unseen clutter; station states and rules are not novel. The isolated-station experiments above used a much larger per-station budget, so this is not an equivalent amount of practice.
+
+```sh
+python3 -m experiments.games playground --seeds 17 29 47 59 --warmup-rounds 450 --rounds 1200 --plasticity combined
+python3 -m experiments.games playground --seeds 17 29 47 59 --warmup-rounds 450 --rounds 1200 --plasticity combined --spotlight --depletion-turns 24
+python3 -m experiments.games playground --seeds 17 29 47 59 --warmup-rounds 450 --rounds 1200 --plasticity combined --spotlight --depletion-turns 24 --condition disconnected
+python3 -m experiments.games playground --seeds 17 29 47 59 --warmup-rounds 450 --rounds 1200 --plasticity combined --spotlight --depletion-turns 24 --stranger-swap --rules-seed 910
+```
+
+| Condition | Free-play grove / vault / bench visits | Matched depleted entries | Final frozen grove / vault / bench |
+| --- | --- | --- | --- |
+| Staged, 12-turn depletion | 902 / 30 / 140 | 585 | 96/144 · 48/144 · 60/96 |
+| Staged + spotlight, 24-turn depletion | 221 / 27 / 674 | 1,145 | 96/144 · 48/144 · 60/96 |
+| Staged + spotlight, 24-turn depletion, trained disconnected | 175 / 136 / 706 | 761 | 96/144 · 48/144 · 48/96 |
+
+No pair achieved simultaneous above-fixed-action accuracy on grove and bench (A to B) and vault (B to A). These descriptive thresholds are 24/36 for grove (always ignore), 12/24 for bench and 12/36 for vault; exceeding them is not by itself evidence of communication. In both connected conditions, seed 47 scored 24/24 at the bench after warmup and again after free play, versus 12/24 with A muted or both channels disconnected, and 24/24 with B muted. Its shuffled score was 16/24 without spotlight and 14/24 with spotlight. The other three pairs scored 12/24 at the bench. All pairs scored 24/36 at the grove by ignoring every patch, and 12/36 at the vault. No contextual polysemy candidate met the existing cross-station intervention criterion. The retained bench result supports an A-to-B convention for that seed on these probes, not a bidirectional dialect or generalisation to unseen rules.
+
+With spotlight training, fixed-ready open-channel capture was 133/384 (seeds 17, 29, 47, 59: 37, 29, 33, 34 of 96), versus 125/384 for independently disconnected-trained pairs (35, 29, 27, 34). However, disconnecting the already-trained connected pairs also gave 133/384 on the same offers, and all four pairs always committed to the same door. Replacing the final incoming token changed 0/384 spotlight listeners' commitments in the fixed-ready connected probes and 0/384 in the disconnected-trained probes. The eight-hit difference between separately trained populations is not evidence of lobby signaling; fixed station choices and the small sample confound it.
+
+Depleted entry produces a terminal -0.25 reward through the existing local eligibility mechanism. A regression test confirms that, when an eligible high-hit relay's stable component exceeds its newly reduced labile component, the update calls the existing contradiction mechanism. This is not a guarantee of contradiction on every depleted outcome: prediction-error updates may not be negative, and the mechanism only contradicts stable weights when they exceed labile weights. The large depleted-entry counts above show that camping remains a limitation. No special-case station-avoidance algorithm or change to the original plasticity rule was added.
+
+For the matched-rules swap, all original pairs were independently staged and trained under rules seed 910. Pair 17 scored 24/36 at the vault and 24/24 at the bench, with 12/36 and 12/24 when disconnected; muting B reduced the vault to 12/36 and muting A reduced the bench to 12/24. It still ignored all grove patches, so it did not satisfy the all-stations precondition. None of the other pairs did either. Pair 17 with stranger B29 scored 0/36 at the vault and 24/24 at the bench both before and after 1,200 adaptation turns, versus 24/36 and 24/24 with its original partner. The original pair's immediate reunion after stranger adaptation retained both scores. Pair 29's reunion vault score fell from 24/36 to 12/36. The frozen free-play swaps sampled only the bench, and no stranger met the existing recovery criterion requiring all three activities. Thus this does not establish renegotiation between two fully bidirectional three-station dialects.
+
+The only learning mechanisms here are the existing neural eligibility, reward updates and synaptic consolidation. The staged scheduler, scoring, ablations and token interventions are external experimental scaffolding. Useful next tests would compare longer **pre-registered**, equally budgeted staged practice against isolated practice, and investigate a general-purpose negative-feedback mechanism separately from any station-specific policy; neither should be tuned on these four seeds.
+
+### General aversive feedback and motor competition: experimental protocol
+
+The next comparison holds the environment, rewards, sleep, exploration and budgets fixed. It compares existing `combined` plasticity against three opt-in variants: `aversive`, `competitive`, and `aversive-competitive`. All add to the existing combined mechanisms. Aversive feedback applies a bounded direct negative update to eligible contacts on any negative reward, independently of habituation, prevents a negative outcome from causing a positive prediction-error update, and counts it as a stable-weight contradiction. Competitive feedback redistributes each eligible contact's update with the opposite sign across its other motor synapses; it does not identify a correct action. Both use local neural state and apply across effector groups, not particular stations or signals.
+
+The planned comparison uses 1,800 staged activities (600 per station), 3,600 free-play turns, spotlight and 24-turn depletion. Development seeds are 17 and 29; seeds 71 and 83 are held out from the choice of mechanisms and budget. Run all four variants on both cohorts without selecting seeds or tuning on the held-out results. Compare the same pair's frozen held-out station performance against `mute-a`, `mute-b`, disconnected and shuffled channels; measure fixed-ready spotlight substitution and capture, depletion attempts, visits, untrained performance, and old-rule retention. Repeat training with disconnected channels and include random-policy controls. Results are descriptive, not a significance test, and longer staged practice is explicitly externally scheduled.
+
+As a separate harder-input follow-up, compare `combined` with `aversive` (selected from development observations) using the same four seeds and budget with `--raw-traits`. The bench then supplies the two travelers' raw traits, not their equality; the existing neural encoding represents all single marks and co-present pairs. This measures learning under harder sensory input from the start, not transfer from the original bench or generalisation to unseen task rules.
+
+After inspecting the first two cohorts, a separate confirmation compares only `combined` and `aversive` on playground seeds 97, 109, 127 and 131, with the same staged and free-play budgets. This is a new-seed confirmation of a selected variant, not additional blinded evidence for the other variants.
+
+To separate reversal learning from lobby visitation, a further explicit-scheduling control will continue each aversive and combined pair after its 1,800-activity warmup with another 1,800 interleaved activities under the reversed grove rule. It will retain both agents' learning and sleep clocks, and probe both grove rules and the other stations at 300, 900 and 1,800 further activities. This measures adaptation with externally supplied equal opportunities, not spontaneous lobby negotiation or learning-to-learn transfer.
+
+Finally, compare combined and aversive learners on seeds 17, 29, 71 and 83 for 12,000 free-play turns after warmup. Keep reversal fixed at free-play turn 1,800, and freeze copies at 3,600, 7,200 and 12,000 turns. This is a persistence follow-up, not a new held-out selection test.
+
+An exploratory partner-swap follow-up uses aversive plasticity, the same four seeds and shared rules seed 910, with 3,600 turns for stranger adaptation. Each swapped pair contains independently trained agents. The swap starts a new simulator and sleep clock, while cloning the agents' learned weights and local plasticity state; this differs from the continuous warmup-to-free-play transition.
+
+#### Results: four-way comparison
+
+| Plasticity | Frozen grove / vault / bench, 4 pairs | Matched depleted / eligible lobby | Station switches | Base activity return |
+| --- | --- | --- | ---: | ---: |
+| Combined | 96/144 · 48/144 · 72/96 | 4053/8188 | 100 | +777 |
+| Aversive | 60/144 · 96/144 · 96/96 | 1278/7880 | 968 | +1624 |
+| Competitive | 84/144 · 108/144 · 84/96 | 3335/7845 | 221 | +1246 |
+| Aversive + competitive | 84/144 · 72/144 · 72/96 | 1129/7840 | 915 | +1895 |
+
+These are sums over development seeds 17 and 29 and held-out seeds 71 and 83. The free-play return is not a controlled measure of task skill: conditions visited different stations. The random-policy control visited grove/vault/bench 728/748/706 times, with 76/144 · 48/144 · 52/96 in the frozen balanced probes. Disconnected-trained controls had final vault 48/144 and bench 48/96 in all four variants; their grove results varied. Thus higher return or switching alone is not evidence of communication.
+
+In the aversive condition, **each of the four pairs** finished with 24/36 at the vault and 24/24 at the bench. For every pair, muting B dropped vault accuracy to 12/36, and muting A dropped bench accuracy to 12/24. This supports B-to-A and A-to-B signaling on these held-out scenes. The shuffled-channel and disconnected controls are printed by the CLI. But the new-rule grove scores were 12, 24, 12 and 12 out of 36, no better than always ignoring. There were far fewer grove visits than bench visits. The variant reduces matched depleted entries but increases mismatches; it does not eliminate camping.
+
+Immediately after warmup, the two held-out aversive pairs scored 36/36 on the old-rule grove, 24/36 and 36/36 on the vault, and 24/24 on the bench. Muting A lowered the grove and bench scores; muting B lowered the vault score. After free play, old-rule grove scores remained 36/36 for both, but the pair at seed 83 fell from 36/36 to 24/36 at the vault. The pairs had not learned the reversed grove rule. Some same-token cross-station emissions and listener-substitution effects meet the existing *candidate* polysemy heuristic, but their meaning and causal use across full conversations remain unproven.
+
+In the selected-variant confirmation, all four new-seed aversive pairs scored 36/36 on old-rule grove and 24/24 on bench immediately after warmup; vault was 36/36, 24/36, 36/36 and 24/36. Muting A dropped grove to 12/36 and bench to 12/24 for every pair; muting B dropped vault to 12/36 for every pair. The combined baseline did not achieve above-ignore grove accuracy on these seeds. After free play, all four aversive pairs again failed to beat always ignoring on the new grove rule, and only one retained 24/24 bench accuracy. This is acquisition under staged exposure, not robust retention or spontaneous discovery across all stations.
+
+The aversive pairs captured 127/384 fixed-ready spotlight offers, both with the trained channel intact and with it disconnected; token substitution changed 0/384 listener commitments. Independently disconnected-trained pairs captured 88/384, but different trained policies are a confound. Competitive seed 71 showed 48/96 listener substitutions changing commitment, yet capture was 30/96 both intact and disconnected. Neither observation establishes useful lobby signaling.
+
+In the harder raw-traits follow-up, both combined and aversive pairs scored 45/96 at the frozen bench, versus 48/96 for their disconnected ablations. The aversive seed 17 did score 36/36 on the new-rule grove, versus 12/36 disconnected, but the four-pair result does not establish reliable raw-trait comparison or transfer.
+
+Under the separately scheduled reversal control, all four aversive pairs reached 36/36 on the new grove rule after 1,800 additional activities (600 per station), with vault 24–36/36 and bench 24/24; disconnecting reduced these to 12/36, 12/36 and 12/24 respectively. Two reached 36/36 on the new grove by the 900-activity checkpoint; seeds 29 and 71 did so by 1,800. The prior grove rule then scored 12/36 in every pair. The frozen probes provide no distinguishing seasonal cue, so the two contradictory rules cannot both be correct for the same observation; this old-rule loss is not by itself evidence of a general catastrophic-forgetting defect. The other station conventions remained above chance. Under combined plasticity only seed 71 reached 36/36 on the new grove, and only one pair had above-chance vault accuracy after 1,800 further activities.
+
+#### Longer free play
+
+| Plasticity | Turns per pair | Cumulative grove / vault / bench visits | Frozen new-rule grove / vault / bench, open | Disconnected |
+| --- | ---: | --- | --- | --- |
+| Combined | 3,600 | 58 / 38 / 2,516 | 96/144 · 48/144 · 72/96 | 96/144 · 48/144 · 48/96 |
+| Combined | 12,000 | 66 / 41 / 8,613 | 96/144 · 48/144 · 72/96 | 96/144 · 48/144 · 48/96 |
+| Aversive | 3,600 | 297 / 713 / 1,910 | 60/144 · 96/144 · 96/96 | 72/144 · 48/144 · 48/96 |
+| Aversive | 7,200 | 364 / 1,901 / 3,909 | 60/144 · 120/144 · 72/96 | 72/144 · 48/144 · 48/96 |
+| Aversive | 12,000 | 408 / 3,681 / 6,519 | 60/144 · 96/144 · 96/96 | 84/144 · 48/144 · 48/96 |
+
+These are the same four pairs at each checkpoint. At 12,000 turns the aversive pairs still used both channels on the vault and bench, but none exceeded the always-ignore baseline on the reversed grove. At 7,200 turns the bench result temporarily fell to 72/96, so retention was not monotonic. With the old grove rule restored for probing, the aversive pairs scored 108/144, 84/144 and 132/144 at the three checkpoints. The fixed-ready spotlight result stayed 127/384 and listener-substitution sensitivity stayed 0/384 throughout. More unguided time alone did not establish lobby signaling or reliably adapt the grove rule.
+
+To reproduce the main and raw-input comparisons:
+
+```sh
+for mode in combined aversive competitive aversive-competitive; do
+  for condition in normal disconnected; do
+    python3 -m experiments.games playground --seeds 17 29 71 83 --warmup-rounds 1800 --rounds 3600 --plasticity "$mode" --spotlight --depletion-turns 24 --condition "$condition"
+  done
+done
+python3 -m experiments.games playground --seeds 17 29 71 83 --warmup-rounds 1800 --rounds 3600 --plasticity combined --spotlight --depletion-turns 24 --condition random
+for mode in combined aversive; do
+  python3 -m experiments.games playground --seeds 17 29 71 83 --warmup-rounds 1800 --rounds 3600 --plasticity "$mode" --spotlight --depletion-turns 24 --raw-traits
+  python3 -m experiments.games playground --seeds 97 109 127 131 --warmup-rounds 1800 --rounds 3600 --plasticity "$mode" --spotlight --depletion-turns 24
+done
+```
+
+The balanced-reversal control can be reproduced without resetting the agents or sleep clocks:
+
+```python
+from experiments.games.playground import Config, STATIONS
+from experiments.games.playground_report import balanced, game, performance
+
+for mode in ("combined", "aversive"):
+    config = Config(rounds=3600, warmup_rounds=1800, plasticity=mode,
+                    spotlight=True, depletion_turns=24)
+    for seed in (17, 29, 71, 83):
+        sim = game(seed, config)
+        sim.warmup()
+        sim.world.reversed = True
+        practiced = 0
+        for checkpoint in (0, 300, 900, 1800):
+            while practiced < checkpoint:
+                station = STATIONS[(practiced // 15) % 3]
+                turn = sim._step(len(sim.warmup_history) + len(sim.history), station=station)
+                sim.history.append(turn)
+                practiced += turn.station == station
+            for season in (False, True):
+                for channel in ("normal", "disconnected"):
+                    result = balanced(seed + 20_000, sim.agents, config, sim.world.rules,
+                                      season=season, mode=channel)
+                    print(mode, seed, checkpoint, season, channel, performance(result))
+```
+
+For the long free-play checkpoints, use the same `config` and `sim.warmup()` setup, then run `sim.run(1800, reversal=False)` and, at checkpoints 3600, 7200 and 12000, run `sim.run(checkpoint - len(sim.history), reversal=True)` before the same frozen balanced probes. `spotlight_probe(seed + 50_000, config, sim.world.rules, sim.agents, "normal")` supplies the matched fixed-ready test.
+
+#### Matched-rules stranger swap
+
+The following pairs trained independently with the same rule seed. After 1,800 staged activities and 3,600 free-play turns, B agents were rotated to strangers for another 3,600 free-play turns. Triples below are frozen grove/vault/bench scores; denominators are 36/36/24. Grove uses the current reversed rule.
+
+| New pair | Original matched pair | Initial strangers | Adapted strangers | Original pair reunited after stranger adaptation |
+| --- | --- | --- | --- | --- |
+| A17 + B29 | 24 / 36 / 24 | 24 / 12 / 12 | 24 / 36 / 24 | 24 / 24 / 24 |
+| A29 + B71 | 12 / 24 / 24 | 36 / 0 / 12 | 36 / 12 / 24 | 12 / 36 / 24 |
+| A71 + B83 | 24 / 36 / 12 | 24 / 12 / 12 | 24 / 24 / 24 | 24 / 36 / 12 |
+| A83 + B17 | 12 / 24 / 24 | 24 / 12 / 12 | 24 / 24 / 24 | 12 / 24 / 0 |
+
+Three adapted stranger pairs reached above-chance vault and bench simultaneously; muting B reduced their vault scores to 12/36 and muting A reduced their bench scores to 12/24. This is evidence of re-establishing useful station communication with different partners, not evidence of lobby signaling. All four improved bench relative to the initial swap, but none met the report's free-play recovery criterion; original free play did not sample every station. No matched pair met the all-three, above-baseline prerequisite at swap time, so this is not a valid test of renegotiation between two fully three-station-competent pairs. Reuniting the separately adapted original partners also degraded bench to 0/24 for pair 83; reunion results demonstrate possible interference, not universal retention.
+
+```bash
+python3 -m experiments.games playground --seeds 17 29 71 83 --rules-seed 910 --warmup-rounds 1800 --rounds 3600 --plasticity aversive --spotlight --depletion-turns 24 --stranger-swap --recovery-rounds 3600
+```
+
+### Local learning-progress experiment
+
+The opt-in [cooperative learner](brain/cooperative.py) maintains an individual terminal-reward prediction and fast (0.2) and slow (0.02) absolute-error traces on each eligible relay. The prediction changes at rate 0.1, scaled down for eligibility below 1; absolute error is capped at 1. On a relay's first terminal outcome, both traces start at that error. The `progress` signal is `0.08 * max(0, slow - fast)` after the trace update, added only to that relay's eligible motor-credit update. It does not change the environmental reward or the existing reward predictor. `novelty` instead uses `0.08 / sqrt(terminal outcomes observed by that relay)`; `none` adds no signal. Traces update once per eligible relay per direct terminal outcome, not on witnessed credit or frozen probes. Agents do not share traces. The report's local-signal mean is an average over eligible relays and terminal outcomes, not environmental return.
+
+The choice and outcome prediction use the existing spiking policy, but these predictors, exponential traces and credit calculations are analog fields and Python arithmetic attached to its relays. They are **not** a separately demonstrated spiking prediction circuit. This mechanism predicts reward, not arbitrary future observations or the partner's internal state. Relays can span several decisions and contexts; shared cues, delayed credit and outcome fluctuations can confound the progress estimate. A positive estimate can occur for a noisy process by chance, so this is not guaranteed noise immunity. The coefficients and reward cap are experimental, not established biological parameters.
+
+The [choice experiment](experiments/games/curiosity.py) provides three arbitrarily labeled locations: a familiar activity always pays +1, a learnable activity pays +1 or -1 according to a binary cue and action, and a noisy activity pays an independent random +1 or -1. Location labels and the learnable action mapping are randomized from each seed. The brain receives only observations and scalar outcomes, not the location categories or correct action. Equal-exposure runs force the schedule and omit lobby decisions; free-choice runs let the brain choose a location. Both use `aversive` plasticity and no sleep. Held-out probes freeze learning and replace training clutter. The external experiment labels activities and computes accuracy only for evaluation.
+
+```sh
+python3 -m experiments.games.curiosity --seeds 17 29 47 59 71 83 97 109 --episodes 1800 --transfer-rounds 300 --schedule free
+python3 -m experiments.games.curiosity --seeds 17 29 47 59 71 83 97 109 --episodes 1800 --transfer-rounds 300 --schedule balanced
+```
+
+| Free-choice signal | Familiar / learnable / noisy visits, eight seeds | Same visits in final 900 episodes per seed | Held-out learnable |
+| --- | --- | --- | --- |
+| None | 13,735 / 493 / 172 | 7,020 / 105 / 75 | 64/64 |
+| Novelty | 13,725 / 503 / 172 | 7,009 / 116 / 75 | 64/64 |
+| Progress | 13,523 / 705 / 172 | 7,028 / 97 / 75 | 64/64 |
+
+The progress increase in total learnable visits came entirely from seed 59 (561 versus 349 with no signal); in the second half, progress made fewer learnable visits overall. Familiar return is reliably +1 while learnable rewards initially depend on choices, so the resulting preference is confounded by external reward and does not establish that the agent learned what is worth learning.
+
+With 600 forced visits per activity per seed, the progress signal averaged 0.0101 on familiar, 0.0102 on learnable and 0.0044 on noisy outcomes, averaged over seed means. The familiar predictor also improved from its initial state, so the signal did not distinguish it from the learnable activity; noisy outcomes still produced a nonzero signal. Novelty averaged about 0.0077 for each activity. These are averages of per-outcome relay signals, not comparable total rewards.
+
+After training, a forced transfer control introduces new cue marks, a new location and an independently assigned action mapping. It compares trained agents with fresh agents given the same new-scene sequence and budget; their prior experience and exploration RNG states differ. On free-choice training, the trained agents scored 64/64 after three transfer trials versus 52/64 for fresh agents, but at five trials scored 60/64 versus 56/64; by ten trials both scored 64/64 for every signal. The no-curiosity control showed the same early trained scores. This very small, easy task and unstable early advantage do not demonstrate curiosity-induced transfer. After 300 transfer trials, old-task retention was 64/64 for none and progress, and 60/64 for novelty. The original task rules, tiny binary input and eight probes per seed limit generalisation.
+
+#### Playground and partner follow-up
+
+The same three signals were compared on seeds 17, 29, 47 and 59 with 450 staged activities, 1,200 free-play turns, spotlight and 24-turn depletion. The main runs use each seed's rules; the separately trained partner-swap runs use shared rules seed 910. The staged scheduler and matched-rule partner swaps are external experimental controls; the training and transfer pairs retain separate brain state. All conditions use aversive plasticity.
+
+```sh
+for signal in none novelty progress; do
+  python3 -m experiments.games playground --seeds 17 29 47 59 --rules-seed 910 --warmup-rounds 450 --rounds 1200 --plasticity aversive --spotlight --depletion-turns 24 --curiosity "$signal" --stranger-swap --recovery-rounds 1200
+done
+```
+
+| Signal | Grove / vault / bench visits | Frozen new-rule grove / vault / bench | Same trained pairs disconnected |
+| --- | --- | --- | --- |
+| None | 222 / 225 / 435 | 84/144 · 108/144 · 84/96 | 96/144 · 48/144 · 48/96 |
+| Novelty | 269 / 205 / 391 | 72/144 · 60/144 · 72/96 | 72/144 · 48/144 · 48/96 |
+| Progress | 177 / 192 / 543 | 72/144 · 96/144 · 96/96 | 84/144 · 48/144 · 48/96 |
+
+Each progress-trained pair scored 24/36 on vault and 24/24 on bench; muting B dropped vault to 12/36 and muting A dropped bench to 12/24 in each pair. The grove never exceeded its 24/36 always-ignore baseline. More visits or return are not proof of exploration or skill, because the conditions visited different stations.
+
+In the fixed-ready spotlight intervention, progress-trained pairs captured 131/384 offers both connected and disconnected. Substituting the listener's final incoming pulse changed commitment on 17/384 probes, all from seed 47, but did not improve capture; this is token sensitivity, not demonstrated useful lobby signaling. Injecting a replacement token can affect a disconnected probe, so substitution counts should not be interpreted as naturally transmitted signals.
+
+After 1,200 stranger-adaptation turns, two progress pairs reached 24/36 vault and 24/24 bench, with mute-B and mute-A reducing those scores to 12/36 and 12/24. One no-curiosity pair and no novelty pair reached both thresholds. All stranger pairs failed the free-play recovery criterion, and their starting conventions differed, so these small samples do not establish that progress credit caused better partner adaptation. Upon immediate reunion after stranger adaptation, progress pairs scored 60/144 vault and 84/96 bench versus 72/144 and 84/96 before swapping, indicating interference in this sample. More independent seeds, matched prerequisite skills, harder transfer tasks and reward-balanced environments are needed before concluding that curiosity improves cooperation.
+
+### Follow-up investigation: isolate prediction, coordination and communication
+
+This investigation leaves the learner and playground unchanged. An evidence runner, `investigate_next.py`, is retained with the session artifacts rather than added as a production game. Its isolated environment asks both agents to choose a privately highlighted goal from the three entry actions. The goal is drawn uniformly, the informed agent alternates, and both exchange the same arbitrary tokens before committing. The ordinary outcome is +1 only when both choose the highlighted goal, otherwise -1. This is a **different diagnostic environment**, not a change to the playground's station incentives.
+
+Controls expose the goal to both agents, disconnect the channel during training, shorten conversation, or use the already available motor-competition mechanism. A public-goal individual-feedback control rewards each agent's own correct commitment separately; it is deliberately not evidence of cooperation. All brains remain independent. Trials reset transient perception, have no station activities or witnessing, and optionally consolidate both brains every 16 trials. Frozen evaluation balances all six goal/informed-agent combinations with twelve unseen-clutter examples each (72 probes per pair). Evaluation copies do not update the training agents. No goal preferences, signal dictionary, shared weights or designated leader are introduced.
+
+#### Two concrete bottlenecks
+
+1. **The current progress predictor cannot distinguish action-conditioned predictability.** In a controlled 600-outcome relay trace, reward +1 for one motor and -1 for the other is perfectly predictable given the selected motor. Nevertheless, the shared relay predictor's mean absolute error over the final 200 outcomes was 1.0526, with zero progress signal. Independent random rewards gave error 1.0271 and mean positive progress 0.000856. Constant +1 became predictable, with error below 1e-15. These are scripted mechanism diagnostics, not learned policies. A reward predictor shared across a relay's motor contacts mixes actions; a fast-minus-slow comparison also mixes changing samples and changing policy with actual model improvement.
+2. **Sparse joint success can erase or starve locally learnable choices.** With a three-way competition at the existing relative temperature floor of 0.22 times the drive spread, one dominant motor and two equally weak motors imply about 1.04% probability for either weak action. Two independent weak choices coincide with probability about 0.0108%, or 0.43 expected joint successes in 4,000 opportunities. This is an illustrative softmax calculation, not a measured frequency or a universal bound for all network states. An earlier entry contact also retains only `0.82**7 = 0.2493` eligibility after seven later decisions; the diagnostic verified this discount directly.
+
+#### Isolated negotiation results
+
+Development/exploratory seeds were 17, 29, 47 and 59. Scores below are jointly correct commitments over 288 balanced probes, summed over the four pairs.
+
+| Training condition | Training trials per pair | Intact | Same trained pairs disconnected |
+| --- | ---: | ---: | ---: |
+| Private goal, aversive | 1,200 | 160/288 | 96/288 |
+| Private goal, aversive | 12,000 | 180/288 | 96/288 |
+| Private goal, aversive + progress | 12,000 | 192/288 | 96/288 |
+| Public goal, joint reward, aversive | 12,000 | 192/288 | 192/288 |
+| Public goal, individual reward, aversive | 3,600 | 288/288 | 288/288 |
+| Public goal, joint reward, aversive + competition | 3,600 | 288/288 | 288/288 |
+| Private goal, joint reward, aversive + competition | 12,000 | 96/288 | 96/288 |
+| 1,200 public/individual trials, then private/joint trials | 1,200 + 12,000 | 180/288 | 96/288 |
+| Private goal, one channel tick instead of three | 12,000 | 156/288 | 96/288 |
+| Disconnected private-goal training, aversive | 12,000 | 90/288 when subsequently connected | 90/288 |
+
+The progress pairs each reached 48/72, with 24/36 in each direction. Muting A reduced the A-informed direction to 12/36 for every pair; muting B reduced the B-informed direction to 12/36. Across pairs, shuffled transmission gave 110/288. Thus the unchanged brains can learn useful **partial private-goal lobby communication in this simpler environment**; they did not learn all three goals. This does not establish spotlight capture in the persistent playground or general partner understanding.
+
+All four public/joint aversive pairs plateaued at two goals despite 12,000 trials. In seed 17, the missing goal's six goal-bearing readout pathways contributed 0.072 to each action (six contacts at the 0.012 labile floor), while learned goals contributed 3.9 to their correct action. Removing evaluation clutter did not change the final intact scores in the private conditions. The public/individual and public/competitive controls show that goal-to-action learning is possible in this representation, but changing the credit/exploration dynamics matters. Competition then failed in private negotiation, so its public-control success is not a general cooperation solution.
+
+Public/individual warmup established all three public choices, but the informed agents later fell back to two goals under private/joint feedback. This staged condition has a larger total budget and changes both observation availability and reward attribution; it does not demonstrate that curriculum alone resolves the problem. One-tick conversation also failed to reliably improve the result. More unguided time or a larger curiosity coefficient is therefore not the best-supported next intervention.
+
+After inspecting those results, the public-goal contrast was repeated on fresh seeds 137, 149, 157 and 163. At both 1,200 and 3,600 trials, ordinary joint-feedback aversive pairs scored 192/288, while individual-feedback and joint-feedback competitive pairs each scored 288/288. This confirms the local coordination-credit contrast on additional seeds, not private communication or transfer. In total, this pass ran 48 pair-condition runs and 412,800 training trials, excluding frozen probes and scripted diagnostics.
+
+To reproduce the diagnostic environment, run the session's evidence runner from the repository root, with its location assigned to `RUNNER`:
+
+```sh
+PYTHONPATH=. python3 "$RUNNER" --diagnostic
+PYTHONPATH=. python3 "$RUNNER" --condition private
+PYTHONPATH=. python3 "$RUNNER" --condition private --curiosity progress
+PYTHONPATH=. python3 "$RUNNER" --condition disconnected
+PYTHONPATH=. python3 "$RUNNER" --condition public
+PYTHONPATH=. python3 "$RUNNER" --condition public --feedback individual --rounds 3600
+PYTHONPATH=. python3 "$RUNNER" --condition public --plasticity aversive-competitive --rounds 3600
+PYTHONPATH=. python3 "$RUNNER" --condition private --plasticity aversive-competitive
+PYTHONPATH=. python3 "$RUNNER" --condition private --public-warmup 1200
+PYTHONPATH=. python3 "$RUNNER" --condition private --signal-ticks 1
+```
+
+The default seeds are 17, 29, 47 and 59, with 12,000 trials, three channel ticks and consolidation every 16 trials. Repeat the three public-goal commands with `--seeds 137 149 157 163 --rounds 3600` for the fresh-seed confirmation. The isolated controls change environment and feedback, not the learner's implementation.
+
+#### Recommended next experiment, in priority order
+
+1. **Test action-conditioned local credit and exploration before adding more curiosity.** Put reward predictions on source-to-motor contacts, or an equivalent neural action-conditioned circuit, rather than one expectation shared by all actions at a relay. Compare this alone, balanced motor exploration alone, and both against the unchanged learner. Measure actual joint discovery rates, learning curves for every goal, and retention of public-goal competence after the private transition. Do not supply correct actions, correlate agents' random streams, or use hidden partner state. Include the depletion/camping regression controls: suppressing negative updates indiscriminately could reintroduce the old problem.
+2. **Validate learning progress against matched prediction problems.** Compare deterministic action-conditioned outcomes, stochastic outcomes with the same marginal reward distribution, and changes in outcome distribution without any predictor improvement. Condition error measurements on locally available action/activity, preserve independent agents, and distinguish a better predictor from easier recently sampled examples. Only after this control separates those cases should progress modulate earlier eligible decisions. Any analog critic or broadcast remains explicitly identified as neural-state bookkeeping unless an actual spiking circuit is demonstrated.
+3. **Only then return to autonomous lobby negotiation.** Require both directions and all three goals on fresh seeds, plus mute/shuffle ablations, before transferring to the persistent playground. Retest old station skills, reversal, stranger swaps and harder raw inputs without tuning on evaluation scenes. Giving awake agents an optional wait/continue affordance is a reasonable later environment experiment, not evidence that a learned handshake already exists.
+
+The evidence supports a coordination-credit bottleneck and a limitation of the current progress measurement, not a proven replacement learning rule. No new architecture, hardcoded solution or production reward change was installed during this investigation.
+
+### Iterative local-credit interventions
+
+The subsequent implementation pass adds opt-in, general-purpose mechanisms while preserving existing defaults:
+
+- `--credit action` stores separate intermediate/terminal reward predictions, curiosity predictions and fast/slow error traces on each source-to-motor synapse. The same sensory relay can therefore learn different reward statistics for different motor outputs. These are local analog synaptic fields, not a separately demonstrated spiking critic or an environment rule table.
+- `--exploration broad` increases the relative Gumbel temperature floor from 0.22 to 0.5 times the drive spread for every effector. It introduces neither a preferred action nor shared randomness. On a deterministic 1,000-choice diagnostic with one strong and two weak motors, weak choices increased from 22 to 205.
+- `--plasticity symmetric` gives positive feedback the same unhabituated, normalized direct update budget that aversive feedback already gives negative outcomes. It retains existing prediction-error credit, habituation and consolidation. A frequent contact given 75% positive outcomes collapsed near the labile floor under aversive credit; the symmetric variant retained weight above 0.2 and still weakened under sustained negative feedback. This is a scripted plasticity control, not a cognitive benchmark result.
+- `--plasticity covariance` uses signed eligibility: presynaptic relay activity tags each motor's firing minus its local exponentially averaged firing rate (rate 0.02). The average starts uniformly, updates only during learning, and stays separate for each contact. Reward-centered credit strengthens correlated firing and weakens anticorrelated contacts. This variant uses relay-centered reward prediction and accumulated eligibility but omits hit-based habituation; it rejects `--credit action`, which would remove the action/reward covariance being measured. Witnessed actions retain the existing positive observational-credit path and must be controlled separately.
+- `--plasticity value --credit action` calibrates labile efficacy to the contact's learned terminal return: `clip(0.12 + 0.12 * prediction, 0.012, LABILE_LIMIT)`, plus any configured local curiosity bonus. Intermediate feedback updates a separate predictor without overwriting terminal efficacy. Repeated negative feedback can still contradict stable efficacy after labile weight reaches its floor. This opt-in analog critic control did not solve negotiation by itself.
+- `--exploration homeostatic` gives every motor an initially zero local inhibition bias. Learning-time firing changes it by `0.01 * (fired - 1 / motor_count)`, bounded by the group's motor count. Bias supplies inhibitory/excitatory current scaled by the group's mean incoming drive; exploration temperature uses the resulting drive spread. Sleep preserves biases, and frozen choices use them without updating them. This mechanism applies identically to all effector groups, without identifying stations, signals, partners or correct actions. Its uniform firing-rate set point is an inductive bias, not a task solution, and may interfere with naturally skewed action frequencies.
+
+All mechanisms operate on local neural activity/state and scalar feedback. None accesses hidden goals, assigns token meanings, shares agent state or computes a task answer. The prediction/firing averages, sparse sensory encoding and synaptic update arithmetic remain analog/Python architectural mechanisms. The isolated negotiation environment and its public-goal controls remain external experimental scaffolding, not an acquired curriculum.
+
+#### Iteration outcomes before basic training
+
+The isolated negotiation task has 72 frozen held-out-clutter probes per pair: three goals in each direction, 12 probes per goal. The table reports every development seed, not a successful subset. All rows use joint feedback; public goals are a separate information control.
+
+| Intervention | Trials per pair | Seed 17 | Seed 29 |
+| --- | ---: | ---: | ---: |
+| Aversive, action credit | 12,000 | 48/72 | 24/72 |
+| Aversive, broad exploration | 12,000 | 37/72 | 24/72 |
+| Aversive, action + broad | 12,000 | 42/72 | 24/72 |
+| Public goals, aversive, action + broad | 12,000 | 72/72 | 72/72 |
+| Symmetric | 12,000 | 48/72 | 48/72 |
+| Symmetric, action | 12,000 | 48/72 | 48/72 |
+| Symmetric, action + broad | 12,000 | 36/72 | 24/72 |
+| Public goals, symmetric, action + broad | 12,000 | 48/72 | 48/72 |
+| Covariance | 12,000 | 24/72 | 24/72 |
+| Covariance + broad | 12,000 | 24/72 | 24/72 |
+| Public goals, covariance | 12,000 | 24/72 | 24/72 |
+| Combined, relay control | 24,000 | 24/72 | 24/72 |
+| Combined, action | 24,000 | 24/72 | 24/72 |
+| Combined, action + broad | 24,000 | 24/72 | 12/72 |
+| Public goals, combined, action | 24,000 | 48/72 | 24/72 |
+| Value, action | 12,000 | 24/72 | 24/72 |
+| Value, action + broad | 12,000 | 24/72 | 24/72 |
+| Public goals, value, action | 12,000 | 48/72 | 48/72 |
+| Disconnected training, value, action | 12,000 | 24/72 | 24/72 |
+| Aversive + homeostasis | 12,000 | 72/72 | 72/72 |
+| Public goals, aversive + homeostasis | 12,000 | 72/72 | 72/72 |
+| Symmetric, action + homeostasis | 12,000 | 72/72 | 48/72 |
+| Value, action + homeostasis | 12,000 | 60/72 | 60/72 |
+
+Motor homeostasis was the first intervention to establish all three private-goal conventions in both directions on both development seeds, without public warmup. At 12,000 trials, directional scores were 36/36 each; disconnecting their trained channels reduced joint performance to 24/72 each. Shuffled channels scored 27/72 and 29/72. Final-pulse substitutions changed listener commitment on 36/72 and 60/72 probes. Muting A reduced scores to 36/72 and 48/72; muting B gave 48/72 each. In multi-tick conversations, a directional mute can also affect replies and the opposite direction.
+
+Fresh-seed confirmation, without changing parameters, scored 60/72, 72/72, 72/72 and 72/72 on seeds 47, 59, 137 and 149. Seed 47 lost one goal in A-to-B communication; its no-clutter score was also 60/72, so this was not simply held-out-clutter failure. Independently disconnected training scored 24/72 on all four seeds 17, 29, 47 and 59, with no final-pulse sensitivity. Longer 48,000-trial runs regressed to 60/72 and 48/72 on seeds 17 and 29. Thus discovery improved substantially, but indefinite retention is not established. Uniform motor homeostasis may keep perturbing useful nonuniform signal conventions; reward-modulated homeostasis is a hypothesis, not an implemented or verified fix.
+
+The action-conditioned balanced curiosity control with symmetric plasticity scored 8/8, 4/8, 8/8 and 8/8 on learnable scenes for seeds 17, 29, 47 and 59, with the same retention scores. It did not establish a reliable exploration or transfer advantage.
+
+Reproduce isolated controls using the previously linked session runner:
+
+```bash
+PYTHONPATH=. python3 "$RUNNER" --plasticity aversive --exploration homeostatic --seeds 17 29 47 59 137 149
+PYTHONPATH=. python3 "$RUNNER" --plasticity aversive --exploration homeostatic --condition disconnected
+PYTHONPATH=. python3 "$RUNNER" --plasticity aversive --exploration homeostatic --seeds 17 29 --rounds 48000
+```
+
+### Fixed basic-training curriculum
+
+`--basic-training` implements an initial **shared-CooperativeBrain** curriculum, not a wrapper that runs unrelated game scripts and pretends their separate memories trained this pair.
+
+1. **Public station practice:** grove, vault and coarse-cue bench. Each agent gets N own action attempts with the raw station observation publicly visible; actors alternate. Rewards remain environmental outcomes. Both may emit arbitrary signals, but communication is not necessary here.
+2. **Private station practice:** N attempts at each station using its existing asymmetric sensory interface and actual partner transmissions.
+3. **Raw private bench:** N attempts with the existing raw travelers, without a supplied comparison cue. Failure is allowed.
+4. **Partner introduction:** N joint-choice attempts. An environmental private spotlight alternates between agents; arbitrary emissions are followed by simultaneous choices. The environment rewards selecting the highlighted door together, without telling either brain what to emit or how to interpret a partner.
+5. **Free choice:** the same pair enters the normal persistent lobby, with unchanged task rewards, depletion, sleep and reversal behavior.
+
+The schedule makes one fixed pass through each supported toy/difficulty. A "pass" is a practice block, not one observation and not "repeat until solved." With N=150, there are 1,650 completed practice attempts plus logged sleep interruptions. Incorrect attempts count toward the budget. There is no mastery gate, adaptive station choice, hidden answer, dialect translation or shared memory. Public coarse bench categories remain external sensory scaffolding; success there is not evidence of neural relational comparison.
+
+The curriculum preserves brain objects, synapses, predictors, motor biases and continuous sleep clocks. Fresh training pairs automatically prepare before their first free-play run when the option is enabled. Explicitly supplied adults and frozen probes do not automatically repeat preparation. Evaluation keeps untrained baselines untrained and uses held-out clutter; it does not promote a failed level to success. Reports give each stage's observed outcomes, post-training directional/channel probes and raw-bench frozen accuracy. Existing commands retain zero basic training by default.
+
+**Scope limitation:** older foraging, dungeon, inspection, signaling and other standalone toys instantiate different controllers, including external planning/memory scaffolding. They are not yet adapters for this same learner. Running `all` does not transfer their memories into CooperativeBrain. Porting their observation/action/reward interfaces is a separate architectural project; this implementation does not claim every legacy toy is covered.
+
+```bash
+python3 -m experiments.games playground --basic-training \
+  --plasticity aversive --exploration homeostatic --spotlight --depletion-turns 24 \
+  --rounds 12000 --seeds 17 29 47 59
+```
+
+Matched-budget controls replace `--basic-training` with `--warmup-rounds 1650`, add `--condition disconnected`, or omit `--exploration homeostatic`. These separate curriculum structure, transmitted communication, extra exposure and motor homeostasis. A successful introductory exercise is not proof of autonomous lobby negotiation, raw-trait reasoning, stranger understanding or learning what is worth learning.
+
+#### Basic-training evaluation
+
+Each condition below ran on development seeds 17/29 and fresh seeds 47/59 with 12,000 free-play turns, aversive plasticity, private spotlight and depletion duration 24. The curriculum and matched staged control both have 1,650 practice attempts on the same uninterrupted sleep clock. Scores are final frozen **grove / vault / coarse bench**, with denominators **36 / 36 / 24**.
+
+| Condition | Seed 17 | Seed 29 | Seed 47 | Seed 59 |
+| --- | --- | --- | --- | --- |
+| Basic training + homeostasis | 36 / 36 / 24 | 36 / 36 / 24 | 36 / 24 / 24 | 36 / 36 / 24 |
+| Matched 1,650-turn staged practice + homeostasis | 36 / 36 / 24 | 36 / 36 / 24 | 36 / 36 / 24 | 36 / 36 / 24 |
+| Basic training, standard exploration | 12 / 36 / 24 | 24 / 36 / 24 | 12 / 24 / 24 | 12 / 24 / 12 |
+| Basic training + homeostasis, disconnected training | 12 / 12 / 12 | 12 / 12 / 12 | 12 / 12 / 12 | 12 / 12 / 12 |
+
+All four connected curriculum pairs exceeded the fixed-action baseline at all three stations simultaneously, including both station communication directions; three were perfect. Disconnected training did not. Nevertheless, the basic curriculum did **not** outperform matched staged practice on station accuracy. Exposure is implemented and useful skills can emerge over subsequent free play, but a single curriculum pass does not certify mastery.
+
+Before free play, curriculum scores were 24/24/12, 24/12/24, 36/24/12 and 36/12/24 (the same denominators above). Thus several skills remained incomplete immediately after preparation. On seed 17, public practice achieved 245/300 grove, 263/300 vault and 290/300 coarse bench, but later private practice achieved only 76/150, 77/150 and 98/150; raw bench scored 79/150 and introductory negotiation 32/150. These lower scores were not concealed or used to extend training.
+
+Frozen actual-world spotlight capture pooled across seeds was 178/359 for the curriculum with homeostasis, 140/373 for matched staged practice, 128/395 without homeostasis and 73/429 after disconnected training. This is descriptive, not a significance claim: trajectories and offer denominators depend on the learned policies. More controlled fixed-ready spotlight matches were 87/96, 29/96, 33/96 and 34/96 for the curriculum versus 35/96, 29/96, 42/96 and 27/96 for staged practice. The strong seed-17 improvement did not replicate cleanly on fresh seeds. Actual-world final-pulse substitutions changed listener commitment on 18/48, 22/48, 12/48 and 12/43 curriculum probes, versus 0/48 on every disconnected-trained pair. Sensitivity alone is not evidence that the signal use is useful.
+
+An additional reporting/retention diagnostic used the same curriculum with only 1,200 free-play turns, no spotlight and seeds 17/29. Raw-bench frozen accuracy immediately after preparation was 11/24 and 14/24, and after free play was 12/24 each. **Raw relational comparison was not learned.** These shorter diagnostics are not pooled with the 12,000-turn matrix.
+
+Before the curriculum addition, the 450-turn staged/homeostatic playground control produced final station scores 36/36/24, 36/36/24, 24/36/24 and 36/24/24 on these same seeds; frozen spotlight capture was 51/92, 43/99, 48/90 and 41/85. This confirms that homeostasis, not the new curriculum alone, contributed materially to the earlier breakthrough. Persistent station training remains external scheduling; emergent signaling remains an observed neural-policy behavior. Fresh seeds replicate learning under independently generated rules, not zero-shot transfer to unseen rules.
+
+Computational cost for this implementation pass: 57 isolated pair-condition runs containing 841,200 training trials, plus 22 playground pair-condition runs/short diagnostics containing 273,900 practice/free-play attempts. The combined 1,115,100 count excludes frozen probes, sleep interruptions, the separate curiosity control and software tests; these are trials, not that many independent brains. Longer isolated runs exposed retention regressions, and no new stranger-swap or harder-task success is claimed. The full software suite passes 124 tests; focused curriculum tests cover per-agent exposure, stage order, private/raw input isolation, independent state, continuous sleep, frozen/adult exclusions and impossible schedules.
+
+The next architectural question is preserving successful conventions without indefinitely forcing uniform effector use. The next curriculum question is whether gradual loss of public sensory access improves private communication at matched budgets. Neither should be answered by supplying token meanings, selecting successful seeds, adding station-specific rewards or training on evaluation scenes.
