@@ -14,7 +14,7 @@ PLASTICITY_MODES = ("baseline", "habituation", "prediction-error", "accumulation
                     "aversive", "competitive", "aversive-competitive", "symmetric", "covariance", "value")
 CURIOSITY_MODES = ("none", "novelty", "progress")
 CREDIT_MODES = ("relay", "action")
-EXPLORATION_MODES = ("standard", "broad", "homeostatic")
+EXPLORATION_MODES = ("standard", "broad", "homeostatic", "reward-homeostatic")
 
 
 @dataclass
@@ -75,7 +75,8 @@ class CooperativeBrain:
         self.curiosity = curiosity
         self.action_credit = credit == "action"
         self.broad_exploration = exploration == "broad"
-        self.homeostatic = exploration == "homeostatic"
+        self.homeostatic = exploration in ("homeostatic", "reward-homeostatic")
+        self.reward_homeostasis = exploration == "reward-homeostatic"
         self.motor_bias: dict[Position, float] = {}
         combined = plasticity in ("combined", "aversive", "competitive", "aversive-competitive", "symmetric",
                                   "covariance", "value")
@@ -222,7 +223,7 @@ class CooperativeBrain:
             -1.0, min(1.0, (drives[winner] / max(1, len(sources)) - 0.12) / 0.12),
         )
         if learn:
-            if self.homeostatic:
+            if self.homeostatic and not self.reward_homeostasis:
                 for motor in controller.motors:
                     change = 0.01 * (float(motor == winner) - 1 / len(controller.motors))
                     self.motor_bias[motor] = max(-len(controller.motors), min(
@@ -337,6 +338,25 @@ class CooperativeBrain:
     def feedback(self, reward: float, *, terminal: bool):
         self.reward_updates += self._reward(self.eligibility, reward, terminal=terminal, curiosity=True)
         if terminal:
+            if self.reward_homeostasis and reward:
+                activity = {}
+                for (_, target), value in self.eligibility.items():
+                    activity[target] = max(activity.get(target, 0.0), value)
+                for controller in self.controllers.values():
+                    total = sum(activity.get(motor, 0.0) for motor in controller.motors)
+                    if not total:
+                        continue
+                    for motor in controller.motors:
+                        share = activity.get(motor, 0.0) / total
+                        if reward > 0:
+                            self.motor_bias[motor] -= (
+                                0.01 * min(1.0, reward) * share * max(0.0, self.motor_bias[motor])
+                            )
+                        else:
+                            change = 0.01 * min(1.0, -reward) * (share - 1 / len(controller.motors))
+                            self.motor_bias[motor] = max(-len(controller.motors), min(
+                                len(controller.motors), self.motor_bias[motor] + change,
+                            ))
             self.eligibility.clear()
 
     def observe_move(self, features, menu, action, event, reward, *, learn, terminal=True):

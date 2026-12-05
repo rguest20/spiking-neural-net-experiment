@@ -744,7 +744,7 @@ python3 -m experiments.games all --seeds 17 --rounds 40
 | `--intrinsic` | Add up to 0.16 to terminal feedback from the agent's own absolute reward prediction error. The reward metrics continue to use environmental reward. |
 | `--curiosity MODE` | `none` (default), `novelty`, or `progress` applies an experimental local relay signal during terminal credit. Cannot be combined with the legacy `--intrinsic` bonus. |
 | `--credit MODE` | `relay` (default) shares predictions across a relay's motor contacts. `action` puts separate reward and curiosity predictors on each contact and enables prediction-error credit. |
-| `--exploration MODE` | `standard` (default) retains the 0.22 drive-spread temperature floor; `broad` uses 0.5. `homeostatic` adds learned motor-rate inhibition. Agents have independent exploration streams. Frozen evaluation omits noise and freezes, but retains, learned motor biases. |
+| `--exploration MODE` | `standard` (default) retains the 0.22 drive-spread temperature floor; `broad` uses 0.5. `homeostatic` adds learned motor-rate inhibition; `reward-homeostatic` adapts inhibition from terminal outcomes. Agents have independent exploration streams. Frozen evaluation omits noise and freezes, but retains, learned motor biases. |
 | `--frozen` | Skip practice and use fixed weights throughout the run. Normal training already includes frozen probes and channel ablations. Seeded ordering resolves exact tied motor drives. |
 | `--station-only` | Practice each station with a fresh pair and no lobby or depletion. Sleep consolidation still runs at the configured offsets. These isolated trials omit turn occupancy during sleep. |
 | `--trace` | Show sample observations at signaling and commitment, token deliveries, actions, consequences, feedback and sleep. Each agent receives only its own observations. |
@@ -1366,3 +1366,71 @@ Before the curriculum addition, the 450-turn staged/homeostatic playground contr
 Computational cost for this implementation pass: 57 isolated pair-condition runs containing 841,200 training trials, plus 22 playground pair-condition runs/short diagnostics containing 273,900 practice/free-play attempts. The combined 1,115,100 count excludes frozen probes, sleep interruptions, the separate curiosity control and software tests; these are trials, not that many independent brains. Longer isolated runs exposed retention regressions, and no new stranger-swap or harder-task success is claimed. The full software suite passes 124 tests; focused curriculum tests cover per-agent exposure, stage order, private/raw input isolation, independent state, continuous sleep, frozen/adult exclusions and impossible schedules.
 
 The next architectural question is preserving successful conventions without indefinitely forcing uniform effector use. The next curriculum question is whether gradual loss of public sensory access improves private communication at matched budgets. Neither should be answered by supplying token meanings, selecting successful seeds, adding station-specific rewards or training on evaluation scenes.
+
+### Reward-sensitive homeostasis follow-up
+
+The opt-in `--exploration reward-homeostatic` reuses the same learned motor biases and inhibitory currents, but changes their adaptation:
+
+- Ordinary choices do not increase inhibition merely because a motor fired.
+- At terminal feedback, each motor's activity is the largest positive local synaptic eligibility ending at that motor. Activity is normalized within its effector group, avoiding amplification from having more sensory marks.
+- Negative feedback changes bias by `0.01 * min(1, -reward) * (activity_share - 1 / motor_count)`, with the existing bounds. Repeated unsuccessful firing increases inhibition; less-active alternatives gain an opportunity to compete.
+- Positive feedback relaxes the active motor's positive inhibition by `0.01 * min(1, reward) * activity_share * inhibition`. It does not penalize productive frequency.
+- Zero feedback does not adapt bias. In particular, correctly ignoring toxic food is not misclassified as a failure.
+- Intermediate feedback retains eligibility without adapting bias. Terminal feedback clears it; sleep also clears eligibility while preserving learned biases. Witnessed actions do not themselves adapt motor bias, and frozen evaluation does not update it.
+
+This is a general analog reward-modulated neural-state mechanism, not an external classifier of good actions. It does not identify unknown actions' true value or distinguish noise from learning opportunity by itself; existing nonzero exploration remains. It also changes adaptation timing from every decision to eligible terminal feedback. Therefore, a retention improvement cannot yet be attributed solely to reward sensitivity rather than timing/update frequency; a terminal-timing-matched unconditional control is still needed.
+
+The initial isolated uniform-goal matrix used aversive plasticity, relay credit and the same seeds/budgets as the previous homeostatic runs. At 12,000 trials, reward-sensitive scores were **72/72, 72/72, 72/72 and 48/72** for seeds 17, 29, 47 and 59, versus **72/72, 72/72, 60/72 and 72/72** under ordinary homeostasis. This is not a uniform discovery improvement. Independently disconnected reward-sensitive training scored **24/72** on all four seeds.
+
+The matched no-homeostasis baseline scored **48/72, 48/72, 36/72 and 48/72** at 12,000 trials.
+
+At 48,000 trials, reward-sensitive scores were **72/72, 72/72, 72/72 and 60/72**, versus **60/72, 48/72, 60/72 and 60/72** with ordinary homeostasis. The fresh-seed controls used the same extended budget and evaluation schedule. Development seeds 17/29 retained perfect scores; fresh seed 47 improved on the control, while seed 59 remained incomplete despite recovering from 48/72 at 12,000 trials. All four reward-sensitive pairs scored 24/72 with their channels disconnected at the final checkpoint; shuffled-channel scores ranged from 24/72 to 35/72.
+
+#### Useful repetition under skewed goal frequencies
+
+The environment, not the learner, sampled grove/vault/bench goals in proportions **80% / 10% / 10%**. Evaluation still gave every goal 24 frozen probes across both directions. The table weights those observed goal accuracies by the training distribution; it does not train on evaluation scenes.
+
+| Plasticity / exploration | Seed 17 | Seed 29 | Seed 47 | Seed 59 |
+| --- | ---: | ---: | ---: | ---: |
+| Aversive / standard | 80% | 80% | 80% | 80% |
+| Aversive / ordinary homeostasis | 10% | 20% | 15% | 15% |
+| Aversive / reward-sensitive homeostasis | 50% | 15% | 10% | 95% |
+| Symmetric, action credit / ordinary homeostasis | 80% | 80% | 80% | 80% |
+| Symmetric, action credit / reward-sensitive homeostasis | 80% | 80% | 80% | 10% |
+
+The standard learners simply chose the frequent goal: their balanced scores were 24/72, not complete communication. Reward sensitivity improved on ordinary homeostasis in some cases but **did not reliably preserve a useful frequent choice**. The exceptional 95% seed is not grounds to recommend the mode. Symmetric credit preserved the majority habit in several cases without establishing all three conventions.
+
+A scripted local diagnostic separated inhibitory adaptation from synaptic learning: with a frequent contact receiving 80% positive / 20% negative feedback, its late mean labile efficacy was **0.0157** with aversive plasticity, **0.5636** with symmetric plasticity and **0.1920** with value plasticity. Reward-sensitive motor inhibition was approximately **0.1691** in all three. Thus a productive contact can still lose efficacy through the separate aversive rule even when its homeostatic inhibition is modest. Fixing that local erosion with an existing symmetric rule did not solve the wider skewed coordination problem.
+
+#### Transfer to the actual playground
+
+The same basic-training/12,000-free-play spotlight/depletion-24 protocol, with only exploration changed, produced final frozen station scores:
+
+| Seed | Grove / 36 | Vault / 36 | Coarse bench / 24 | Raw bench / 24 | Fixed-ready spotlight / 96 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 17 | 12 | 24 | 12 | 12 | 37 |
+| 29 | 24 | 36 | 24 | 15 | 15 |
+| 47 | 24 | 36 | 24 | 17 | 33 |
+| 59 | 24 | 36 | 24 | 12 | 37 |
+
+No reward-sensitive pair exceeded the always-ignore grove baseline while simultaneously mastering the other stations. These results are substantially worse than ordinary homeostasis with the same curriculum. Raw-bench scores do not establish reliable relational comparison. **Keep this variant experimental; do not replace the previous mode or claim cooperation is fixed.**
+
+Frozen actual-world spotlight capture was **152/368**, versus **178/359** under the previous ordinary-homeostasis curriculum condition. These are policy-dependent opportunities, not a significance test. Across the four reward-sensitive training runs there were still **2,278 matched depleted-door failures** and **10,357 individual depleted attempts**: adding reward sensitivity did not eliminate wasted entry behavior.
+
+Reproduction uses the existing archived evidence runner for isolated controls and the repository CLI for the full playground:
+
+```bash
+PYTHONPATH=. python3 "$RUNNER" --exploration reward-homeostatic --seeds 17 29 47 59
+PYTHONPATH=. python3 "$RUNNER" --exploration reward-homeostatic --seeds 17 29 47 59 --rounds 48000
+PYTHONPATH=. python3 "$RUNNER" --exploration reward-homeostatic --seeds 17 29 47 59 --goal-weights 8 1 1
+PYTHONPATH=. python3 "$RUNNER" --exploration homeostatic --seeds 17 29 47 59 --goal-weights 8 1 1
+PYTHONPATH=. python3 "$RUNNER" --exploration standard --seeds 17 29 47 59 --goal-weights 8 1 1
+PYTHONPATH=. python3 "$RUNNER" --plasticity symmetric --credit action --exploration reward-homeostatic \
+  --seeds 17 29 47 59 --goal-weights 8 1 1
+python3 -m experiments.games playground --basic-training 150 --rounds 12000 --plasticity aversive \
+  --exploration reward-homeostatic --spotlight --depletion-turns 24 --seeds 17 29 47 59
+```
+
+The follow-up adds no hidden-state access, signal meaning, preferred station, shared agent state or reward-rule change. Its positive retention result and negative transfer/skew results are different findings, not interchangeable success measures. Next controls should isolate terminal update timing, then investigate context-local reward credit and retention without supplying correct actions.
+
+This follow-up evaluated **38 isolated pair-condition runs / 672,000 training trials**, plus **four playground runs / 54,600 practice and free-play attempts**, excluding frozen probes, interruptions and the scripted contact diagnostic. Together with the preceding pass, the documented total is **1,841,700** training trials/attempts, not independent brains. Software validation passes **127 tests**, with new cases for productive repetition, nonzero neutral-outcome inhibition preservation, delayed effector credit, underused alternatives, positive relaxation, witnessing and frozen independent pairs. The previous default-mode frozen probes remain unchanged.

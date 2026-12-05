@@ -1,5 +1,9 @@
 # A trainable pulse lattice
 
+For a plain-language overview of the broader research project, its cooperative
+spiking agents, demonstrated abilities and limitations, see
+[Spikebrain research overview](RESEARCH_OVERVIEW.md).
+
 This Python 3.10+ experiment reads a text file, routes pulses through a 3D lattice, and writes a response file. It has no third-party dependencies.
 
 The reusable spiking model lives in `brain/`. The non-spiking routing model lives in `experiments/routing/`. Experimental non-neural orchestration, learned tables, and statistical controls live in `experiments/scaffolding/` or their respective experiments; they are not evidence of neural reasoning.

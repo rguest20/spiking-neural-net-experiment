@@ -1,0 +1,301 @@
+# Spikebrain: an experimental learner
+
+**Research overview - 5 December 2026**
+
+## In one paragraph
+
+Spikebrain explores whether small networks of simulated spiking neurons can
+learn useful behavior, memory and cooperation through experience. The goal is
+not to hand-code solutions to individual puzzles, but to understand which
+general learning mechanisms let a system discover solutions for itself. Recent
+experiments show that two independently initialized agents can develop useful,
+bidirectional signaling conventions for simple tasks. They can also get stuck,
+avoid exploration and forget previously successful conventions. This is a
+research prototype, not a general artificial intelligence or a model of human
+consciousness.
+
+The repository also contains older routing, associative-memory and game
+experiments. They are separate prototypes, not capabilities of one unified
+brain. The original text-routing demo emits binary classifications rather than
+natural-language answers. This overview concentrates on the current shared
+spiking cooperative learner; results from the older controllers should not be
+combined into claims about its abilities.
+
+## What a brain actually does
+
+The cooperative agents receive observations, exchange arbitrary signals and
+select actions by competition between motor neurons. Outcomes supply scalar
+reward or punishment. Recent neural activity makes particular connections
+eligible for learning; reward changes those connections. Periodic "sleep"
+consolidates selected synaptic changes.
+
+Here, "sleep" is a scheduled consolidation operation, not demonstrated
+biological sleep or a process that reasons out task solutions offline.
+
+```text
+Environment observations
+          |
+          v
+Sensory channels -> spiking activity -> competing motor neurons -> action
+                           ^                                  |
+                           |                                  v
+                    synaptic learning <-------------- outcome feedback
+
+Agent A -- arbitrary signals --> Agent B
+Agent A <-- arbitrary signals -- Agent B
+```
+
+Each agent has its own weights, prediction state, input traces and random
+streams. A signal has no supplied meaning. Its usefulness must emerge through
+experience with the other agent. The environment can decide which action
+succeeds, but the brain cannot inspect the hidden rule or the partner's private
+observation.
+
+The current encoder supplies individual sensory marks and all co-present pairs
+of marks. That is a designed representational aid, not evidence that the brain
+invented its own sensory vocabulary. Decisions ultimately depend on neural
+activity and learned connection strengths.
+
+## The playground
+
+The shared playground has three stations:
+
+| Station | Task | Information and cooperation |
+| --- | --- | --- |
+| Grove | Eat safe food and avoid toxic food | One agent sees the species; the other chooses whether to eat. |
+| Vault | Select the appropriate key | The information flows in the opposite direction from grove. |
+| Bench | Choose a sorting gate | The informed agent describes the situation through arbitrary signals. |
+
+Agents can emit four tokens or remain silent. Multi-tick exchanges allow a
+reply to depend on an earlier signal. In free play, both must agree on a station.
+Stations temporarily deplete, sleeping partners may be unavailable, and the
+grove's safe-food rule changes during training.
+
+An optional private spotlight highlights a currently useful station to one
+agent. This tests whether signaling can help choose where to cooperate, rather
+than only what to do after arriving.
+
+**A crucial limitation:** the ordinary bench supplies a coarse `same` or
+`different` cue. Learning to communicate that cue is not learning to compare
+two raw objects. A harder version supplies the travelers' individual traits
+without a comparison label. That harder task remains unsuccessful.
+
+## What has been demonstrated
+
+Different experiments answer different questions. A perfect score in the
+isolated communication task does not mean perfect autonomous free play.
+
+### 1. Simple bidirectional communication
+
+An isolated exercise privately highlights one of three goals, alternates which
+agent is informed, permits arbitrary signal exchange and rewards both agents
+only when they choose the highlighted goal together.
+
+With motor homeostasis and 12,000 training trials per pair:
+
+- Five of six independently trained pairs achieved **72/72** frozen probes.
+- The remaining pair achieved **60/72**.
+- Both development pairs achieved **36/36 in each direction**.
+- Their performance fell to **24/72** when communication was disconnected.
+- Independently disconnected training scored **24/72** on all four tested
+  development/fresh seeds.
+- Shuffled signals and directional mutes also reduced performance.
+
+Frozen probes disable learning and exploration noise. They use unseen clutter,
+so the results are not simply scores on the exact training scenes.
+Disconnecting and replacing signals tests whether transmission makes a causal
+difference.
+
+These results support learned, useful signaling in this limited environment.
+They do not demonstrate human language, unrestricted reasoning or understanding
+an arbitrary new partner. The 24/72 disconnected score is not a fully random
+pair baseline: the informed agent can still learn its own correct choice.
+
+### 2. Multiple station skills in the same pair
+
+A fixed basic-training curriculum followed by 12,000 free-play turns was tested
+on two development seeds and two fresh seeds:
+
+| Final frozen station performance | Result |
+| --- | --- |
+| Three pairs | Grove 36/36, vault 36/36, coarse bench 24/24 |
+| Fourth pair | Grove 36/36, vault 24/36, coarse bench 24/24 |
+| Disconnected-trained pairs | Grove 12/36, vault 12/36, coarse bench 12/24 |
+
+All four connected pairs exceeded fixed-action baselines simultaneously at the
+three stations. However, **equal-budget interleaved station practice achieved
+perfect station scores in all four pairs**. The newer curriculum is useful
+experimental scaffolding, not a demonstrated improvement over that simpler
+control.
+
+The grove baseline deserves special care: always ignoring food is correct in
+two of its three states. Therefore, 24/36 is not evidence of learning the full
+grove task.
+
+### 3. Lobby signaling: promising but inconsistent
+
+With basic training and motor homeostasis, frozen free-play spotlight capture
+was **178/359** across four pairs, versus **73/429** after disconnected training.
+Substituting the final signal changed listener commitment on roughly
+28-46% of eligible probes; disconnected-trained pairs showed no such sensitivity.
+
+But a fixed-ready probe was much less consistent: one pair achieved **87/96**
+joint spotlight choices, while the other three achieved **29/96, 33/96 and
+34/96**. The strong result did not replicate cleanly on fresh seeds.
+
+The evidence supports some signal-dependent lobby behavior, not a reliably
+generalized negotiation strategy. Pooled free-play rates are descriptive:
+different learned policies change which opportunities occur.
+
+## What does not yet work reliably
+
+- **Long-term convention retention:** after 48,000 isolated training trials,
+  development pairs regressed to 60/72 and 48/72 despite earlier perfect scores.
+- **Raw relational comparison:** after basic training, raw-bench probes scored
+  11/24 and 14/24; after the shorter retention diagnostic, both scored 12/24.
+  This is not convincing evidence of comparison learning.
+- **Learning what is worth learning:** intrinsic learning-progress mechanisms
+  have been implemented, but do not yet reliably improve exploration, transfer
+  or lobby negotiation.
+- **Immediate mastery after basic training:** several station protocols were
+  incomplete when the curriculum ended. Later free-play improvement must not
+  be credited to an already-mastered foundation.
+- **A universal brain across all old toys:** older standalone games use
+  different controllers, sometimes including external planners or memory
+  systems. Running those games does not train this cooperative pair.
+- **Broad partner understanding:** earlier stranger-swap experiments showed
+  limited recovery of useful signaling, not a general ability to understand
+  unfamiliar agents. No new stranger-swap success is claimed here.
+
+## Neural mechanisms versus external scaffolding
+
+This is a hybrid architecture. Calling it a spiking system does not make every
+operation a biologically realistic neural circuit.
+
+| Layer | What supplies it |
+| --- | --- |
+| Activity propagation and motor competition | Simulated spiking neurons and synaptic connections |
+| Learned action tendencies | Plastic synaptic efficacy, stable/labile components and eligible activity |
+| Reward prediction, curiosity and homeostatic state | Local analog fields and Python arithmetic attached to neural components |
+| Observations, hidden task rules and rewards | External environment simulation |
+| Curriculum, sleep timing and experimental interventions | External scheduling and evaluation |
+| Ordinary bench comparison category | Explicit sensory scaffolding, removed in the raw-trait challenge |
+
+The agents do not share weights or receive a supplied signal dictionary.
+Nevertheless, the sparse encoder, update formulas, curriculum and evaluation
+are engineered choices. Successful behavior demonstrates the capability of
+this particular hybrid system, not the emergence of a fully biological brain.
+
+## Why basic training is legitimate
+
+The optional curriculum gives every supported shared-brain toy a fixed practice
+block at each implemented difficulty, then permits free choice:
+
+1. Public-cue station practice, with each agent taking its own action attempts.
+2. Private-cue station cooperation.
+3. The raw-trait bench challenge.
+4. Joint-choice practice with an independently initialized partner.
+5. Normal persistent free play.
+
+The same brains and their sleep clocks persist throughout. The default
+curriculum gives 1,650 completed practice attempts, plus sleep interruptions.
+There is no "repeat until successful" gate. Failures count toward the budget.
+
+This is an externally provided opportunity to learn, not an externally supplied
+solution. The current option covers the cooperative playground, not every
+legacy game.
+
+## Why homeostasis helped, and the next test
+
+Earlier pairs often settled on whichever action or station first worked.
+Motor homeostasis changes neuron excitability using recent firing, giving
+underused outputs an opportunity to compete. That substantially improved
+discovery of communication conventions.
+
+Its weakness is that frequent activity is penalized even when it is productive.
+A good convention can therefore keep being perturbed. The follow-up
+reward-sensitive variant applies inhibition after negative terminal outcomes,
+leaves neutral outcomes alone, and lets positive feedback relax prior
+inhibition. It uses local eligible activity, not a task-specific assessment of
+which action should have been chosen.
+
+The follow-up has now tested that variant:
+
+- At 12,000 isolated trials, scores were **72/72, 72/72, 72/72 and 48/72**:
+  useful communication emerged, but this was not uniformly better than the old
+  rule.
+- At 48,000 trials, scores were **72/72, 72/72, 72/72 and 60/72**. Both
+  development pairs retained perfect conventions. The matched old-rule scores
+  were **60/72, 48/72, 60/72 and 60/72**. One fresh pair remained incomplete.
+- Disconnected training scored **24/72** on every tested pair.
+- With one goal occurring 80% of the time, performance weighted to that
+  distribution varied from **10% to 95%**. A simple frequent-goal habit achieved
+  80% without homeostasis. The new rule therefore did not reliably preserve
+  productive repetition.
+- In the full playground, **none of the four pairs exceeded the grove
+  fixed-action baseline while mastering the other stations**. This was a clear
+  regression relative to ordinary homeostasis with the same basic training.
+  Frozen spotlight capture also fell from 178/359 to 152/368.
+
+A separate diagnostic found that frequent, usually successful contacts could
+still be weakened by the underlying aversive synaptic rule. Correcting that
+local erosion with an existing symmetric rule did not reliably fix skewed
+coordination.
+
+**Conclusion: retain reward-sensitive homeostasis as an experimental option,
+not a recommended replacement.** The isolated retention improvement is
+interesting; poor transfer and inconsistent useful repetition remain negative
+results. The variant also moves adaptation to terminal feedback, so timing must
+be controlled before assigning the improvement solely to reward sensitivity.
+No raw-comparison capability or general solution is claimed.
+
+## How to interpret the evidence
+
+The preceding implementation pass contained **over 1.1 million training
+trials/practice attempts**, excluding frozen probes, sleep interruptions,
+software tests and a separate curiosity control. That is not 1.1 million
+independent brains. The work included failed mechanisms and regressions,
+documented alongside successful results.
+
+The reward-sensitive follow-up added **726,600** training trials/practice
+attempts across 42 pair-condition runs, bringing the documented total to
+**1,841,700**. Many runs deliberately reuse the same initialization seeds across
+conditions to make comparisons fair; these totals must not be treated as that
+many independent observations or unique agents.
+
+The software regression suite passes **127 tests**. Passing software tests
+means the simulator and specified learning updates behave as intended; it
+does not mean every cognitive benchmark passes.
+
+The evidence uses independent seeds, held-out clutter, frozen evaluation,
+disconnected training, directional mutes and signal substitution. These are
+useful controls, but sample sizes of independent pairs remain small. Fresh-seed
+replication means new brains learned under independently generated rules; it is
+not zero-shot transfer of one trained brain to an unseen rule.
+
+"Bad habits", "avoidance", "communication breakdown" and "forgetting" are useful
+descriptions of measured behavior. They do not imply emotions or subjective
+experience.
+
+**Bottom line:** this prototype has demonstrated limited learned cooperation
+and bidirectional signaling. It has not demonstrated general intelligence,
+reliable raw comparison or indefinitely stable communication. Understanding
+those boundaries is part of the scientific result, not something to hide.
+
+## Try it and read more
+
+From the repository root:
+
+```bash
+python3 -m experiments.games playground --basic-training \
+  --plasticity aversive --exploration homeostatic \
+  --spotlight --depletion-turns 24 --rounds 12000 --seeds 17 29 47 59
+
+python3 -m unittest discover -s tests
+```
+
+The detailed protocols, seed-by-seed outcomes, negative results and architectural
+caveats are in [GAMES.md](GAMES.md). The core implementation is
+[CooperativeBrain](brain/cooperative.py), with the
+[playground environment](experiments/games/playground.py) and
+[frozen reporting controls](experiments/games/playground_report.py).

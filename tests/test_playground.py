@@ -589,6 +589,70 @@ class PlaygroundLearningTests(unittest.TestCase):
         game(19, simulator.config, agents=agents, frozen=True).run()
         self.assertEqual([agent.motor_bias for agent in agents], biases)
 
+    def test_reward_homeostasis_preserves_productive_repetition_and_neutral_outcomes(self):
+        menu = ("first", "second", "third")
+        brain = CooperativeBrain((menu,), 17, exploration="reward-homeostatic")
+        brain.decisions = 10_000
+        source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
+        for index, target in enumerate(brain.controllers[menu].motors):
+            link = brain.lattice.nodes[source].links[target]
+            link.labile = 0.65 if index == 0 else 0.012
+            link.refresh_weight()
+        first_choices = 0
+        with patch.object(brain, "_reward", return_value=False):
+            for _ in range(1000):
+                first_choices += brain.choose(frozenset(), menu, learn=True) == "first"
+                brain.feedback(1.0, terminal=True)
+        self.assertGreater(first_choices, 950)
+        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+        brain.choose(frozenset(), menu, learn=True)
+        brain.feedback(0.0, terminal=True)
+        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+        self.assertFalse(brain.eligibility)
+
+    def test_reward_homeostasis_uses_delayed_firing_and_relaxes_successful_inhibition(self):
+        first_menu, second_menu = ("first", "second"), ("third", "fourth")
+        brain = CooperativeBrain((first_menu, second_menu), 17, exploration="reward-homeostatic")
+        first = brain.choose(frozenset(), first_menu, learn=True)
+        first_motor = brain.controllers[first_menu].motors[first_menu.index(first)]
+        brain.feedback(0.0, terminal=False)
+        second = brain.choose(frozenset(), second_menu, learn=True)
+        second_motor = brain.controllers[second_menu].motors[second_menu.index(second)]
+        brain.feedback(-1.0, terminal=True)
+        self.assertGreater(brain.motor_bias[first_motor], 0)
+        self.assertGreater(brain.motor_bias[second_motor], 0)
+        self.assertTrue(all(bias < 0 for motor, bias in brain.motor_bias.items()
+                            if motor not in (first_motor, second_motor)))
+        source = brain.lattice.nodes[brain.receptors[first_menu, ()]].neighbours[0]
+        before = brain.motor_bias.copy()
+        brain.eligibility = {(source, first_motor): 1.0}
+        brain.feedback(0.0, terminal=True)
+        self.assertEqual(brain.motor_bias, before)
+        brain.eligibility = {(source, first_motor): 1.0}
+        brain.feedback(1.0, terminal=True)
+        self.assertLess(brain.motor_bias[first_motor], before[first_motor])
+        self.assertEqual(brain.motor_bias[second_motor], before[second_motor])
+        brain.sleep()
+        frozen = brain.motor_bias.copy()
+        for _ in range(20):
+            brain.choose(frozenset(), first_menu, learn=False)
+        self.assertEqual(brain.motor_bias, frozen)
+
+    def test_reward_homeostasis_does_not_adapt_from_witnessing_or_frozen_play(self):
+        menu = ("first", "second")
+        brain = CooperativeBrain((menu,), 17, exploration="reward-homeostatic")
+        brain.observe_move(frozenset(), menu, "first", "failed", -1, learn=True)
+        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+        config = Config(rounds=20, exploration="reward-homeostatic", plasticity="aversive")
+        simulator = game(17, config)
+        simulator.run()
+        agents = deepcopy(simulator.agents)
+        before = deepcopy([synapses(agent) for agent in agents])
+        biases = [agent.motor_bias.copy() for agent in agents]
+        game(19, config, agents=agents, frozen=True).run()
+        self.assertEqual([synapses(agent) for agent in agents], before)
+        self.assertEqual([agent.motor_bias for agent in agents], biases)
+
     def test_covariance_tags_inactive_motors_and_credits_deviations(self):
         menu = ("first", "second", "third")
         brain = CooperativeBrain((menu,), 17, plasticity="covariance")
