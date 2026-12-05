@@ -16,6 +16,7 @@ ADAPTIVE_LOCATIONS = {**LOCATIONS, (-1, 1): "alcove"}
 ADAPTIVE_KEYS = {"courtyard": "red", "garden": "blue", "alcove": "amber"}
 MOVES = {"north": (-1, 0), "east": (0, 1), "south": (1, 0), "west": (0, -1)}
 ACTIONS = (*MOVES, "take", "unlock", "open")
+TRANSITION_THRESHOLDS = tuple(0.65 + 0.2 * tier for tier in range(22))
 
 
 @dataclass(frozen=True)
@@ -71,8 +72,7 @@ def observe(scene: Scene, world: random.Random, *, unfamiliar: bool) -> Observat
 def practice(seed: int, *, adaptive: bool = False) -> tuple[ActionMemory, int]:
     world = random.Random(seed)
     # Close look-alike states can differ by only a few tenths in input strength.
-    thresholds = tuple(0.65 + 0.2 * tier for tier in range(22))
-    memory = ActionMemory(ACTIONS, memory_factory=lambda: SleepMemory(thresholds=thresholds))
+    memory = ActionMemory(ACTIONS, memory_factory=lambda: SleepMemory(thresholds=TRANSITION_THRESHOLDS))
     brain = PlanningBrain(memory, "treasure", seed + 1000, mode="frozen")
 
     training_wins = 0

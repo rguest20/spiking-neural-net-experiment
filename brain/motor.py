@@ -48,15 +48,38 @@ class MotorController:
         if self.memory is not None:
             self.memory.reset()
 
-    def act(self, sensory: set[Position], *, learning: bool) -> int | None:
+    def _sense(self, sensory: set[Position], *, learning: bool) -> set[Position]:
         inputs = sensory.copy()
         if not self.continuous:
             self.lattice.reset_activity(preserve=self.memory.cells if self.memory is not None else frozenset())
         if self.memory is not None:
             inputs.update(self.memory.prepare(self.lattice, sensory, self.rng, learning=learning))
         self.lattice.tick(inputs)
-        sources = self.lattice.tick()
+        return self.lattice.tick()
 
+    def _remember_action(self, sources: set[Position], action: Position | None):
+        if not self.rate:
+            return
+        self.eligibility = {
+            edge: value * self.discount for edge, value in self.eligibility.items() if value * self.discount
+        }
+        if action is not None:
+            for source in sorted(sources):
+                link = self.lattice.nodes[source].links.get(action)
+                if (link is not None and link.plastic
+                        and (link.weight > 0 or (self.learn_inhibitory and link.weight < 0))):
+                    edge = source, action
+                    self.eligibility[edge] = self.eligibility.get(edge, 0.0) + 1.0
+
+    def watch(self, sensory: set[Position], demonstrated_action: int):
+        """Tag a demonstrated effector during sensing, before the motor competition tick."""
+        if not isinstance(demonstrated_action, int) or not 0 <= demonstrated_action < len(self.motors):
+            raise ValueError("demonstrated action must identify an effector")
+        sources = self._sense(sensory, learning=False)
+        self._remember_action(sources, self.motors[demonstrated_action])
+
+    def act(self, sensory: set[Position], *, learning: bool) -> int | None:
+        sources = self._sense(sensory, learning=learning)
         order = list(self.motors)
         self.rng.shuffle(order)
         target = None
@@ -73,17 +96,8 @@ class MotorController:
             fired = self.lattice.tick(pulse, competition=tuple(order))
         action = next((position for position in order if position in fired), None)
 
-        if learning and self.rate:
-            self.eligibility = {
-                edge: value * self.discount for edge, value in self.eligibility.items() if value * self.discount
-            }
-            if action is not None:
-                for source in sorted(sources):
-                    link = self.lattice.nodes[source].links.get(action)
-                    if (link is not None and link.plastic
-                            and (link.weight > 0 or (self.learn_inhibitory and link.weight < 0))):
-                        edge = source, action
-                        self.eligibility[edge] = self.eligibility.get(edge, 0.0) + 1.0
+        if learning:
+            self._remember_action(sources, action)
 
         return self.motors.index(action) if action is not None else None
 

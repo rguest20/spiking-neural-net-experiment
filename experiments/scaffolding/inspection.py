@@ -99,7 +99,14 @@ class InspectionPolicy:
     def feedback(self, success: bool):
         if self._pending is None:
             return
-        key = self._pending
+        self._record(self._pending, success)
+        self.reset()
+
+    def observe_demonstration(self, context: frozenset[str], planned: bool, action: str | None, success: bool):
+        """Record a witnessed inspection and its outcome without making a choice."""
+        self._record((context, planned, action), success)
+
+    def _record(self, key: InspectionKey, success: bool):
         scope = key[:2]
         previous = self._outcomes[key]
         # The last two outcomes are the start of the streak, so assess reliability before them.
@@ -114,7 +121,6 @@ class InspectionPolicy:
             saved = {candidate: self._outcomes.pop(candidate) for candidate in candidates}
             self._reviews[scope] = InspectionReview(key, saved)
             self.rechecks += 1
-        self.reset()
 
     def _finish_review(
         self, scope: InspectionContext, review: InspectionReview, actions: tuple[str | None, ...],

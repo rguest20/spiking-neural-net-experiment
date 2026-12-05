@@ -6,6 +6,16 @@ from experiments.scaffolding.inspection_transfer import InspectionTransfer
 
 
 class InspectionPolicyTest(unittest.TestCase):
+    def test_witnessed_outcomes_train_a_view_without_choosing_it(self):
+        policy = InspectionPolicy()
+        context = frozenset({"arch"})
+        options = (Inspection("left", 0.2), Inspection("right", 0.2))
+        for _ in range(6):
+            policy.observe_demonstration(context, False, "left", True)
+            policy.observe_demonstration(context, False, "right", False)
+        chosen = policy.choose(context, False, options, random.Random(17), learning=False)
+        self.assertEqual(chosen, options[0])
+
     def test_unseen_mount_can_transfer_then_override_its_prior(self):
         rng = random.Random(42)
         options = (Inspection("left", 0.2), Inspection("right", 0.2))
