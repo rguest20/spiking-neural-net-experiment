@@ -283,7 +283,7 @@ Frozen probes include held-out pairs, reversed order, and post-training recurren
 
 Across the six seeds, all 964 recurrent links changed in each plastic condition, but none changed in the fixed condition. At two ticks, mean absolute changes were approximately 0.414 with actual reward and 0.319 with shuffled reward. The hidden post-second diagnostic was sensitive to the first input for all 72 second-symbol probes even before training, in all conditions. At five ticks, pre-second spikes occurred for 22/72 first-symbol presentations with fixed weights, 47/72 with reward, and 66/72 with shuffled reward.
 
-The reward-gated rule changed synapses but did not outperform the controls on held-out matching. For two-tick practice, its frozen policy chose correctly for 48/48 same-symbol pairs but only 71/372 different-symbol pairs. The small test sets, fixed sensory-to-hidden weights, and this particular eligibility rule limit the conclusion: the experiment does not show that recurrent plasticity generally cannot work. It also does not test transfer, retention across games, or Level 4 with simultaneous travelers.
+The reward-gated rule changed synapses but did not outperform the controls on held-out matching. For two-tick practice, its frozen policy chose correctly for 48/48 same-symbol pairs but only 71/372 different-symbol pairs. The small test sets, fixed sensory-to-hidden weights, and this particular eligibility rule limit the conclusion: the experiment does not show that recurrent plasticity generally cannot work. It also does not test transfer, retention across games, or relational XOR (now Level 6) with simultaneous travelers.
 
 ### Activity-dependent neuronal context
 
@@ -305,7 +305,7 @@ The [experiment](experiments/context_adaptation.py) applies adaptation to hidden
 
 At both delays, the adaptive circuits retained nonzero hidden-node adaptation for all 72 first-symbol presentations, with 12 distinct adaptation patterns per seed. This is a measurement of local state, not evidence that the network learned a comparison. The post-second hidden spikes varied with the first symbol for all 72 second-symbol probes in both conditions even before training. At two ticks, the trained action changed with the first symbol for 67/72 second-symbol probes with adaptation versus 22/72 with fixed thresholds. Despite this increased sensitivity, adaptive held-out matching was worse, and disabling adaptation after training did not lower aggregate performance. Adaptive practice scores at two ticks were 45/48 same-symbol and 166/372 different-symbol pairs.
 
-These are exploratory results from six seeds and eight held-out unordered pairs per seed, using one adaptation setting. They do not establish that activity-dependent context generally cannot help. This experiment did not test transfer, retention across games, or Level 4 with simultaneous travelers.
+These are exploratory results from six seeds and eight held-out unordered pairs per seed, using one adaptation setting. They do not establish that activity-dependent context generally cannot help. This experiment did not test transfer, retention across games, or relational XOR (now Level 6) with simultaneous travelers.
 
 ### Reward-modulated sensory connections
 
@@ -337,7 +337,7 @@ Scores use eight held-out unordered pairs per seed, four matching and four diffe
 
 At two ticks, fixed-threshold reward learning scored below its fixed-weight control on every seed. It changed all 2,304 sensory links across the six seeds and had mean absolute change 0.260; the shuffled control changed 2,300 links, with mean absolute change 0.149. Restoring the initial sensory weights increased the reward condition's score from 4/48 to 23/48, while its 20 abstentions account for some, not all, of its errors. With adaptive thresholds at five ticks, reward learning scored 23/48 versus 19/48 fixed and 21/48 shuffled, but the random control scored 25/48 and restoring initial sensory weights scored 22/48.
 
-This particular local learning rule did not establish reliable matching or show that fixed sensory weights are the limiting factor. The small held-out sets, one plasticity setting, and fixed recurrent weights limit the conclusion; other general-purpose rules may behave differently. These probes do not test unseen symbols, transfer, cross-game retention, or Level 4 with simultaneous travelers.
+This particular local learning rule did not establish reliable matching or show that fixed sensory weights are the limiting factor. The small held-out sets, one plasticity setting, and fixed recurrent weights limit the conclusion; other general-purpose rules may behave differently. These probes do not test unseen symbols, transfer, cross-game retention, or relational XOR (now Level 6) with simultaneous travelers.
 
 ### Investigating delayed matching
 
@@ -379,7 +379,7 @@ The stronger pulse reduced abstentions in the fixed-threshold reward condition, 
 
 A separate frozen contrast probe holds the second symbol and the motor tie-breaking seed fixed, compares its matching first symbol with each of the other eleven, and repeats this for all twelve symbols. It includes both practice and held-out pairs, so it is a diagnostic rather than a generalisation score. In the fixed-threshold, fixed-sensory standard condition, the post-second hidden spike pattern differed for all 792/792 contrasts across the six seeds, both before and after training. After training, motor actions differed for only 30/792 contrasts. This shows input-dependent hidden activity alongside a largely insensitive motor output; it does not establish that the hidden representation encodes a usable equality rule.
 
-These findings are specific to this circuit, the tested reward rule, and small held-out sets. They do not test cross-game retention or simultaneous-traveler Level 4. Potential follow-ups include testing general reward baselines, activity homeostasis, or action-linked credit with matched controls—not supplying comparison features or a task-specific decision rule.
+These findings are specific to this circuit, the tested reward rule, and small held-out sets. They do not test cross-game retention or simultaneous-traveler relational XOR. Potential follow-ups include testing general reward baselines, activity homeostasis, or action-linked credit with matched controls—not supplying comparison features or a task-specific decision rule.
 
 ### Local credit, exploration, and inhibitory readout
 
@@ -432,7 +432,7 @@ With the earlier activity-dependent thresholds enabled, an independent six-seed 
 | Fixed sensory weights | 22 | 15 |
 | All three, shuffled sensory rewards | 23 | 21 |
 
-The local balancing and exploration mechanisms addressed their measured failure modes in these tests, but the inhibitory pathway did not establish reliable neural comparison. The full combination did not outperform the relevant controls consistently, and output contrasts include practice pairs as well as held-out pairs. Results are exploratory: the held-out sets are small, no unseen-symbol or cross-game transfer was tested, and Level 4 with simultaneous travelers was not tested.
+The local balancing and exploration mechanisms addressed their measured failure modes in these tests, but the inhibitory pathway did not establish reliable neural comparison. The full combination did not outperform the relevant controls consistently, and output contrasts include practice pairs as well as held-out pairs. Results are exploratory: the held-out sets are small, no unseen-symbol or cross-game transfer was tested, and simultaneous-traveler relational XOR was not tested.
 
 ### Post-outcome neural time
 
@@ -455,7 +455,7 @@ Each condition starts from the same circuit and presentation schedule per seed. 
 
 The frozen-credit wait controls for the additional ticks; the neutral cue controls for additional sensory stimulation without distinguishing outcomes. In the shuffled condition, the outcome cue and motor updates still use the real outcome; only sensory-credit rewards are shuffled. Each condition generates its own outcomes from its own actions, so feedback sequences need not match. Eligibility traces evolve during the window, but no synaptic updates occur during it. A cue spike reports the experienced outcome, not the correct action or a comparison between observations.
 
-The window is externally scheduled after every outcome; the network cannot choose when or whether to wait. It does not construct an explicit hypothesis, and activity during the window is not evidence of reflection. The experiment measures hidden spikes and trace mass as well as frozen scores on eight held-out symbol pairs per seed, their reversed order, and practice pairs split by class. The same held-out pairs are repeatedly probed at the checkpoints, so these are exploratory measurements, not an untouched final test. Symbols occur in practice. It does not test broader scene observations, Level 4, transfer, or retention across tasks.
+The window is externally scheduled after every outcome; the network cannot choose when or whether to wait. It does not construct an explicit hypothesis, and activity during the window is not evidence of reflection. The experiment measures hidden spikes and trace mass as well as frozen scores on eight held-out symbol pairs per seed, their reversed order, and practice pairs split by class. The same held-out pairs are repeatedly probed at the checkpoints, so these are exploratory measurements, not an untouched final test. Symbols occur in practice. It does not test broader scene observations, relational XOR, transfer, or retention across tasks.
 
 On the four specified seeds, all conditions scored 15/32 held-out before training:
 
@@ -486,7 +486,7 @@ python3 -m experiments.temporal_memory --seeds 631 641 643 647 --episodes 0 --de
 
 The runner crosses facilitation on/off with stability on/off using the same initial wiring, training schedule, and budget for each condition. Each circuit gets 2,048 trials of the original delayed-matching task, 2,048 of a reversed outcome rule, and 2,048 after the original rule returns. Conditions generate their own outcomes from their own actions. Frozen checkpoints score disjoint held-out pairs, their swapped order, and practice pairs; all symbols also appear in practice. A missing motor spike is incorrect under either rule. These are exploratory repeated probes, not a separate untouched final set.
 
-The memory diagnostic presents every ordered symbol pair with learning frozen, then repeats the same presentation while clearing **only** facilitation immediately before the second symbol. It counts changed hidden spike patterns and motor actions, with motor randomness matched. These pairs include practice and held-out examples, so this is an ablation of a neural mechanism, not a generalisation score. Both presentations of a symbol use the same sensory neuron: facilitation naturally favours repeated use of that neuron, an architectural inductive bias. It does not show learned comparison between separate sensory channels, unseen symbols, or simultaneous Level 4 travelers. There is no replay or learned choice about what to remember.
+The memory diagnostic presents every ordered symbol pair with learning frozen, then repeats the same presentation while clearing **only** facilitation immediately before the second symbol. It counts changed hidden spike patterns and motor actions, with motor randomness matched. These pairs include practice and held-out examples, so this is an ablation of a neural mechanism, not a generalisation score. Both presentations of a symbol use the same sensory neuron: facilitation naturally favours repeated use of that neuron, an architectural inductive bias. It does not show learned comparison between separate sensory channels, unseen symbols, or simultaneous travelers in relational XOR. There is no replay or learned choice about what to remember.
 
 In a separate two-synapse correctness probe, both weights start at 0.6. An externally scripted eligibility of one and 2,000 positive feedback events are applied only to the first synapse; its weight reaches 1.0 and stability reaches 0.9, while the other synapse's stability remains zero. After ten negative updates to both synapses, the stable condition's weights are 0.9898 and 0.5; without stability they are 0.9 and 0.5. More contradictory feedback reduces stability and can still reverse the first weight. This illustrates **local** resistance to change while an unused connection stays plastic. It is not a learned skill or a test of retaining useful behaviour.
 
@@ -544,3 +544,110 @@ In all four controls, the original word still fired and the motor was silent on 
 The whole-sign distractor reliably fired its word neuron. Swapping the same two signs with matched motor randomness changed the selected action on 0/36 pairs and 0/72 fresh pairs. Both rings can circulate together and the shared go cue exposes both readouts. The circuit holds a recognized cue across a delay, but the experiment leaves selecting, protecting and replacing relevant memories unresolved. Ring wiring and the read cue are designed, and trial resets clear the rings. This gives no estimate of spontaneous forgetting during an uninterrupted run. The older integrated detour remains a separate experiment with a runner-mediated sign handoff.
 
 A separate exploratory probe taught only the second sign pair, then trained with both signs present on every reward trial. It alternated which sign came first, used the two training masks and 8–11 extra ticks, and rewarded the response associated with the first sign. After 2,048 reward trials per seed (107, 118, 129), it scored 36/72 on the held-out masks at 12, 31 and 101 extra ticks. Reversing the sign order changed 0/36 actions. Additional practice with competing signs did not yield order-sensitive behaviour under this circuit and reward rule.
+
+## Distinguish the order of two signs
+
+```sh
+python3 -m experiments.games.temporal_order --seeds 701 709 719 727 733 739
+python3 -m experiments.games.temporal_order --seeds 701 709 719 727 733 739 --interleave --sequence-rate 0.015
+python3 -m experiments.games.temporal_order --seeds 701 709 719 727 733 739 --interleave --sequence-rate 0.015 --trace-decay 0.99 --rules last
+```
+
+The sign outputs still write to recurrent rings. Each output also facilitates read synapses for its own group of neurons. The facilitation decays each tick and contributes current only when the independent go neuron fires. Readout neurons with different thresholds turn that fading current into a pattern of spikes. Their projections to the motors start with equal weights. The runner presents the pictures and the go cue, then rewards the output assigned to the first or last sign according to the trial rule. It sends neither cue order nor elapsed time as input and never extracts a trace to select an action. [Synaptic dynamics](brain/read_traces.py) · [Experimental protocol](experiments/games/temporal_order.py)
+
+Each seed assigns four signs to two actions. The circuit learns their single-sign responses, then gets 2,048 paired trials with one rule. By default the trace readouts start taking part when paired training begins. Frozen probes use different opposing-action pairings, unseen pixel masks and clutter, and gaps of 7, 13 or 19 ticks between signs. The go delays below are measured from the second sign. Each probe includes both orders of the exact same pictures with matched motor randomness. The trace-off control keeps the wiring and removes facilitation. The equalized control averages the nonzero facilitation values within each time constant while preserving which traces were active and their total strength.
+
+| Frozen test on six seeds | 8 ticks | 18 ticks | 33 ticks | 64 ticks | 112 ticks | Single signs after training |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Trace-off sequential controls | 144/288 | 144/288 | 144/288 | 144/288 | 144/288 | 142–288/288 |
+| First sign, pair-only training | 172/288 | 160/288 | 144/288 | 144/288 | 144/288 | 116/288 |
+| Last sign, pair-only training | 168/288 | 164/288 | 148/288 | 143/288 | 144/288 | 164/288 |
+| First sign, interleaved practice at rate 0.015 | 172/288 | 64/288 | 0/288 | 0/288 | 144/288 | 288/288 |
+| Last sign, interleaved practice at rate 0.015 and decay 0.97 | 252/288 | 244/288 | 179/288 | 172/288 | 144/288 | 268/288 |
+| Last sign, interleaved practice at rate 0.015 and decay 0.99 | 176/288 | 208/288 | 176/288 | 240/288 | 276/288 | 288/288 |
+
+All single-sign checks started at 288/288. Each interleaved run includes a single-sign trial for each paired trial and uses a lower plasticity rate, so this comparison combines practice and learning-rate changes. Equalized scores were 144/288 at every delay. With decay 0.97 and pair-only first-sign training, swapped orders gave different currents at the motors in 144/144 pairs at 33 ticks, yet changed the action in 0/144. This distinguishes an order signal reaching the motors from a policy that uses it. With the interleaved first-sign condition at 33 and 64 ticks, the motor consistently selected the *last* sign.
+
+Enabling traces during initial single-sign training (`--warmup-traces --episodes 0 --rules last`) produced 288/288 last-sign responses at each delay from 8 to 64 ticks at decay 0.97. There was no order-specific reward training in that run. Stronger facilitation of the more recent sign biases the circuit toward recency once it has learned the individual sign responses. The experiment tracks the latest activation of each sign and uses separate trained brains for the two reward rules. Reliable older-sign selection, repeated events, longer sequences, and switching between rules in one brain remain open.
+
+### Combine decay rates
+
+Using seeds `751 757 761 769 773 787` with `--rules last --interleave --sequence-rate 0.015`, compare `--trace-decay 0.97 0.99`, `--trace-decay 0.97 0.97` and `--trace-decay 0.99 0.99`. Each condition has two equally sized groups of readout neurons per sign and uses the same exploration current.
+
+| Decay rates in the same circuit | 8 ticks | 18 ticks | 33 ticks | 64 ticks | 112 ticks | Single signs after training |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.97 and 0.97 | 276/288 | 276/288 | 220/288 | 208/288 | 144/288 | 271/288 |
+| 0.99 and 0.99 | 168/288 | 192/288 | 160/288 | 204/288 | 216/288 | 288/288 |
+| 0.97 and 0.99 | 188/288 | 188/288 | 156/288 | 156/288 | 156/288 | 275/288 |
+
+The mixed rates gave different motor input currents for at least 132/144 order swaps at every delay, with an action change in only 12/144 pairs at 33, 64 and 112 ticks. The faster duplicate group performed better at short delays, and the slower duplicate group performed better at 112 ticks. Combining the rates extended the range of the signal available to the motor neurons. The tested reward rule did not turn that into better accuracy across delays.
+
+## Learn how long a trace should last
+
+```sh
+python3 -m experiments.games.plastic_timescales --seeds 809 811 821 823 827 829
+```
+
+Two sensory inputs have identical recurrent rings and identical trace readouts. A cue spike starts its ring and writes its trace. A later query asks whether the cue is still timely. The circuit uses the same fixed threshold and motor links for both inputs. The game randomly assigns one input an eight-tick deadline and the other a 64-tick deadline. Both inputs see the same schedule of delay values during training. Reward goes to a timely response up to the deadline and an expired response afterward. The brain receives the cue, the query and scalar reward. [Game protocol](experiments/games/plastic_timescales.py)
+
+The synapses start at 0.95 retention per tick. Each writes with a small random perturbation to its log time constant and keeps that active rate for the life of the trace. An attempted read makes that perturbation eligible for scalar feedback, including when the readout is silent. The update uses the reward minus a local moving average and clips the learned coefficient to 0.70–0.997. Updates affect future writes. The recurrent identity, current facilitation and learned decay remain separate state. [Local learning rule](brain/plastic_decay.py)
+
+Each seed gets 6,144 reward trials, followed by the same number after the game swaps the deadlines. Evaluation freezes learning and uses six unseen delays per deadline, three on each side. Shuffled feedback replays the trained run's rewards in random order within each input, keeping the exposure schedule and reward totals. The scoring and response readouts are shared across the controls.
+
+| Frozen probe | Short deadline | Long deadline |
+| --- | ---: | ---: |
+| Initial decay 0.95 | 24/36 | 18/36 |
+| Shuffled feedback | 22/36 | 18/36 |
+| Trained | 34/36 | 34/36 |
+| Immediately after swapping deadlines | 18/36 | 18/36 |
+| Retrained after the swap | 34/36 | 34/36 |
+
+The mean learned coefficients were 0.92443 and 0.98922. After the swap, they moved to 0.92486 and 0.98896 on the newly assigned short and long inputs. Fixed retention at 0.80 let every held-out cue expire, and fixed retention at 0.997 treated every cue as timely. Each scored 6/12. With fewer training trials, adaptation was less reliable. A perturbation can teach little about timing when both rates make the same choice.
+
+A separate recall pulse elicited the correct recurrent content just before the query. On 72/72 matched probes it left the trace level and the eventual action identical to the trial without recall. A fresh sensory observation restored a timely response on 33/33 probes that had correctly expired. The write and recall circuits are wired separately, and the task has one relevant event per trial. This measures learned lifetimes and the effect of recall in that circuit. It leaves source attribution and remembering longer sequences open.
+
+## Consolidate synapses during neural sleep
+
+```sh
+python3 -m experiments.games.neural_sleep --seeds 911 919 929 937 941 947 953 967 --stable-decay 0
+python3 -m experiments.games.neural_sleep --seeds 911 919 929 937 941 947 953 967 --stable-decay 0 --reversal
+```
+
+The sleep-enabled lattice checks two optional triggers at quiet boundaries. The timer reaches its limit after 48 awake simulation ticks. The saturation trigger activates when ten or more labile links are at least 0.60 on a 0.65 scale. If both apply, saturation takes precedence. The environment continues presenting lessons to the same lattice. Each sleep burst runs internally between wake ticks and finishes before the lattice returns another wake output. Continuous activity can defer sleep. [Trigger and replay code](brain/sleep_replay.py)
+
+During each sleep phase, background pulses select from the configured association region. Learned backward links can re-evoke features, and their forward links can reactivate an association. A connection gains stable weight only when its source fires one tick before its target during replay. Sleep then scales the labile weights down and removes links with effective weight below 0.05. The effective weight is the larger of the stable and labile components. The lattice keeps its existing nodes and synapses throughout. The experiment supplies labels during wake practice. Sleep receives neither lesson pairs nor an episode list. [Teaching and evaluation](experiments/games/neural_sleep.py)
+
+| Condition | Old signs after new lessons | New signs | Timer sleeps | Saturation sleeps | Live plastic links |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wake only | 0/64 | 64/64 | 0 | 0 | 448 |
+| Timer | 64/64 | 64/64 | 248 | 0 | 192 |
+| Saturation | 64/64 | 64/64 | 0 | 273 | 192 |
+| Both | 64/64 | 64/64 | 44 | 239 | 192 |
+| Timer without replay | 0/64 | 64/64 | 248 | 0 | 96 |
+| Saturation without replay | 0/64 | 60/64 | 0 | 273 | 96 |
+
+Each run first teaches two signs and then two more that share pixels with the original pair. Frozen probes use held-out feature combinations plus clutter. In the saturation-without-replay condition, the first block scored 40/64 before the new lessons. The other conditions scored 64/64. Each replay condition pruned 256 plastic links across eight seeds. The link counts cover both directions between features and associations and exclude fixed wiring.
+
+In the reversal run with stable weakening disabled, each replay condition initially scored 64/64, then scored 0/64 for the new labels and 0/64 for the original labels after swapping the two names. The timer control without replay reached 64/64 on the replacement labels. Both associations can survive contradictory training when the stable component can only increase. The older prototype-based sleep experiments still run through their Python scaffolding.
+
+### Revise consolidated associations
+
+```sh
+python3 -m experiments.games.neural_sleep --seeds 971 977 983 991 997 1009 1013 1019 --conditions timer saturation both --mixed-reversal
+python3 -m experiments.games.neural_sleep --seeds 971 977 983 991 997 1009 1013 1019 --conditions timer saturation both --mixed-reversal --stable-decay 0
+```
+
+During a wake learning step, a silent association can receive input from stable links on currently firing features. If that input reaches 80% of its firing threshold and exactly one competing association fires, the active links and their reciprocal partners record a contradiction. It takes three qualifying steps before stable weight begins to fall. Each further qualifying step removes 2.5% of the current stable weight. Supporting wake activity reduces the contradiction count. A single shared feature has insufficient drive in this circuit, and ordinary recall and sleep leave the contradiction counts alone. Sleep replay can consolidate the replacement links through the existing co-firing rule. [Wake weakening and replay](brain/sleep_replay.py)
+
+The mixed-reversal test teaches all four signs on one lattice. It gives one conflicting lesson per old sign, probes recall, then trains the swapped mapping and later restores the original mapping. The two other signs share features with the changed signs and get no refresher lessons during either change. Each row reports 64 held-out probes per column.
+
+| Condition | Old labels after one correction | Correct after swap | Correct after swap, stable only | Other signs after swap | Correct after restoring | Other signs after restoring |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Timer, saturation or both, with weakening | 64/64 each | 64/64 each | 64/64 each | 64/64 each | 64/64 each | 64/64 each |
+| Timer, weakening disabled | 64/64 | 0/64 | 0/64 | 18/64 | 36/64 | 64/64 |
+| Saturation, weakening disabled | 64/64 | 0/64 | 0/64 | 8/64 | 56/64 | 64/64 |
+| Both, weakening disabled | 64/64 | 0/64 | 0/64 | 26/64 | 32/64 | 64/64 |
+
+The stable-only probe clears every labile weight on a frozen copy of the lattice. Correct recall of the replacement labels survives that ablation.
+
+The guard is calibrated to the existing supervised sign circuit, where the paired label produces the competing spike and unrelated memories share only one feature. A more strongly overlapping cue could also reach the guard threshold. The result establishes revision under those controlled conflicts and leaves the source of corrective signals in unsupervised play open.

@@ -95,6 +95,8 @@ python3 -m experiments.memory_overwrite
 python3 -m experiments.integrated_brain
 python3 -m experiments.integrated_brain --continuous
 python3 -m experiments.games.delayed_report
+python3 -m experiments.games.temporal_order
+python3 -m experiments.games.plastic_timescales
 python3 -m experiments.association_stress
 python3 -m experiments.scale_associations
 python3 -m experiments.scale_associations --wide
@@ -113,6 +115,10 @@ The continuous option keeps the live lattice ticking across detours. All phases 
 
 The delayed-report game sends a recognized sign into working memory through a synapse. After a silent interval, the same go cue asks the brain to report either sign through its learned motor links. The game measures whether new training erases old responses and whether an intervening recognized sign disrupts recall. The detour still forwards the recognized sign from its experiment runner. [Delayed-report results and controls](GAMES.md#report-a-sign-after-a-delay)
 
+The temporal-order game presents the same two signs in either order. A decaying synaptic trace can change what the go cue makes available to the motor circuit, and reward determines whether to report the first or last sign. [Temporal-order results and controls](GAMES.md#distinguish-the-order-of-two-signs)
+
+The plastic-timescales game starts two traces at the same decay rate and uses reward to teach them different lifetimes. A separate recall pulse reads what happened while the original trace continues to fade. [Plastic-timescale results and controls](GAMES.md#learn-how-long-a-trace-should-last)
+
 The scaling experiment widens the feature bank while keeping activity sparse. It compares assigned codes with an encoder that adapts its prototypes from unlabelled examples, then measures recall and relearning in the same spiking association circuit. The fixed-bank sweep holds width at 4,096 and raises the vocabulary to 3,072, tracking early and recent signs separately. [Scaling results](EXPERIMENTS.md#scale-sparse-feature-banks)
 
 ## Consolidate experiences during sleep
@@ -120,9 +126,12 @@ The scaling experiment widens the feature bank while keeping activity sparse. It
 ```sh
 python3 -m experiments.sleep_generalization
 python3 -m experiments.sleep_relearning
+python3 -m experiments.games.neural_sleep
 ```
 
-During wake, the experimental scaffolding records a feature pattern and its later event. During sleep, non-neural code groups episodes, maintains fading evidence, and builds a spiking readout from those summaries. These experiments do not establish neural consolidation. [Sleep protocol and results](EXPERIMENTS.md#consolidate-repeated-experiences-during-sleep)
+The original sleep experiments use Python scaffolding to record episodes, group them during sleep, and build a spiking readout. [Prototype sleep protocol](EXPERIMENTS.md#consolidate-repeated-experiences-during-sleep)
+
+The neural sleep experiment uses elapsed wake ticks or near-saturation of labile synapses to trigger replay on the existing lattice. Replay strengthens the stable component of participating links, and downscaling prunes weak links. Repeated contradictory wake activity can gradually weaken stable weights. [Neural sleep results](GAMES.md#consolidate-synapses-during-neural-sleep)
 
 ## Give the brain a game
 
@@ -141,11 +150,11 @@ The games test adaptation to changing food safety, planning with learned dungeon
 ## Learn hidden sorting rules
 
 ```sh
-python3 -m rule_crossing --level 4 --trace
+python3 -m rule_crossing --level 4 5 6 --trace
 python3 -m rule_crossing --level 4 --roster
 ```
 
-Rule Crossing gives the spiking brain single-feature rules, AND and OR, XOR and XNOR, and relational XOR over pairs of travelers. The brain receives trait spikes and the simulator returns gate feedback. [Simulator interface, levels, and results](rule_crossing/README.md)
+Rule Crossing gives the spiking brain single-traveler rules and a pair progression. Levels 4, 5 and 6 require travelers to share both, at least one, or exactly one of two hidden traits. The brain receives raw trait spikes and the simulator returns gate feedback. [Simulator interface, levels, and results](rule_crossing/README.md)
 
 The [relational games](GAMES.md#relational-and-delayed-comparison-games) separately probe one-trait matching, two-trait matching, rule reversal, and delayed matching:
 
