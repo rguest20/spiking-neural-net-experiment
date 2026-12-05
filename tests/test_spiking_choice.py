@@ -41,9 +41,9 @@ class SpikingChoiceTest(unittest.TestCase):
         self.assertEqual(weights((brain.biases[-1],)), after_training)
 
     def test_raw_pair_encoding_and_larger_practice_pool(self):
-        world = Crossing(4, "relational-xor", 17)
+        world = Crossing(6, "relational-xor", 17)
         practice, held_out = world.parties(pair_practice=512)
-        base, base_held_out = Crossing(4, "relational-xor", 17).parties()
+        base, base_held_out = Crossing(6, "relational-xor", 17).parties()
         self.assertEqual((len(practice), len(held_out)), (512, 64))
         self.assertEqual(held_out, base_held_out)
         self.assertLessEqual(set(base), set(practice))

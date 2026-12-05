@@ -13,7 +13,7 @@ from rule_crossing.simulator import Crossing
 class RelationalGamesTest(unittest.TestCase):
     def test_paired_games_balance_outcomes_and_hold_out_unordered_parties(self):
         for game in ("matching", "two-trait", "reversal"):
-            world = Crossing(4, "relational-xor", 17)
+            world = Crossing(6, "relational-xor", 17)
             practice, held_out = paired_pools(world, game)
             for pool in (practice, held_out):
                 self.assertEqual(sum(relation(world, party, game) for party in pool), len(pool) // 2)
@@ -25,7 +25,7 @@ class RelationalGamesTest(unittest.TestCase):
                 self.assertEqual(relation(world, party[::-1], game), expected)
 
     def test_reversal_changes_outcomes_without_changing_the_frozen_brain(self):
-        world = Crossing(4, "relational-xor", 17)
+        world = Crossing(6, "relational-xor", 17)
         _, held_out = paired_pools(world, "reversal")
         brain = SpikingChoice(vocabulary(2, comparisons=False), 17, hidden=0)
         original = paired_score(brain, world, held_out, "reversal")

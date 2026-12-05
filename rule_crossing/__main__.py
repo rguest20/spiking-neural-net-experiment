@@ -5,7 +5,7 @@ import random
 from collections import Counter
 
 from . import neural
-from .simulator import Crossing, GATES, LEVELS
+from .simulator import Crossing, GATES, LEVELS, PAIR_LEVELS
 from .table import RuleBrain
 from .types import Party
 
@@ -39,7 +39,7 @@ def play(level: int, kind: str, seed: int, *, trace: bool):
     practice, held_out = world.parties()
     brain = RuleBrain(GATES, seed + 1000)
     marginal = RuleBrain(GATES, seed + 1000, max_inputs=1)
-    raw_only = RuleBrain(GATES, seed + 1000, compare_pairs=False) if level == 4 else None
+    raw_only = RuleBrain(GATES, seed + 1000, compare_pairs=False) if world.paired else None
     players = (brain, marginal) if raw_only is None else (brain, marginal, raw_only)
     print(f"\nLevel {level} · {kind.upper()} · seed {seed}", flush=True)
 
@@ -76,7 +76,7 @@ def play(level: int, kind: str, seed: int, *, trace: bool):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--level", type=int, choices=tuple(LEVELS), help="run a single level")
+    parser.add_argument("--level", type=int, nargs="+", choices=tuple(LEVELS), help="run the selected levels")
     parser.add_argument("--rule", choices=tuple(rule for group in LEVELS.values() for rule in group))
     parser.add_argument("--seeds", type=int, nargs="+", default=(17,))
     parser.add_argument("--trace", action="store_true", help="show the first eight game interactions")
@@ -87,7 +87,11 @@ def main():
     parser.add_argument("--episodes", type=int, default=4096, help="rewarded trials for the spiking learner")
     parser.add_argument("--hidden", type=int, default=64, help="intermediate neurons in the spiking learner")
     parser.add_argument("--depth", type=int, choices=(1, 2), default=1, help="number of intermediate layers")
-    parser.add_argument("--pair-practice", type=int, help="use a larger pool of distinct level-4 practice pairs")
+    parser.add_argument("--pair-practice", type=int, help="use a larger pool of distinct practice pairs at Levels 4–6")
+    parser.add_argument("--balance-gates", action="store_true",
+                        help="sample the correct gate uniformly during spiking practice")
+    parser.add_argument("--curriculum", action="store_true",
+                        help="spend one quarter of the rewards each on Levels 4 and 5, then train Level 6")
     parser.add_argument("--freeze-features", action="store_true", help="keep initial sensory-to-hidden weights")
     parser.add_argument("--comparison-cues", action="store_true", help="supply same/different spikes for pairs")
     parser.add_argument("--ablate-growth", action="store_true", help="test again after removing newly formed links")
@@ -96,13 +100,23 @@ def main():
         parser.error("--count and --reveal-rule require --roster")
     if args.episodes < 0 or args.hidden < 0:
         parser.error("--episodes and --hidden must be nonnegative")
-    default_levels = (1,) if args.roster and args.rule is None else tuple(LEVELS)
-    levels = (args.level,) if args.level is not None else default_levels
+    default_levels = tuple(LEVELS)
+    if args.curriculum:
+        default_levels = (6,)
+    elif args.roster and args.rule is None:
+        default_levels = (1,)
+    levels = tuple(dict.fromkeys(args.level)) if args.level is not None else default_levels
     tasks = [(level, rule) for level in levels for rule in LEVELS[level] if args.rule in (None, rule)]
     if not tasks:
         parser.error("--rule must belong to the selected level")
-    if args.pair_practice is not None and (args.roster or args.learner != "spiking" or any(level != 4 for level, _ in tasks)):
-        parser.error("--pair-practice requires the spiking learner and level 4")
+    if args.pair_practice is not None and (args.roster or args.learner != "spiking"
+                                           or any(level not in PAIR_LEVELS for level, _ in tasks)):
+        parser.error("--pair-practice requires the spiking learner and Levels 4–6")
+    if args.balance_gates and (args.roster or args.learner != "spiking"):
+        parser.error("--balance-gates requires spiking practice")
+    if args.curriculum and (args.roster or args.learner != "spiking"
+                            or any(level != 6 for level, _ in tasks)):
+        parser.error("--curriculum requires the spiking learner and Level 6")
     for seed in args.seeds:
         if args.roster:
             level, rule = random.Random(seed).choice(tasks)
@@ -117,11 +131,15 @@ def main():
                 else:
                     print(f"\nLevel {level} · {kind.upper()} · seed {seed}", flush=True)
                     world = Crossing(level, kind, seed)
+                    curriculum = None
+                    if args.curriculum:
+                        curriculum = Crossing(4, LEVELS[4][0], seed), Crossing(5, LEVELS[5][0], seed)
                     try:
                         lines = neural.play(world, seed, episodes=args.episodes, hidden=args.hidden,
                                             plastic_features=not args.freeze_features, comparisons=args.comparison_cues,
                                             pair_practice=args.pair_practice, depth=args.depth, trace=args.trace,
-                                            ablate_growth=args.ablate_growth)
+                                            ablate_growth=args.ablate_growth, balance_gates=args.balance_gates,
+                                            curriculum=curriculum)
                     except ValueError as error:
                         parser.error(str(error))
                     print("\n".join(lines), flush=True)

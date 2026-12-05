@@ -2,6 +2,7 @@
 
 import random
 from collections import Counter
+from statistics import mean
 
 from brain.spiking_choice import SpikingChoice
 from .simulator import Crossing, GATES, VARIATIONS
@@ -27,7 +28,10 @@ def vocabulary(travelers: int, *, comparisons: bool) -> tuple[str, ...]:
 def play(
     world: Crossing, seed: int, *, episodes: int, hidden: int, plastic_features: bool, comparisons: bool,
     pair_practice: int | None = None, depth: int = 1, trace: bool = False, ablate_growth: bool = False,
+    balance_gates: bool = False, curriculum: tuple[Crossing, Crossing] | None = None,
 ) -> list[str]:
+    if curriculum and (world.level != 6 or episodes < 4 or episodes % 4):
+        raise ValueError("the curriculum requires Level 6 and a positive reward budget divisible by four")
     practice, held_out = world.parties(pair_practice=pair_practice)
     travelers = len(practice[0])
     comparisons = comparisons and travelers == 2
@@ -39,6 +43,20 @@ def play(
         initial_targets = {source: frozenset(brain.lattice.nodes[source].links) for source in brain.feature_sources}
     schedule = random.Random(seed + 2000)
     lines = []
+    practice_rules = {0: world}
+    if curriculum:
+        quarter = episodes // 4
+        practice_rules = {0: curriculum[0], quarter: curriculum[1], 2 * quarter: world}
+        lines.append(f"  Curriculum: AND for {quarter} trials, OR for {quarter}, XOR for {2 * quarter}.")
+
+    def practice_pool(rule: Crossing) -> tuple[list[Party], ...]:
+        if not balance_gates:
+            return (practice,)
+        # The environment balances exposure. The learner still only sees traits and outcome.
+        sun, moon = [], []
+        for party in practice:
+            (sun if rule.attempt(party, GATES[0]) else moon).append(party)
+        return sun, moon
 
     def check(parties: list[Party]) -> Counter[tuple[bool, ...]]:
         hits: Counter[tuple[bool, ...]] = Counter()
@@ -49,14 +67,21 @@ def play(
 
     coverage = Counter(map(world.case, held_out))
     checkpoints = {0, 128, 512, 2048, 8192, episodes}
+    if curriculum:
+        checkpoints.update((quarter, 2 * quarter, 3 * quarter))
+    training_world = practice_rules[0]
+    pools = practice_pool(training_world)
     for trial in range(episodes + 1):
         if trial in checkpoints:
             hits = check(held_out)
             lines.append(f"  {trial} rewards: {hits.total()}/{len(held_out)} held-out openings")
         if trial != episodes:
-            party = schedule.choice(practice)
+            if trial and trial in practice_rules:
+                training_world = practice_rules[trial]
+                pools = practice_pool(training_world)
+            party = schedule.choice(schedule.choice(pools) if balance_gates else pools[0])
             gate = GATES[brain.act(channels(party, comparisons=comparisons), learning=True)]
-            accepted = world.attempt(party, gate)
+            accepted = training_world.attempt(party, gate)
             brain.feedback(1.0 if accepted else -1.0)
             if trace and trial < 8:
                 lines.append(f"    {world.describe_party(party)} → {gate} → {'accepted' if accepted else 'rejected'}")
@@ -67,6 +92,13 @@ def play(
                  f"feature links {brain.initial_feature_links} → {brain.feature_links}; "
                  f"at |weight| ≥ 0.15: {initial_strong_links} → {brain.strong_feature_links}.")
     if travelers == 2:
+        sun_rows = {world.case(party) for party in held_out if world.attempt(party, GATES[0])}
+        sun_hits = sum(hits[row] for row in sun_rows)
+        sun_total = sum(coverage[row] for row in sun_rows)
+        moon_hits, moon_total = hits.total() - sun_hits, len(held_out) - sun_total
+        balanced = mean((sun_hits / sun_total, moon_hits / moon_total))
+        lines.append(f"  Held-out gate recall: sun {sun_hits}/{sun_total}, moon {moon_hits}/{moon_total}; "
+                     f"balanced accuracy {balanced:.1%}.")
         lines.append(f"  Reversed held-out pairs: {check([party[::-1] for party in held_out]).total()}/{len(held_out)}.")
     if ablate_growth:
         for source, targets in initial_targets.items():

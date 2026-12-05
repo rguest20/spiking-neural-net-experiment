@@ -128,7 +128,7 @@ def delayed_first_sensitivity(
 def run_paired(
     game: str, seed: int, episodes: int, hidden: int, *, comparisons: bool,
 ) -> list[str]:
-    world = Crossing(4, "relational-xor", seed)
+    world = Crossing(6, "relational-xor", seed)
     practice, held_out = paired_pools(world, game)
     brain = SpikingChoice(vocabulary(2, comparisons=comparisons), seed + 1000, hidden=hidden)
     schedule = random.Random(seed + 2000)

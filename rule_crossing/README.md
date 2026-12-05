@@ -12,8 +12,8 @@ Rule Crossing is an original sorting puzzle simulator. Travelers arrive at the S
 ```sh
 python3 -m rule_crossing
 python3 -m rule_crossing --level 2 --rule and --trace
-python3 -m rule_crossing --level 4 --seeds 17 19 --trace
-python3 -m rule_crossing --learner table --level 4 --trace
+python3 -m rule_crossing --level 4 5 6 --seeds 17 19 --trace
+python3 -m rule_crossing --learner table --level 6 --trace
 ```
 
 | Level | Rule | Information the brain must find |
@@ -21,9 +21,11 @@ python3 -m rule_crossing --learner table --level 4 --trace
 | 1 | Single feature | One trait must match a particular variation. |
 | 2 | AND or OR | Both trait-value conditions must hold for AND, or at least one must hold for OR. |
 | 3 | XOR or XNOR | Exactly one trait-value condition must hold for XOR. Both conditions must agree for XNOR. |
-| 4 | Relational XOR | For one hidden trait the two travelers must differ, and for the other they must match. Each relation compares the same trait across the travelers. |
+| 4 | Relational AND | The two travelers must share both hidden traits. |
+| 5 | Relational OR | The two travelers must share at least one hidden trait. Sharing both also qualifies. |
+| 6 | Relational XOR | The two travelers must share exactly one hidden trait. This was formerly Level 4. |
 
-The simulator chooses the relevant traits and, for Levels 1–3, a target variation for each. It also chooses which gate accepts a match. The benchmark samples 128 practice parties and 64 held-out parties for Levels 1 and 4, and 64 practice parties and 32 held-out parties for Levels 2 and 3. It balances every truth-table row while keeping parties disjoint across the split. The smaller single-traveler two-trait benchmark leaves room for held-out examples in the rare row where both target variations match. In the relational puzzle the split treats swapped pairs as identical.
+The simulator chooses the relevant traits and, for Levels 1–3, a target variation for each. It also chooses which gate accepts a match. The benchmark samples 128 practice parties and 64 held-out parties for Level 1 and the pair levels, and 64 practice parties and 32 held-out parties for Levels 2 and 3. It balances every truth-table row while keeping parties disjoint across the split. The smaller single-traveler two-trait benchmark leaves room for held-out examples in the rare row where both target variations match. At Levels 4–6 the split treats swapped pairs as identical. The same seed yields identical hidden traits and practice and test pairs across the three levels. For pair-level diagnostics, row `0` means that trait is shared and `1` means it differs.
 
 ## Generate a matching roster
 
@@ -33,7 +35,7 @@ python3 -m rule_crossing --level 3 --roster --seeds 31 --reveal-rule
 python3 -m rule_crossing --level 4 --roster --count 24
 ```
 
-The roster contains only parties accepted by the generated rule's matching gate. Default sizes are 10, 12, 16, and 20 distinct travelers at Levels 1 through 4. Default rosters balance the truth-table rows that satisfy the rule. At Level 4, 20 travelers form 10 qualifying pairs, and `--count` must be even. With multiple rules at a level the roster generator picks one from the seed unless `--rule` selects it. Use `--reveal-rule` to print the hidden rule with the roster.
+The roster contains only parties accepted by the generated rule's matching gate. Defaults are 10, 12, and 16 distinct travelers at Levels 1–3 and 20 at each pair level. Default rosters balance the truth-table rows that satisfy the rule. At Levels 4–6, 20 travelers form 10 qualifying pairs, and `--count` must be even. With multiple rules at a level the roster generator picks one from the seed unless `--rule` selects it. Use `--reveal-rule` to print the hidden rule with the roster.
 
 ## Spiking learner
 
@@ -42,11 +44,11 @@ The CLI uses [SpikingChoice](../brain/spiking_choice.py) by default. Each visibl
 The circuit starts with a fixed population of neurons and sparse, randomly initialised feature connections. During feedback, the signed motor prediction error propagates along the existing connection weights. A hidden neuron's recent membrane drive supplies a near-threshold eligibility factor. A recently fired source can then strengthen, weaken, or form a connection within its candidate neighbourhood. This is a voltage-surrogate learning rule implemented by the simulator. Candidate connections, neuron counts, input channels, and motor competition are part of the architecture. The learned state is in the connection weights, and the controller receives no rule labels or truth-table cases. The experiment trains online from reward.
 
 ```sh
-python3 -m rule_crossing --episodes 8192 --seeds 829 839 853 857 859 863 877 881
+python3 -m rule_crossing --level 1 2 3 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881
 python3 -m rule_crossing --level 3 --episodes 8192 --freeze-features --seeds 829 839 853 857 859 863 877 881
 python3 -m rule_crossing --level 3 --episodes 8192 --hidden 0 --seeds 829 839 853 857 859 863 877 881
 python3 -m rule_crossing --level 3 --episodes 8192 --ablate-growth --seeds 829 839 853 857 859 863 877 881
-python3 -m rule_crossing --level 4 --episodes 8192 --comparison-cues --seeds 829 839 853 857 859 863 877 881
+python3 -m rule_crossing --level 6 --episodes 8192 --comparison-cues --seeds 829 839 853 857 859 863 877 881
 ```
 
 Each seed starts with a fresh circuit for each rule. Evaluation freezes learning on parties reserved before practice. The first probe scores the untrained circuit.
@@ -64,12 +66,48 @@ Across XOR and XNOR, the plastic circuit opened 481/512 held-out parties. A froz
 
 The raw relational circuit opened all 1,024 presentations in the small practice pool across the eight seeds. It opened 258/512 unfamiliar pairs and 259/512 when traveler order was reversed. In the separate comparison-cue control, the encoder supplies one same-or-different cue per trait alongside the raw inputs. That circuit opened 493/512 unfamiliar pairs and 494/512 reversed pairs. Those scores measure learning to use comparison signals. Individual experiments keep their worlds fixed and assess learning and generalisation within that world.
 
+### Compare relational AND, OR and XOR
+
+```sh
+python3 -m rule_crossing --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881
+python3 -m rule_crossing --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881 --balance-gates
+python3 -m rule_crossing --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881 --pair-practice 4096
+python3 -m rule_crossing --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881 --comparison-cues
+```
+
+Each rule gets a fresh brain, 8,192 rewards and the same held-out pairs. The default 128-pair pool balances the four match patterns. At Levels 4 and 5 that gives one gate three times as many correct openings as the other. A policy that always chooses the majority gate scores 384/512 overall and 50% in gate-balanced accuracy, the mean of the two gates' individual recall rates. `--balance-gates` samples the correct gate uniformly during practice and leaves the held-out probes intact.
+
+| Practice condition | Level 4 AND | Level 5 OR | Level 6 XOR |
+| --- | ---: | ---: | ---: |
+| Raw traits, 128 pairs | 343/512 · 53.8% | 373/512 · 57.4% | 258/512 · 50.4% |
+| Raw traits, 128 pairs, gate-balanced practice | 352/512 · 53.1% | 372/512 · 57.3% | 265/512 · 51.8% |
+| Raw traits, 4,096 pairs | 512/512 · 100% | 506/512 · 97.7% | 257/512 · 50.2% |
+| Supplied comparison cues, 128 pairs | 510/512 · 99.2% | 509/512 · 98.8% | 493/512 · 96.3% |
+
+The percentages are gate-balanced accuracy. With 4,096 raw pairs, reversing traveler order gave 512/512 for AND, 505/512 for OR and 262/512 for XOR. Four fresh seeds (`1021 1031 1033 1039`) with the same budget and 4,096-pair pool gave 252/256 for AND, 253/256 for OR and 136/256 for XOR. The comparison-cue control shows that the same learner can use supplied comparisons to learn XOR. The internal representation learned from raw pairs remains unmeasured.
+
+### Train the same brain through Levels 4, 5 and 6
+
+```sh
+python3 -m rule_crossing --level 6 --episodes 32768 --pair-practice 4096 --seeds 1021 1031 1033 1039
+python3 -m rule_crossing --level 6 --episodes 32768 --pair-practice 4096 --seeds 1021 1031 1033 1039 --curriculum
+```
+
+The curriculum spends 8,192 trials on AND, 8,192 on OR and 16,384 on XOR. The control spends all 32,768 trials on XOR. Both schedules use the same pair sequence, initial connections and held-out XOR pairs. The curriculum keeps its weights between levels. The simulator changes which outcomes earn reward and supplies no rule label or comparison features.
+
+| Training schedule | Held-out XOR | Held-out XOR with traveler order reversed |
+| --- | ---: | ---: |
+| XOR only | 200/256 | 191/256 |
+| AND, then OR, then XOR | 233/256 | 225/256 |
+
+The curriculum helped on all four seeds. It measures transfer between rule types on the same hidden traits and traveler vocabulary. Transfer to a different set of hidden traits remains untested.
+
 ### More varied raw pair experience
 
 ```sh
-python3 -m rule_crossing --level 4 --episodes 32768 --seeds 829 839 853 857
-python3 -m rule_crossing --level 4 --episodes 32768 --pair-practice 4096 --seeds 829 839 853 857
-python3 -m rule_crossing --level 4 --episodes 32768 --pair-practice 4096 --depth 2 --seeds 829 839 853 857
+python3 -m rule_crossing --level 6 --episodes 32768 --seeds 829 839 853 857
+python3 -m rule_crossing --level 6 --episodes 32768 --pair-practice 4096 --seeds 829 839 853 857
+python3 -m rule_crossing --level 6 --episodes 32768 --pair-practice 4096 --depth 2 --seeds 829 839 853 857
 ```
 
 All three conditions see raw traits, have the same reward budget, and face the same held-out pairs. The larger pool adds new practice pairs to the original pool without changing the probe set.
@@ -88,7 +126,7 @@ More varied experience improved transfer for the one-layer circuit. The probes e
 from rule_crossing.table import RuleBrain
 from rule_crossing.simulator import Crossing, GATES
 
-world = Crossing(level=4, rule="relational-xor", seed=17)
+world = Crossing(level=6, rule="relational-xor", seed=17)
 practice, held_out = world.parties()
 matching_gate, matching_roster = world.roster()
 brain = RuleBrain(GATES, seed=17)
@@ -110,7 +148,7 @@ print(wins, len(held_out))
 The command below measures accuracy on parties reserved from practice.
 
 ```sh
-python3 -m rule_crossing --learner table --seeds 761 769 773 787 797 809 811 821
+python3 -m rule_crossing --learner table --level 1 2 3 6 --seeds 761 769 773 787 797 809 811 821
 ```
 
 | Level and rule | After 16 practice visits | After 32 | At final checkpoint | One-input control at final checkpoint |
@@ -120,6 +158,6 @@ python3 -m rule_crossing --learner table --seeds 761 769 773 787 797 809 811 821
 | 2 · OR | 192/256 | 251/256 | 256/256 | 198/256 |
 | 3 · XOR | 139/256 | 256/256 | 256/256 | 117/256 |
 | 3 · XNOR | 149/256 | 256/256 | 256/256 | 140/256 |
-| 4 · Relational XOR | 256/512 | 512/512 | 512/512 | 253/512 |
+| 6 · Relational XOR | 256/512 | 512/512 | 512/512 | 253/512 |
 
-The final checkpoint is 64 practice visits for Levels 2 and 3 and 128 for Levels 1 and 4. In Level 4, permitting two individual inputs with the pair comparisons removed yielded 246/512. With the comparisons available, the brain chose the correct gate in 512/512 held-out pairs and in 512/512 when those pairs were presented in reverse order.
+The final checkpoint is 64 practice visits for Levels 2 and 3 and 128 for Level 1 and the pair levels. At Level 6, the two-input table control using individual traits scored 246/512. With the comparisons available, it chose the correct gate in 512/512 held-out pairs and in 512/512 when traveler order was reversed.
