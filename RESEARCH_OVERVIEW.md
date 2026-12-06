@@ -327,6 +327,63 @@ second mapping and still revise an obsolete mapping within a single room.
 These three outcomes give the same-lattice memory work a clear standard
 for broader integration.
 
+## Learned temporal context
+
+The [temporal-context experiment](experiments/games/temporal_context.py) asks
+whether recent event order can influence action when the immediate query is
+identical. Two sequences receive conflicting reward mappings. A 48-cell
+recurrent population is added to the existing `CooperativeBrain` lattice;
+local coactivity strengthens recurrent synapses, while the existing reward
+rule learns motor contacts. No room labels, external episode store, or
+context-specific policy is supplied. Fixed cell count and random projections,
+sensory-phase motor gating, episode reset, and environment reward/timing remain
+experimental scaffolding.
+
+Clutter probes use new combinations drawn from the same 16-mark sensory pool
+seen in training. This checks whether the sequence representation tolerates
+familiar distractor features, not unseen-symbol generalisation.
+
+Under the historical potentiation-only rule, across four development seeds
+after 12,000 blocked trials, the brain retained
+both clean mappings on **168/192** frozen probes, with one seed forgetting the
+first mapping. It scored **96/192** when recurrent state was reset before the
+query or temporal projections were cut. Reversing event order and correspondingly
+swapping the reward mapping yielded **168/192**; the genuinely indistinguishable
+control matched three-action chance at **64/192**. Two clutter marks reduced
+performance to **120/192**. Timing variation alone, or combined with clutter,
+gave **96/192**, the context-blind baseline of always choosing one of the two
+rewarded actions (uniform guessing among all three would score 1/3). The 10%
+misleading-reward condition scored **192/192** on these seeds. Initial
+potentiation-only follow-ups revised one sequence's mapping and revisited an
+initially punished sequence after an absence while retaining the other
+sequence; the later plasticity audit below found a retention regression on one
+of four seeds under the conservative balanced update.
+
+Sleep consolidation is performed by the brain's existing `sleep()` method,
+which stabilizes locally strengthened recurrent synapses. Sleep and no-sleep
+conditions tied at **168/192**, so this experiment has not shown that sleep
+improves temporal-context learning. It also does not yet compress or abstract
+sequences. Timing invariance is the clearest unresolved mechanism.
+
+The audit found that the temporal runner's recurrent update had only
+potentiation: its `lattice.tick()` call leaves the existing `ReplayNode`
+depression inactive, while reward updates motor contacts and sleep consolidates
+dirty synapses upward. A conservative local pre-active/post-silent depression
+and slow stable-trace weakening are now active by default in this experiment
+(`0.00005` and `0.000025`). Across the same four seeds, clean-context accuracy
+held at **168/192**, while recurrent contacts at the labile cap fell from
+**662/960** to **326/960**. Familiar clutter remained **120/192**, matching the
+potentiation-only control, and 10% misleading outcomes scored **192/192**.
+Stronger depression and an added local outgoing-weight budget reduced
+saturation further but fell to **96/192** on clutter probes. They remain
+experimental options. The conservative update also revised the changed
+sequence mapping on **192/192** short probes, but after revisiting a once-bad
+context it retained the other preferred context on only **72/96** probes.
+The correction reduces saturation; it does not resolve temporal generalisation
+or interference. The immediate next mechanism to test is a local eligibility
+trace that can bridge more than one tick before treating a quiet target as
+negative evidence.
+
 ## How to interpret the evidence
 
 The preceding implementation pass contained **over 1.1 million training
@@ -341,7 +398,7 @@ attempts across 42 pair-condition runs, bringing the documented total to
 conditions to make comparisons fair; these totals must not be treated as that
 many independent observations or unique agents.
 
-The software regression suite passes **150 tests**. Passing software tests
+The software regression suite passes **162 tests**. Passing software tests
 means the simulator and specified learning updates behave as intended; it
 does not mean every cognitive benchmark passes.
 

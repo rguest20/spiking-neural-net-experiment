@@ -1650,4 +1650,151 @@ python3 -m experiments.games playground --basic-training 150 --plasticity aversi
 python3 -m experiments.integrated_brain --continuous --seeds 107
 ```
 
-Use `--sleep-every 0` for the no-sleep control. The full software suite passed 150 tests.
+Use `--sleep-every 0` for the no-sleep control. The full software suite currently passes 162 tests.
+
+### Learned temporal context in one lattice
+
+The [temporal-context runner](experiments/games/temporal_context.py) tests whether
+the brain can select conflicting actions from two preceding event orders even
+when the decision-time observation and action menu are identical. `amber` then
+`cedar` is rewarded for `press-left`; `cedar` then `amber` is rewarded for
+`press-right`. The brain receives the event sequence, then the same
+`door:closed` and `switch:ready` query in both cases. It receives only the
+environment's scalar action outcome, not a room ID or context label.
+
+[TemporalReservoir](brain/temporal_context.py) adds 48 `CreditRelay` neurons to
+the existing `CooperativeBrain.lattice`. Sparse random sensory projections
+activate those cells; recurrent links among them carry the transient state
+created by recent activity. Coactive recurrent contacts receive a local Hebbian
+update, and outcome-modulated motor synapses use the existing brain learning
+rule. The task adds no context lookup table, separate policy, saved weight set,
+or episodic history buffer. `brain.sleep()` consolidates dirty synapses through
+the existing sleep mechanism. The runner resets transient activity between
+episodes, blocks motor firing before the query, assigns the environmental
+reward, and controls when sleep occurs. The 48-cell capacity, initial random
+projection, phase gate, and episode reset are fixed experimental scaffolding;
+the network does not discover its own reservoir size or the event alphabet.
+
+The following results describe the historical **potentiation-only** rule,
+before the recurrent-plasticity follow-up below. The first four seeds
+(**17, 29, 47, 59**) each learned the first mapping before
+seeing the second (**96/96** probes). After 12,000 blocked trials per seed
+(6,000 per sequence), returning to both sequences scored **168/192**. Three
+seeds recovered both mappings on every probe; seed 59 lost the original
+mapping. With recurrent activity reset immediately before the query, or with
+projections into the temporal cells cut, scores fell to **96/192**. Reversing
+the event order while keeping the original reward map scored **24/192**; using
+the correspondingly reversed map scored **168/192**. These interventions
+support a causal role for order-dependent activity in this simple task, while
+showing that retention is not reliable on every seed. Frozen probes use a copy
+of the learned lattice and do not update its weights.
+
+For clutter runs, each event contains random selections from a shared pool of
+16 neutral sensory marks. Evaluation uses new combinations of those same marks,
+so every distractor has an established sensory relay and can affect the neural
+state. This tests variation over familiar distractor features, not transfer to
+previously unseen sensory symbols.
+
+| Historical potentiation-only condition, 4 development seeds | Correct / probes | Interpretation |
+| --- | ---: | --- |
+| Clean sequence, sleep enabled | 168 / 192 | Both mappings survived in 3 of 4 seeds |
+| Clean sequence, no scheduled sleep | 168 / 192 | No measured benefit from sleep in this task |
+| Two clutter marks per event | 120 / 192 | Above the 50% fixed-action baseline, but weaker and inconsistent |
+| Variable event gaps (1–5 ticks) | 96 / 192 | At the 50% context-blind fixed-action baseline |
+| Clutter plus variable gaps | 96 / 192 | At the 50% context-blind fixed-action baseline |
+| 10% misleading reward outcomes | 192 / 192 | Clean-sequence result tolerated these exceptions on these seeds |
+| Identical history with three alternating answers | 64 / 192 | Matches 1/3 chance; absent information cannot identify the answer |
+
+Under the historical potentiation-only rule, the six planned probes were also
+exercised. After mapping A's sequence to a new action while leaving B unchanged,
+all four 1,000-trial runs scored **48/48** on the revised pair. A third sequence
+was first punished for every action, then absent while B received 256 positive
+practice trials; after its reward mapping improved, the brain learned the new
+action on **24/24** probes in all four runs while retaining B on **24/24**.
+These small extension runs are promising demonstrations of revision and
+re-evaluation, not broad transfer evidence.
+
+The **50% baseline** is achieved by always selecting one of the two rewarded
+actions, regardless of sequence; uniformly guessing among all three actions
+would score 1/3.
+
+The sleep pathway is inside the brain: recurrent synapses strengthened during
+experience are marked dirty and the existing `CooperativeBrain.sleep()` moves
+their labile efficacy toward the stable component. In this benchmark, scheduled
+sleep and no sleep tied on the same four-seed aggregate, so consolidation has
+not yet been shown to improve context retention here. Sleep also does not yet
+compress repeated sequences into fewer cells or a more abstract representation.
+Variable timing is the clearest next target: test whether a general-purpose
+multi-timescale recurrent trace can make sequence identity less sensitive to
+gaps, with frozen order-shuffle, reset, and pathway-cut controls retained.
+
+#### Recurrent plasticity follow-up
+
+The audit was correct: the temporal runner had no depression for recurrent
+contacts. `ReplayNode.learn()` contains a silent-target decay, but this runner
+calls `lattice.tick()` with `learning=False`; reward feedback trains motor
+contacts, and `sleep()` consolidates marked links upward. The former temporal
+rule therefore only potentiated coactive recurrent and sensory-to-reservoir
+contacts. The 0.65 cap bounded individual weights but did not balance outgoing
+weights.
+
+The runner now offers four explicitly comparable rules: the historical
+`potentiation-only` baseline; `balanced`, which locally depresses a plastic
+contact when its source fires and its target does not, and slowly weakens its
+stable trace after repeated contradiction; `normalized`, which applies a
+source-local outgoing weight budget; and `balanced-normalized`, which combines
+those mechanisms. Normalization now budgets the total expressed efficacy
+`sum(max(labile, stable))`, so consolidated weights cannot silently exceed the
+budget. These are general synaptic rules in the brain module; the environment
+still supplies only scalar outcomes. No task or context identity is used by
+plasticity.
+
+Across the same four seeds and 12,000 blocked trials per seed, a conservative
+balanced setting (`depression_rate=0.00005`, `stable_decay_rate=0.000025`)
+reduced saturation without changing the measured clean or familiar-clutter
+scores. It is now the default. Stronger candidates reduced saturation further
+but hurt clutter performance, so they remain selectable experiments rather
+than defaults.
+
+| Rule and condition, four seeds | Correct / probes | Recurrent links at labile cap | Reading |
+| --- | ---: | ---: | --- |
+| Historical potentiation-only, clean | 168 / 192 | 662 / 960 | One seed lost the first mapping |
+| Conservative balanced, clean | 168 / 192 | 326 / 960 | Same score, about half as many capped links |
+| Conservative balanced, two familiar distractors | 120 / 192 | — | Matches historical distractor result |
+| Conservative balanced, variable event gaps | 96 / 192 | — | Still at the context-blind baseline |
+| Conservative balanced, 10% misleading outcomes | 192 / 192 | — | Exceptions tolerated in these seeds |
+| Moderate balanced (`0.0002` / `0.0001`), clean | 192 / 192 | 284 / 960 | Better clean score, worse distractor score |
+| Moderate balanced, two familiar distractors | 96 / 192 | — | At the context-blind baseline |
+| Balanced + normalization, scale 2, clean | 192 / 192 | 262 / 960 | More constrained outgoing efficacy |
+| Balanced + normalization, scale 2, two distractors | 96 / 192 | 68 / 960 | Less saturation, but no clutter robustness |
+| Strong balanced (`0.004` / `0.002`), clean | 96 / 192 | — | Depression was too aggressive |
+
+The conservative rule also scored **192/192** on the 1,000-trial-per-seed
+mapping-revision probe. In the separate previously punished-context revisit,
+it learned the improved action on **96/96** probes, but retained the other
+preferred context on only **72/96** probes: seed 17 lost that mapping. This is
+still a real interference failure. The variable-gap and clutter controls
+remain necessary; weak depression does not solve temporal generalisation.
+
+The local rule is deliberately simple and has a trade-off: a pre-active,
+post-silent pair is treated as negative evidence at the next tick. It does not
+yet distinguish a truly unhelpful connection from one whose target fires later
+than that one-tick window. The next useful mechanism to investigate is a
+general-purpose temporal eligibility trace, then repeat the same clean,
+clutter, variable-gap, revision and retention panels. Do not increase
+depression merely to lower the cap count.
+
+```bash
+python3 -m experiments.games.temporal_context --seeds 17 29 47 59 --trials 12000
+python3 -m experiments.games.temporal_context --seeds 17 29 47 59 --trials 12000 --clutter 2
+python3 -m experiments.games.temporal_context --seeds 17 29 47 59 --trials 12000 --variable-gap
+python3 -m experiments.games.temporal_context --seeds 17 29 47 59 --trials 12000 --misleading 0.1
+python3 -m experiments.games.temporal_context --seeds 17 29 47 59 --trials 12000 --no-sleep
+python3 -m experiments.games.temporal_context --seeds 17 29 47 59 --trials 12000 --plasticity potentiation-only
+python3 -m experiments.games.temporal_context --seeds 17 29 47 59 --trials 12000 --plasticity balanced-normalized --normalization-scale 2
+```
+
+These results establish a narrow capability: the shared spiking lattice can
+use a short learned event order to distinguish otherwise identical queries in
+many clean trials. They do not establish robust context abstraction, long-term
+episodic memory, or learned temporal invariance.
