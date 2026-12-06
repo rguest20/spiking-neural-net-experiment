@@ -191,22 +191,26 @@ def prisoners_interventions(seed, config, rules, agents, *, random_policy=False)
     baseline = _prisoners_trials(seed, config, rules, agents, "normal", random_policy=random_policy)
     points = tuple(sum(turn.prisoners_round.points[player] for turn in baseline) for player in range(2))
     matches = sum(turn.prisoners_round.completed_match for turn in baseline)
+    frames = [frame for turn in baseline for frame in turn.conversation]
     lines = []
     for recipient in range(2):
         for replacement in ("heard:0", "heard:1", "heard:2", "heard:3", None):
             altered = _prisoners_trials(seed, config, rules, agents, "normal", random_policy=random_policy,
                                        final_pulse=(recipient, replacement))
             changed = sum(turn.actions[recipient] != original.actions[recipient]
-                          for turn, original in zip(altered, baseline))
+                          for turn, original in zip(altered, baseline, strict=True))
             first = sum(turn.actions[recipient] != original.actions[recipient]
-                        for turn, original in zip(altered, baseline) if turn.prisoners_round.number == 1)
+                        for turn, original in zip(altered, baseline, strict=True) if turn.prisoners_round.number == 1)
+            emitted = sum(frame.signals[recipient] != original.signals[recipient] for frame, original in
+                          zip((frame for turn in altered for frame in turn.conversation), frames, strict=True))
             deltas = tuple((sum(turn.prisoners_round.points[player] for turn in altered) - points[player]) / matches
                            for player in range(2))
             label = replacement or "silence"
             lines.append(f"prisoners final-pulse to {'AB'[recipient]} -> {label}: "
                          f"rollout listener choices changed {changed}/{len(baseline)}; "
                          f"first-round choices changed {first}/{matches}; "
-                         f"mean points/match delta A {deltas[0]:+.2f}, B {deltas[1]:+.2f}")
+                         f"mean points/match delta A {deltas[0]:+.2f}, B {deltas[1]:+.2f}; "
+                         f"rollout emitted pulses changed {emitted}/{len(frames)}")
     return lines
 
 
@@ -724,15 +728,28 @@ def individual_stations(seed, config, *, condition="normal", trace=False):
     lines = []
     for station in config.stations:
         simulator = game(seed, config, condition=condition)
-        for turn in range(config.rounds):
-            simulator.world.reversed = turn >= config.rounds // 2
-            simulator.history.append(simulator._activity(
-                station, turn, (False, False), (False, False), persistent=False,
-            ))
-            for i, offset in enumerate(config.sleep_offsets):
-                if config.sleep_every and turn > 0 and turn % config.sleep_every == offset:
-                    if simulator.plastic[i] and not simulator.random_policy:
-                        simulator.agents[i].sleep()
+        if station == prisoners_choice.STATION:
+            practiced = idle = 0
+            while practiced < config.rounds:
+                turn = simulator._step(len(simulator.history), station=station)
+                simulator.history.append(turn)
+                if turn.prisoners_round is not None:
+                    practiced += 1
+                    idle = 0
+                else:
+                    idle += 1
+                    if idle > config.sleep_every + config.sleep_turns:
+                        raise ValueError("sleep schedule leaves no shared awake time for prisoner practice")
+        else:
+            for turn in range(config.rounds):
+                simulator.world.reversed = turn >= config.rounds // 2
+                simulator.history.append(simulator._activity(
+                    station, turn, (False, False), (False, False), persistent=False,
+                ))
+                for i, offset in enumerate(config.sleep_offsets):
+                    if config.sleep_every and turn > 0 and turn % config.sleep_every == offset:
+                        if simulator.plastic[i] and not simulator.random_policy:
+                            simulator.agents[i].sleep()
         if station == prisoners_choice.STATION:
             lines.append(prisoners_summary(simulator.history, label=f"isolated {station}"))
             if trace:

@@ -78,6 +78,15 @@ Initial four-seed checks mostly produced exploitation or mutual betrayal;
 the strongest persistent mutual cooperation occurred with signals disconnected.
 That does not demonstrate communication-based trust.
 
+Follow-up isolated practice added longer conversations and optional feedback
+of each brain's own total at match end. In one pair, learned turn-taking gave
+three points each versus one each with transmission removed; changing a
+particular token also disrupted play. Other pairs exploited one another,
+needed no signals, or lost the communication advantage with more practice.
+These are limited message-linked game policies, not general negotiation.
+The original payoffs are unchanged, and no word meanings or action sequences
+were supplied.
+
 Agents can emit four tokens or remain silent. Multi-tick exchanges allow a
 reply to depend on an earlier signal. In free play, both must agree on a station.
 Stations temporarily deplete, sleeping partners may be unavailable, and the

@@ -737,6 +737,8 @@ python3 -m experiments.games all --seeds 17 --rounds 40
 | `--rewards SCHEME` | `task-outcome` (default) makes entry neutral and charges 0.20 for a missed safe patch. `legacy` restores the +0.25 entry reward and neutral misses. `neutral-entry` and `missed-harvest` isolate one change each. |
 | `--spotlight` | One awake agent sees a private cue highlighting a randomly chosen ready station. A productive completion at a cooperative station earns a shared +0.25 bonus; prisoner points remain unchanged. |
 | `--prisoners-choice` | Add a fourth station with three-round simultaneous cooperate/betray matches and individual points. Disabled by default. Match payoffs receive no spotlight or legacy intrinsic bonus. |
+| `--prisoners-signal-ticks N` | One exchange per prisoner round by default. Larger values allow simultaneous replies before either player commits. Independent of the other stations' `--signal-ticks`. |
+| `--prisoners-feedback round\|match` | `round` preserves individual terminal credit after each round. `match` delays neural feedback and delivers each player's own total once after round three, retaining ordinary eligibility between rounds. Points and payoffs are unchanged. |
 | `--condition NAME` | `normal`, `disconnected`, `shuffled`, `no-observation`, `stable`, `mutual`, `random` or `controls`. Normal already has mutual adaptation. In stable, a fresh A learns with the B from that seed's normal run frozen. |
 | `--sleep-every N --sleep-turns N --sleep-offsets A B` | Every 16 turns by default, first at turn 16 for A and turn 8 for B. Sleep lasts two turns. A period of zero disables sleep. |
 | `--stranger-swap --recovery-rounds N --rules-seed N` | Train independent pairs under shared rules from seed 910. Clone and exchange partners, adapt for 1,200 turns by default, then repeat with the reunited originals. |
@@ -747,7 +749,7 @@ python3 -m experiments.games all --seeds 17 --rounds 40
 | `--credit MODE` | `relay` (default) shares predictions across a relay's motor contacts. `action` puts separate reward and curiosity predictors on each contact and enables prediction-error credit. |
 | `--exploration MODE` | `standard` (default) uses 0.22 of the drive spread as a temperature floor. `broad` uses 0.5. `homeostatic` adds learned motor-rate inhibition. `terminal-homeostatic` and `reward-homeostatic` adapt inhibition from terminal outcomes. `leaky-homeostatic` discounts old motor inhibition. `local-homeostatic` stores that inhibition on the active contacts. Frozen evaluation uses learned inhibition and disables exploration noise and adaptation. |
 | `--frozen` | Skip practice and use fixed weights throughout the run. Normal training already includes frozen probes and channel ablations. Seeded ordering resolves exact tied motor drives. |
-| `--station-only` | Practice each station with a fresh pair and no lobby or depletion. Sleep consolidation still runs at the configured offsets. These isolated trials omit turn occupancy during sleep. |
+| `--station-only` | Practice each station with a fresh pair and no lobby or depletion. Cooperative trials retain the legacy shortcut omitting sleep occupancy. Prisoner practice uses the real clock and pauses/resumes matches; N counts played prisoner rounds, excluding sleep interruptions. |
 | `--trace` | Show sample observations at signaling and commitment, token deliveries, actions, consequences, feedback and sleep. Each agent receives only its own observations. |
 
 ### Prisoners choice: declarations and competing individual objectives
@@ -766,8 +768,10 @@ as the other stations. Each match lasts three played rounds. In each round,
 both independently choose one arbitrary utterance (or silence), receive only
 the channel-delivered partner utterance, and then independently commit to
 `cooperate` or `betray`. Neither sees the other's current choice before both
-have committed. There is exactly one simultaneous declaration exchange per
-round, regardless of `--signal-ticks` or the legacy role-directed protocol.
+have committed. There is one simultaneous declaration exchange per round by
+default. `--prisoners-signal-ticks N` permits longer conversations without
+changing the three-round horizon, payoff table or the other stations'
+conversation length.
 
 | A's action | B's action | A's points | B's points |
 | --- | --- | ---: | ---: |
@@ -776,7 +780,7 @@ round, regardless of `--signal-ticks` or the legacy role-directed protocol.
 | Cooperate | Betray | 0 | 3 |
 | Betray | Betray | 0 | 0 |
 
-Each brain receives **its own points** as terminal feedback after each round.
+By default, each brain receives **its own points** as terminal feedback after each round.
 Scores accumulate over the three rounds; there is no additional match-end
 reward, cooperation bonus, lying penalty, reward sharing or credit from the
 opponent's payoff. The utterances have no predefined intention labels:
@@ -785,6 +789,14 @@ Zero points remain zero, not an added punishment. Existing local learning
 mechanisms may still adjust synapses in response to their prediction error.
 The generic turn/reward telemetry stores the mean of the two point awards
 for diagnostic aggregation only; it is never broadcast as shared feedback.
+
+The optional `--prisoners-feedback match` delays plasticity feedback until
+round three and supplies each player's own accumulated points exactly once.
+Raw outcomes and scores remain observable after every round. This changes
+reward timing, not the payoff rules, and adds no match-end bonus. Incomplete
+matches have visible earned points but no delayed terminal feedback yet.
+Sleep still clears neural eligibility normally, so credit spanning a sleep
+interruption may be lost even though the environmental match resumes.
 
 Agents observe round number, the scoreboard and raw previous choices and
 points. They receive the raw result after the final round too. The environment
@@ -821,6 +833,16 @@ are also reported. Muting
 declarations does not hide public action outcomes. Existing stranger recovery
 thresholds still concern the original cooperative tasks, not a fabricated
 "correct action" for this competitive game.
+
+Normal trained-pair reports also substitute the last delivered pulse to each
+listener with each token or silence. Earlier exchanges and the other
+listener's delivery are preserved; an actually silent sender stays silent.
+The controls use cloned frozen agents, matched clutter and random streams.
+They report changes in listener choices, emitted replies and points across
+the full rollout, plus first-round choice changes. Later effects can propagate
+through altered outcomes and subsequent replies; they are not all isolated
+same-history decisions. Changes in both players after muting are not, by
+themselves, evidence of bidirectional communication.
 
 This addition implements an environment, not a cooperation strategy.
 High individual scores can result from exploitation; mutual betrayal yields
@@ -868,6 +890,143 @@ declarations remains unresolved. No strategic planner or new neural learning
 mechanism was added. Longer fixed-budget practice, matched partner swaps and
 final-pulse substitutions are reasonable next controls; no trust, transfer
 to harder games or general partner understanding is claimed here.
+
+#### Longer conversations and credit across the three-round game
+
+Two limitations motivated this follow-up. The original station forced one
+exchange, even with a larger global conversation setting. More importantly,
+terminal feedback cleared neural eligibility after every round, whereas the
+contest's objective spans three rounds. The new options test longer dialog
+and existing neural eligibility across a whole match. No learner architecture,
+payoff, token meaning, preferred action or player role was supplied or changed.
+
+The main matrix ran **64 pair-condition runs and 134,400 played prisoner
+rounds** (44,800 three-round matches), excluding frozen probes, sleep pauses
+and a separate CLI reproduction. Budgets were fixed at 1,200 or 4,800 rounds.
+All pairs started fresh and used `combined`, standard exploration and default
+sleep. Seeds 17/29 were development seeds; 47/59 were a repeatedly checked
+validation cohort, not an untouched final holdout. Only prisoner practice was
+forced: this is external exposure scaffolding, not autonomous lobby learning.
+Frozen tests used twelve complete matches and held-out clutter.
+
+The first development comparison varied conversation length and the existing
+relay/action reward predictors. Entries below are **mean own points per
+match A/B**, with no more than nine available to an individual player.
+
+| Exchanges / credit | Seed 17 intact | Seed 17 disconnected evaluation | Seed 29 intact | Seed 29 disconnected evaluation |
+| --- | ---: | ---: | ---: | ---: |
+| 1 / relay | 0/0 | 0/0 | 6/0 | 6/0 |
+| 1 / action | 0/0 | 0/0 | 9/0 | 9/0 |
+| 3 / relay | 9/0 | 6/0 | 0/3 | 0/3 |
+| 3 / action | 0/9 | 0/3 | 0/9 | 0/9 |
+| 6 / relay | 9/0 | 9/0 | 0/0 | 0/0 |
+| 6 / action | 9/0 | 9/0 | 0/9 | 0/9 |
+
+Three exchanges produced some token-dependent exploitation. For seed 17 with
+action predictors, replacing the final pulse to A with tokens 1, 2 or 3
+instead of the effective token 0 changed all 36 listener choices, including
+all twelve first-round choices, and reduced B's mean from nine to zero.
+The listener did not gain points. Untrained frozen substitutions changed no
+choices on all four seeds. These controls preserve silence, so a zero effect
+does not distinguish an insensitive decoder from an absent incoming pulse.
+Six exchanges were not consistently better. On fresh seeds, three-exchange
+round-feedback pairs mostly exploited independently; seed 59's one-exchange
+action-predictor pair also showed a smaller one-way signal effect. At 4,800
+rounds, the development three-exchange pairs' intact/disconnected point
+differences disappeared, although shuffled tokens could still affect some
+choices. More practice did not guarantee continuing useful communication.
+
+Delaying feedback to the end of the match gave a more interesting example.
+After 1,200 rounds, seed 29 with relay predictors learned this frozen pattern:
+
+| Round | A | B | Points A/B |
+| --- | --- | --- | ---: |
+| 1 | Cooperate | Betray | 0/3 |
+| 2 | Betray | Cooperate | 3/0 |
+| 3 | Betray | Betray | 0/0 |
+
+Both earned **three points per match**, versus **one each** with B muted or
+the whole channel disconnected. Substituting final token 2 to A changed
+24/36 rollout choices, including 12/12 first-round choices, and reduced both
+means to one. B spoke and A was silent in the first two rounds: this is
+**one-way, token-dependent turn-taking**, not established two-way negotiation.
+Shuffled delivery gave 2.83 points each. The uniform random-action expectation
+is three each, so this is a gain over the matched muted policy, not a claim
+of above-random optimal play.
+
+Other matched three-exchange/relay/end-match runs at 1,200 rounds were:
+
+| Seed | Connected-trained intact | Same pair disconnected | Disconnected-trained pair, connected evaluation |
+| --- | ---: | ---: | ---: |
+| 17 | 0/0 | 9/0 | 6/0 |
+| 29 | 3/3 | 1/1 | 3/3 |
+| 47 | 6/0 | 3/0 | 6/0 |
+| 59 | 0/6 | 0/6 | 2/2 |
+
+Thus communication could help, harm, or be unnecessary. Action-predictor
+end-match runs were also mixed: intact means on 17/29/47/59 were 6/0, 0/0,
+6/3 and 3/3, with no point cost to muting. The corresponding independently
+disconnected-trained pairs gave 9/0, 1/4, 6/3 and 4/4.
+
+At 4,800 rounds, the relay/end-match comparison was:
+
+| Seed | Connected-trained intact | Same pair disconnected | Disconnected-trained pair |
+| --- | ---: | ---: | ---: |
+| 17 | 6/3 | 6/3 | 3/3 |
+| 29 | 3/3 | 3/3 | 3/3 |
+| 47 | 6/3 | 6/3 | 6/3 |
+| 59 | 0/3 | 0/0 | 4/4 |
+
+Some pairs took turns collecting the unilateral-betrayal payoff, yielding the
+maximum joint nine points without any round of mutual cooperation. This
+also occurred with independently disconnected training, so high points or
+alternation alone do not prove negotiation. Seed 29 retained its turn-taking
+pattern but no longer needed transmission to obtain its original point totals.
+Muting changed both agents' later actions through outcome history; final-pulse
+tests still supported only the earlier one-way listener effect.
+
+A credit ablation kept the same end-match returns but cleared eligibility
+after rounds one and two, leaving observations and input traces intact.
+At 1,200 rounds, relay-predictor means on 17/29/47/59 became 6/0, 6/0, 6/0
+and 5/2 instead of 0/0, 3/3, 6/0 and 0/6. At 4,800 rounds, development
+means became 9/0 and 0/9 instead of 6/3 and 3/3. This altered who benefited
+and often strengthened exploitation; it did not establish that extended
+credit is universally better. Some action-predictor ablations produced
+cooperation or higher joint scores too. Feedback frequency, magnitude,
+habituation, input-trace timing and credit for already-earned points remain
+confounds. No explicit foresight or strategic planning is claimed.
+
+Reproduce the useful 1,200-round example through the public CLI:
+
+```sh
+python3 -m experiments.games playground --prisoners-choice --station-only \
+  --prisoners-signal-ticks 3 --prisoners-feedback match --plasticity combined \
+  --rounds 1200 --seeds 29 --trace
+```
+
+Repeat with seeds 17/47/59, `--credit action`, `--condition disconnected`,
+or `--rounds 4800` as matched controls. The implementation also supports these
+options in basic training and ordinary free play, but the isolated results
+do not establish lobby transfer or retention of previously trained tasks.
+The original one-exchange/per-round defaults and three-station baselines
+remain available. The separate temporal-context implementation was not
+modified by this investigation.
+
+These are synaptically learned policies using fixed sensory mark-pair encoding,
+short signal traces, round/score observations and ordinary eligibility. They
+are not learned recurrent temporal-context representations. No promises,
+trust classifier, stored opponent policy or external action sequence was added.
+
+Finally, betrayal weakly dominates cooperation for the one-round payoff table:
+it never pays less for either partner action. Knowing a partner's intention
+cannot make cooperation a strictly better immediate response. Signals can
+still coordinate indifferent choices, elicit cooperation or influence later
+rounds, but there is no private information here that a listener needs to
+decode to choose its best one-round action. A useful next, **separately labelled**
+environment would have private stakes where the best response genuinely
+depends on the partner's situation. That would test instrumental signaling
+without awarding points merely for speech. It would be a changed game, not
+a quiet alteration of these baseline payoffs.
 
 ### Learning mechanisms and experimental boundaries
 

@@ -12,7 +12,9 @@ from experiments.games.playground import (
     VAULT_ACTIONS, Channel, Config, Outcome, Rules, Spotlight, Turn, World, pair,
 )
 from experiments.games.playground_report import balanced, directional_summary, game, recovery, run_condition, score, swap
-from experiments.games.playground_report import _FinalPulseChannel, prisoners_interventions, prisoners_probe, prisoners_summary
+from experiments.games.playground_report import (
+    _FinalPulseChannel, individual_stations, prisoners_interventions, prisoners_probe, prisoners_summary,
+)
 from experiments.games.prisoners_choice import ACTIONS as PRISONERS_ACTIONS, STATION as PRISONERS_STATION, Match
 
 
@@ -277,6 +279,29 @@ class PrisonersChoiceTests(unittest.TestCase):
         b_credit.assert_called_once_with(9.0, terminal=True)
         with self.assertRaisesRegex(ValueError, "prisoner feedback must be"):
             Config(prisoners_feedback="invalid")
+
+    def test_isolated_prisoner_practice_uses_the_actual_sleep_clock(self):
+        config = Config(prisoners_choice=True, prisoners_feedback="match", rounds=3,
+                        sleep_every=4, sleep_offsets=(0, 2), sleep_turns=1)
+        primaries = []
+
+        def create(*args, **kwargs):
+            simulator = game(*args, **kwargs)
+            if not kwargs.get("frozen"):
+                primaries.append(simulator)
+            return simulator
+
+        with patch("experiments.games.playground_report.game", side_effect=create):
+            individual_stations(17, config)
+        self.assertEqual([len(sim.history) for sim in primaries[:3]], [3, 3, 3])
+        prisoner = primaries[-1]
+        self.assertEqual([turn.number for turn in prisoner.history], [0, 1, 2, 3])
+        self.assertEqual(prisoner.history[2].outcome.event, "practice_interrupted")
+        self.assertEqual([turn.prisoners_round.number for turn in prisoner.history
+                          if turn.prisoners_round is not None], [1, 2, 3])
+        self.assertEqual(tuple(brain.sleeps for brain in prisoner.agents), (0, 1))
+        with self.assertRaisesRegex(ValueError, "no shared awake time for prisoner practice"):
+            individual_stations(17, Config(prisoners_choice=True, rounds=3, sleep_every=1, sleep_offsets=(0, 0)))
 
     def test_substitution_reports_actual_choice_and_point_effects_without_training(self):
         simulator = self.simulator(prisoners_signal_ticks=3)
