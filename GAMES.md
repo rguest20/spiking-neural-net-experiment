@@ -733,7 +733,7 @@ python3 -m experiments.games all --seeds 17 --rounds 40
 | `--depletion-turns N` | A depleted station recovers after 12 lobby turns by default; this can be changed independently of practice. |
 | `--signal-ticks N` | Three simultaneous, two-way channel ticks per turn by default. Set one tick to test a single exchange with input traces still available across turns. |
 | `--protocol original` | Use one simultaneous exchange in the lobby and one signal from the agent with the private cue at each station. The two-way conversation stays the default. |
-| `--plasticity MODE` | Selects the cooperative learner's credit-assignment rules. Existing modes retain their behavior; additional experimental modes are `symmetric`, `covariance` and `value`. Value plasticity requires action-centered credit. |
+| `--plasticity MODE` | Selects the cooperative learner's credit-assignment rules. Experimental modes include `symmetric`, `covariance`, `value` and `precision-aversive`. Value plasticity requires action-centered credit. |
 | `--rewards SCHEME` | `task-outcome` (default) makes entry neutral and charges 0.20 for a missed safe patch. `legacy` restores the +0.25 entry reward and neutral misses. `neutral-entry` and `missed-harvest` isolate one change each. |
 | `--spotlight` | One awake agent sees a private cue highlighting a randomly chosen ready station. A productive completion at a cooperative station earns a shared +0.25 bonus; prisoner points remain unchanged. |
 | `--prisoners-choice` | Add a fourth station with three-round simultaneous cooperate/betray matches and individual points. Disabled by default. Match payoffs receive no spotlight or legacy intrinsic bonus. |
@@ -745,7 +745,7 @@ python3 -m experiments.games all --seeds 17 --rounds 40
 | `--intrinsic` | Add up to 0.16 to terminal feedback from the agent's own absolute reward prediction error. The reward metrics continue to use environmental reward. |
 | `--curiosity MODE` | `none` (default), `novelty`, or `progress` applies an experimental local relay signal during terminal credit. Cannot be combined with the legacy `--intrinsic` bonus. |
 | `--credit MODE` | `relay` (default) shares predictions across a relay's motor contacts. `action` puts separate reward and curiosity predictors on each contact and enables prediction-error credit. |
-| `--exploration MODE` | `standard` (default) retains the 0.22 drive-spread temperature floor; `broad` uses 0.5. `homeostatic` adds learned motor-rate inhibition; `reward-homeostatic` adapts inhibition from terminal outcomes. Agents have independent exploration streams. Frozen evaluation omits noise and freezes, but retains, learned motor biases. |
+| `--exploration MODE` | `standard` (default) uses 0.22 of the drive spread as a temperature floor. `broad` uses 0.5. `homeostatic` adds learned motor-rate inhibition. `terminal-homeostatic` and `reward-homeostatic` adapt inhibition from terminal outcomes. `leaky-homeostatic` discounts old motor inhibition. `local-homeostatic` stores that inhibition on the active contacts. Frozen evaluation uses learned inhibition and disables exploration noise and adaptation. |
 | `--frozen` | Skip practice and use fixed weights throughout the run. Normal training already includes frozen probes and channel ablations. Seeded ordering resolves exact tied motor drives. |
 | `--station-only` | Practice each station with a fresh pair and no lobby or depletion. Sleep consolidation still runs at the configured offsets. These isolated trials omit turn occupancy during sleep. |
 | `--trace` | Show sample observations at signaling and commitment, token deliveries, actions, consequences, feedback and sleep. Each agent receives only its own observations. |
@@ -1554,3 +1554,100 @@ python3 -m experiments.games playground --basic-training 150 --rounds 12000 --pl
 The follow-up adds no hidden-state access, signal meaning, preferred station, shared agent state or reward-rule change. Its positive retention result and negative transfer/skew results are different findings, not interchangeable success measures. Next controls should isolate terminal update timing, then investigate context-local reward credit and retention without supplying correct actions.
 
 This follow-up evaluated **38 isolated pair-condition runs / 672,000 training trials**, plus **four playground runs / 54,600 practice and free-play attempts**, excluding frozen probes, interruptions and the scripted contact diagnostic. Together with the preceding pass, the documented total is **1,841,700** training trials/attempts, not independent brains. Software validation passes **127 tests**, with new cases for productive repetition, nonzero neutral-outcome inhibition preservation, delayed effector credit, underused alternatives, positive relaxation, witnessing and frozen independent pairs. The previous default-mode frozen probes remain unchanged.
+
+### Sustained coordination, interference and shared-lattice memory
+
+The [retention runner](experiments/games/coordination_retention.py) provides an in-repo version of the isolated three-goal task. Two independent brains train with the playground's conversation loop, alternating which one sees the goal cue. Training uses scalar feedback for joint success and consolidates every 16 trials. Each frozen checkpoint uses 72 probes balanced by goal and informed partner, with unseen clutter and matched tie-breaking. It reports joint and individual accuracy per cell, how many previously correct probes stayed correct, channel controls, historical partner swaps, and fixed-partner replay with final-token substitution. The archived task used a different runner, so comparisons in this section use the new runner on both sides.
+
+#### Continued training in the original task
+
+Each cell lists the joint counts out of 72 for seeds **17, 29, 47, 59** in order.
+
+| Motor inhibition | 12,000 trials | 24,000 trials | 48,000 trials |
+| --- | --- | --- | --- |
+| Ordinary homeostasis | 72, 60, 72, 72 | 60, 60, 48, 72 | 48, 60, 60, 48 |
+| Terminal timing, same correction on success and failure | 72, 72, 72, 72 | 72, 72, 60, 48 | 48, 72, 72, 48 |
+| Reward-sensitive terminal correction | 72, 60, 72, 72 | 72, 72, 60, 72 | 72, 72, 72, 72 |
+| Leaky homeostasis | 72, 72, 72, 72 | 72, 72, 72, 72 | 72, 72, 72, 72 |
+
+`terminal-homeostatic` and `reward-homeostatic` use the same motor eligibility and both skip neutral or nonterminal feedback. The timing control applies the same rate correction to positive and negative results. Its four pairs remained below reward-sensitive homeostasis in aggregate at 48,000 trials. In `leaky-homeostatic`, a group's motor bias retains 99.5% of its previous value on each training choice before the usual firing-rate correction. On fresh seeds 173 and 181, leaky scores were **48 → 72 → 72** and **72 → 60 → 72**. Reward-sensitive scores were **72 → 60 → 72** and **72 → 72 → 48** on the same seeds. A final perfect score can follow a substantial interim loss.
+
+Independently disconnected leaky training scored **24/72, 24/72, 24/72 and 12/72** on the four development seeds. The normally trained leaky pairs all scored 24/72 when evaluated with the channel disconnected at 48,000 trials.
+
+Extending leaky training to 96,000 trials exposed further drift. All six pairs scored 72/72 at 48,000. Seed 59 fell to 60/72 at 72,000 and recovered by 96,000. At 96,000, seeds 17 and 181 scored 60/72 and the other four scored 72/72.
+
+Restoring only the 12,000-trial inhibition at the 24,000-trial ordinary checkpoint recovered **60 → 72** and **48 → 72** for seeds 17 and 47. Current excitatory synapses were held fixed. The same intervention failed to recover seed 17 at 48,000 trials. In leaky seed 47, the pair scored 72/72 at both endpoints, but swapping in only the old A lowered the late pair to 60/72. These controls show both suppression of previously usable pathways and changes in compatibility between partners. Frozen replay scores separate a change in what a sender emits from a change in what a receiver does with the same stream.
+
+#### Retention during new learning
+
+From the first checkpoint, independent copies train for 12,000 more trials. A blocked branch gets a second room with a rotated cue–goal mapping. An interleaved branch splits the same total practice budget equally across rooms. A reversal branch changes the mapping within the original room. The two-room branches should preserve the old skill and learn the new mapping. Reversal should learn the new mapping in the old room. Both rooms use the same physical actions and signal alphabet.
+
+- **Shared public cues:** The second room adds a single visible mark. All 16 blocked pairs across ordinary, terminal-timing, reward-sensitive and leaky inhibition lost every originally correct probe in the old room. Most reached 72/72 in the new room. Interleaving at the same total budget did poorly in both rooms.
+- **Separate room marks:** Giving each room its own distinct label produced old/new scores of **0/72, 0/60, 12/72 and 12/72** for the four leaky pairs after blocked practice. Here each side of the slash is a joint count out of 72. Restoring old inhibition recovered up to 24 old probes in two seeds. Much of the loss remained.
+- **More distinct public cues:** Giving the five public marks separate identities in each room raised leaky blocked scores to **72/60, 72/36, 72/72 and 48/60**. The fresh pairs reached **60/72 and 72/72**. Seed 173 had started at 48/72 in the first room and kept all 48 previously correct probes. Seed 181 kept all 72. Interleaving improved some old scores but none of these six pairs scored above 48/72 in the annex on the same total budget. The setup supplies richer perceptual differences between the rooms and keeps private goals, actions and rewards unchanged.
+- **Slowing erosion of frequent contacts:** `precision-aversive` applies the existing relay rarity factor to both the extra aversive update and the reduction of stable efficacy. With leaky inhibition, the four development pairs reached 72/72 in continued original-room training. After shared-cue blocked practice, new-room scores were **0, 12, 24 and 0**. Slower erosion made adapting to the new mapping substantially harder.
+- **Activity-local inhibition:** `local-homeostatic` stores inhibition on each relay-to-motor contact. Inhibitory state adapts only on active contacts. The same leaky update is applied locally and the readout averages the active inhibition. By 12,000 trials these pairs reached **24/72, 24/72, 48/72 and 36/72**. At 48,000 they scored **24/72, 36/72, 12/72 and 36/72**. Localizing this firing-rate rule impaired convention learning, leaving little learned behavior for the room-switch test to preserve.
+
+In the shared-cue branch, restoring the early excitatory drive on receptors with no room-specific mark took the old room from **0/288** back to **288/288**, with late inhibition and room-specific excitation in place. The same intervention took the new room from **276/288** to **0/288**. The shared contacts drove conflicting actions under the two mappings and the new room's room-specific contacts could not support the acquired behavior by themselves. With more distinct cues, restoring shared excitation gave **276/288** old and **180/288** new, compared with **264/288** old and **228/288** new before the intervention.
+
+The first interleaved protocol gave each pair 6,000 annex trials, half the blocked group's exposure to the annex. A matched-exposure control doubled interleaved practice to 24,000 trials, evenly split across the two rooms. Shared-cue scores stayed at **24/24, 12/24, 12/24 and 24/36**. Distinct public cues gave **36/48, 72/72, 60/48 and 72/36**. One pair learned both mappings perfectly with the additional exposure. The other pairs illustrate the remaining variation under the same schedule.
+
+The full playground provides a separate transfer check. With 150 trials per basic-training stage and 12,000 subsequent free-play turns, ordinary homeostasis exceeded the fixed-action baseline at all three stations in **4/4** development pairs. Leaky homeostasis did so in **1/4**. Leaky final grove/vault/coarse-bench counts were **24/24/12, 36/36/24, 24/36/24 and 12/36/24**, with denominators 36, 36 and 24. The grove's always-ignore baseline is 24/36.
+
+As a separate regression check, the legacy integrated sign-and-navigation experiment on seed 107 retained **12/12** old signs with use-dependent learning versus **4/12** with standard decay. Both learned **12/12** new signs and scored **32/32** on direct navigation. With use-dependent retention, the picture drove the changed goal on **12/12** probes and **0/12** after the word relay was cut. This experiment uses a different controller.
+
+#### Shared-lattice delayed readout pilot
+
+The [signal memory circuit](brain/signal_memory.py) connects a fixed recurrent ring for each input pulse to existing sensory receptors in each agent's motor lattice. A read spike releases activity from the ring. When the recalled pulse coincides with a live sensory mark, it can activate that pair's already-trained receptor. Existing plastic relays and competing motor neurons determine the final choice. The evaluator copies trained brains, writes the final delivered pulse once, advances empty ticks and supplies the read spike and live context. The ring is the sole source of the remembered pulse on the delayed path. The ring wiring, timing, and matching of circuit inputs to the existing receptors are designed for the pilot.
+
+- **One room:** Normal exchanges scored **288/288** before and after adding the dormant circuit. Using only the final pulse immediately scored **276/288**. At delays of 0, 12, 31 and 101 ticks, the intact circuit reproduced all 288 immediate final-pulse motor choices. Cutting recurrence preserved all choices at zero delay and dropped performance to **96/288** from 12 ticks onward. Withholding the read spike also gave **96/288**.
+- **Two perceptually distinct rooms:** The same six pairs that practiced both mappings scored **768/864** with full exchanges and **756/864** with only the final pulse. Intact recurrence again reproduced every immediate final-pulse choice through 101 ticks. At 101 ticks, cutting recurrence or withholding the read spike yielded **276/864**.
+
+These probes show that recurrent activity, current sensory input, learned motor associations and motor competition can operate on one graph per agent. Learning was frozen during the memory probes, the informed agent's choice came from the normal exchange, and the evaluator chose which pulse to write and when to read.
+
+#### Learning through the recurrent input
+
+An additional arm attached the same circuit before practice. The active pulse was written once per receiver's action, followed by 12 blank ticks and the read spike. At training time the encoder provides the same candidate pulse contacts for each current mark. The pulse released by the ring can fire those contacts. The existing relay eligibility and scalar reward update operate on the resulting activity. The ring uses fixed connectivity and the simulator schedules the read and consolidation.
+
+After 12,000 trials, the four development pairs all scored **72/72** on frozen tests at 101 ticks. The two fresh pairs scored **72/72** and **48/72**. The combined score was **408/432** intact and **132/432** with the rings cut at test time. For two matched development seeds, zero-delay training also yielded **72/72** each. Training with a 12-tick gap and the rings cut produced **36/72** and **24/72** when subsequently tested with intact rings. These controls separate the ability to carry a pulse from the learned use of that pulse.
+
+The same six pairs also trained through the delayed path in two perceptually distinct rooms. At 101 ticks, the main-room score went from **408/432** to **384/432** after 12,000 trials in the annex. The annex scored **408/432**. The two-room total was **792/864** with the rings intact and **276/864** with the rings cut at evaluation. Under the shared-cue version, the two development pairs tested dropped from **144/144** to **0/144** in the main room and reached **132/144** in the annex. Training through the recurrent path leaves the overlapping-context problem in place.
+
+#### Contribution of synaptic consolidation
+
+Two paired controls repeated the distinct-room delayed experiment, with sleep every 16 trials or with sleep disabled from the start. Frozen probes at 101 ticks also substituted each synapse's stable or labile component for its usual effective weight. The recurrent input and motor inhibition were left in place.
+
+| Condition | Main room before annex practice | Both rooms after annex practice |
+| --- | ---: | ---: |
+| Ordinary weights after scheduled sleep | 144/144 | 276/288 |
+| Stable component of the same synapses | 144/144 | 276/288 |
+| Labile component of the same synapses | 72/144 | 168/288 |
+| Trained with sleep disabled | 72/144 | 96/288 |
+
+These two seeds show that the consolidated component can support the learned associations on the same graph as the delayed read. The sleep ablation tests the controller's complete sleep operation. The component ablation isolates the efficacy supplied by the consolidated synapses at evaluation. The protocol externally schedules consolidation.
+
+```bash
+python3 -m experiments.games.coordination_retention --exploration leaky-homeostatic
+python3 -m experiments.games.coordination_retention --exploration terminal-homeostatic
+python3 -m experiments.games.coordination_retention --exploration leaky-homeostatic \
+  --checkpoints 12000 --branch-trials 12000 --room-cues distinct --seeds 17 29 47 59 173 181
+python3 -m experiments.games.coordination_retention --exploration leaky-homeostatic \
+  --checkpoints 12000 --branch-trials 12000 --phases blocked --diagnose-shared-contacts
+python3 -m experiments.games.coordination_retention --exploration leaky-homeostatic \
+  --checkpoints 12000 --branch-trials 24000 --phases interleaved --room-cues distinct
+python3 -m experiments.games.coordination_retention --exploration leaky-homeostatic \
+  --checkpoints 12000 48000 72000 96000 --seeds 17 29 47 59 173 181
+python3 -m experiments.games.delayed_coordination
+python3 -m experiments.games.delayed_coordination --annex-trials 12000
+python3 -m experiments.games.delayed_coordination --train-delay 12 --seeds 17 29 47 59 173 181
+python3 -m experiments.games.delayed_coordination --train-delay 12 --cut-during-training --seeds 17 29
+python3 -m experiments.games.delayed_coordination --train-delay 12 --annex-trials 12000 \
+  --seeds 17 29 47 59 173 181
+python3 -m experiments.games.delayed_coordination --train-delay 12 --annex-trials 12000 \
+  --sleep-every 16 --component-probes --delays 101 --seeds 17 29
+python3 -m experiments.games playground --basic-training 150 --plasticity aversive \
+  --exploration leaky-homeostatic --spotlight --depletion-turns 24 --rounds 12000 --seeds 17 29 47 59
+python3 -m experiments.integrated_brain --continuous --seeds 107
+```
+
+Use `--sleep-every 0` for the no-sleep control. The full software suite passed 150 tests.

@@ -7,14 +7,17 @@ from random import Random
 
 from .lattice import Position, SpikingLattice, SpikingNode
 from .motor import MotorController
+from .signal_memory import SignalMemory
 from .sleep_replay import LABILE_LIMIT, ReplayNode, ReplaySynapse
 
 
 PLASTICITY_MODES = ("baseline", "habituation", "prediction-error", "accumulation", "combined",
-                    "aversive", "competitive", "aversive-competitive", "symmetric", "covariance", "value")
+                    "aversive", "competitive", "aversive-competitive", "symmetric", "covariance",
+                    "value", "precision-aversive")
 CURIOSITY_MODES = ("none", "novelty", "progress")
 CREDIT_MODES = ("relay", "action")
-EXPLORATION_MODES = ("standard", "broad", "homeostatic", "reward-homeostatic")
+EXPLORATION_MODES = ("standard", "broad", "homeostatic", "terminal-homeostatic", "reward-homeostatic",
+                     "leaky-homeostatic", "local-homeostatic")
 
 
 @dataclass
@@ -31,6 +34,7 @@ class ActionPrediction:
 @dataclass
 class CreditSynapse(ReplaySynapse):
     prediction: ActionPrediction = field(default_factory=ActionPrediction)
+    motor_inhibition: float = 0.0
 
 
 @dataclass
@@ -75,11 +79,14 @@ class CooperativeBrain:
         self.curiosity = curiosity
         self.action_credit = credit == "action"
         self.broad_exploration = exploration == "broad"
-        self.homeostatic = exploration in ("homeostatic", "reward-homeostatic")
+        self.terminal_homeostasis = exploration in ("terminal-homeostatic", "reward-homeostatic")
+        self.local_homeostasis = exploration == "local-homeostatic"
+        self.leaky_homeostasis = exploration == "leaky-homeostatic" or self.local_homeostasis
+        self.homeostatic = exploration == "homeostatic" or self.terminal_homeostasis or self.leaky_homeostasis
         self.reward_homeostasis = exploration == "reward-homeostatic"
         self.motor_bias: dict[Position, float] = {}
         combined = plasticity in ("combined", "aversive", "competitive", "aversive-competitive", "symmetric",
-                                  "covariance", "value")
+                                  "covariance", "value", "precision-aversive")
         self.covariance = plasticity == "covariance"
         self.value_plasticity = plasticity == "value"
         self.habituation = (plasticity == "habituation" or combined) and not (
@@ -87,7 +94,8 @@ class CooperativeBrain:
         )
         self.prediction_error = plasticity == "prediction-error" or combined or self.action_credit
         self.accumulation = plasticity == "accumulation" or combined
-        self.aversive = plasticity in ("aversive", "aversive-competitive", "symmetric")
+        self.precision_aversive = plasticity == "precision-aversive"
+        self.aversive = plasticity in ("aversive", "aversive-competitive", "symmetric") or self.precision_aversive
         self.symmetric = plasticity == "symmetric"
         self.competitive = plasticity in ("competitive", "aversive-competitive")
         self.rng = Random(seed)
@@ -187,11 +195,41 @@ class CooperativeBrain:
 
     def choose(self, features, menu, *, learn):
         controller = self.controllers[menu]
-        sources = controller._sense(self._encode(features, menu, grow=learn), learning=learn)
+        controller._sense(self._encode(features, menu, grow=learn), learning=learn)
+        return self.motor_step(menu, learn=learn)
+
+    def choose_recalled_signal(self, features, menu, memory: SignalMemory, *, learn, read=True):
+        """Let a recurrent input compete alongside the current sensory marks."""
+        features = features.difference(memory.writers)
+        if learn:
+            context = sorted(features)
+            for pulse in memory.writers:
+                keys = [(pulse,)] + [tuple(sorted((pulse, mark))) for mark in context]
+                for key in keys:
+                    index = menu, key
+                    if index not in self.receptors:
+                        self._add_receptor(index, menu)
+                    memory.connect_receptor(self.lattice, key, self.receptors[index])
+        sensory = self._encode(features, menu, grow=learn)
+        memory.read(self.lattice, features, sensory, enabled=read)
+        return self.motor_step(menu, learn=learn)
+
+    def motor_step(self, menu, *, learn):
+        """Compete after sensory or recurrent relays have fired on the lattice."""
+        controller = self.controllers[menu]
+        sources = set()
         drives = dict.fromkeys(controller.motors, 0.0)
-        for source in sorted(sources):
-            for target, link in self.lattice.nodes[source].links.items():
-                drives[target] += link.weight
+        local_bias = dict.fromkeys(controller.motors, 0.0) if self.local_homeostasis else None
+        for source in sorted(self.lattice.spikes):
+            node = self.lattice.nodes[source]
+            if not isinstance(node, CreditRelay):
+                continue
+            for target, link in node.links.items():
+                if target in drives:
+                    sources.add(source)
+                    drives[target] += link.weight
+                    if local_bias is not None:
+                        local_bias[target] += link.motor_inhibition
         best = max(drives.values())
         self.last_tied = sum(isclose(value, best, abs_tol=1e-9) for value in drives.values()) > 1
         order = list(controller.motors)
@@ -199,7 +237,10 @@ class CooperativeBrain:
         currents = None
         if self.homeostatic:
             scale = max(0.12, sum(drives.values()) / len(drives))
-            currents = {motor: -scale * self.motor_bias[motor] for motor in order}
+            if local_bias is not None:
+                currents = {motor: -scale * local_bias[motor] / max(1, len(sources)) for motor in order}
+            else:
+                currents = {motor: -scale * self.motor_bias[motor] for motor in order}
         if learn:
             # Gumbel noise implements soft exploration in the competition.
             # More supported actions always have a greater probability at
@@ -223,12 +264,18 @@ class CooperativeBrain:
             -1.0, min(1.0, (drives[winner] / max(1, len(sources)) - 0.12) / 0.12),
         )
         if learn:
-            if self.homeostatic and not self.reward_homeostasis:
+            if self.homeostatic and not self.terminal_homeostasis:
+                size = len(controller.motors)
                 for motor in controller.motors:
-                    change = 0.01 * (float(motor == winner) - 1 / len(controller.motors))
-                    self.motor_bias[motor] = max(-len(controller.motors), min(
-                        len(controller.motors), self.motor_bias[motor] + change,
-                    ))
+                    change = 0.01 * (float(motor == winner) - 1 / size)
+                    if self.local_homeostasis:
+                        # Only the relays that contributed to this decision adapt.
+                        for source in sources:
+                            link = self.lattice.nodes[source].links[motor]
+                            link.motor_inhibition = max(-size, min(size, 0.995 * link.motor_inhibition + change))
+                    else:
+                        retained = 0.995 * self.motor_bias[motor] if self.leaky_homeostasis else self.motor_bias[motor]
+                        self.motor_bias[motor] = max(-size, min(size, retained + change))
             if self.habituation:
                 for source in sources:
                     self.lattice.nodes[source].hits += 1
@@ -284,7 +331,8 @@ class CooperativeBrain:
         for (source, target), value in trace.items():
             totals[target] = totals.get(target, 0.0) + precision.get(source, 1.0) * max(1.0, abs(value))
             if self.aversive and (reward < 0 or self.symmetric):
-                aversive_totals[target] = aversive_totals.get(target, 0.0) + max(1.0, value)
+                weight = precision[source] if self.precision_aversive else 1.0
+                aversive_totals[target] = aversive_totals.get(target, 0.0) + weight * max(1.0, value)
         for key, delta in errors.items():
             node = states[key]
             setattr(node, horizon, getattr(node, horizon) + 0.1 * min(1.0, strengths[key]) * delta)
@@ -297,7 +345,8 @@ class CooperativeBrain:
             delta += bonuses.get(key, 0.0)
             change = 0.42 * delta * value * precision.get(source, 1.0) / max(1.0, totals[target])
             if self.aversive and (reward < 0 or self.symmetric):
-                change += 0.42 * reward * value / max(1.0, aversive_totals[target])
+                weight = precision[source] if self.precision_aversive else 1.0
+                change += 0.42 * reward * value * weight / max(1.0, aversive_totals[target])
             if self.value_plasticity:
                 if not terminal:
                     continue
@@ -314,7 +363,9 @@ class CooperativeBrain:
                 continue
             link.labile = max(0.012, min(LABILE_LIMIT, link.labile + change))
             if change < 0 and ((self.aversive and reward < 0) or link.stable > link.labile):
-                link.contradict(0.04)
+                # More established contacts integrate contradictory experiences on a slower scale.
+                decay = 0.04 * precision[source] if self.precision_aversive else 0.04
+                link.contradict(decay)
             elif change > 0:
                 link.contradictions = max(0, link.contradictions - 1)
             link.refresh_weight()
@@ -338,26 +389,27 @@ class CooperativeBrain:
     def feedback(self, reward: float, *, terminal: bool):
         self.reward_updates += self._reward(self.eligibility, reward, terminal=terminal, curiosity=True)
         if terminal:
-            if self.reward_homeostasis and reward:
-                activity = {}
-                for (_, target), value in self.eligibility.items():
-                    activity[target] = max(activity.get(target, 0.0), value)
-                for controller in self.controllers.values():
-                    total = sum(activity.get(motor, 0.0) for motor in controller.motors)
-                    if not total:
-                        continue
-                    for motor in controller.motors:
-                        share = activity.get(motor, 0.0) / total
-                        if reward > 0:
-                            self.motor_bias[motor] -= (
-                                0.01 * min(1.0, reward) * share * max(0.0, self.motor_bias[motor])
-                            )
-                        else:
-                            change = 0.01 * min(1.0, -reward) * (share - 1 / len(controller.motors))
-                            self.motor_bias[motor] = max(-len(controller.motors), min(
-                                len(controller.motors), self.motor_bias[motor] + change,
-                            ))
+            if self.terminal_homeostasis and reward:
+                self._adapt_terminal_bias(reward)
             self.eligibility.clear()
+
+    def _adapt_terminal_bias(self, reward: float):
+        activity = {}
+        for (_, target), value in self.eligibility.items():
+            activity[target] = max(activity.get(target, 0.0), value)
+        rate = 0.01 * min(1.0, abs(reward)) if self.reward_homeostasis else 0.01
+        for controller in self.controllers.values():
+            total = sum(activity.get(motor, 0.0) for motor in controller.motors)
+            if not total:
+                continue
+            size = len(controller.motors)
+            for motor in controller.motors:
+                share = activity.get(motor, 0.0) / total
+                if self.reward_homeostasis and reward > 0:
+                    self.motor_bias[motor] -= rate * share * max(0.0, self.motor_bias[motor])
+                else:
+                    change = rate * (share - 1 / size)
+                    self.motor_bias[motor] = max(-size, min(size, self.motor_bias[motor] + change))
 
     def observe_move(self, features, menu, action, event, reward, *, learn, terminal=True):
         """Retain a visible action and consequence and credit the witnessed effector."""

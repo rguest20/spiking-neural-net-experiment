@@ -792,6 +792,76 @@ class PlaygroundLearningTests(unittest.TestCase):
         self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
         self.assertFalse(brain.eligibility)
 
+    def test_terminal_homeostasis_matches_feedback_timing_without_reward_sign(self):
+        menu = ("first", "second", "third")
+        brain = CooperativeBrain((menu,), 17, exploration="terminal-homeostatic")
+        brain.choose(frozenset(), menu, learn=True)
+        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+        brain.feedback(1.0, terminal=False)
+        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+        eligibility = brain.eligibility.copy()
+        brain.feedback(0.0, terminal=True)
+        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+        for reward in (-1.0, 1.0):
+            brain.motor_bias = dict.fromkeys(brain.motor_bias, 0.0)
+            brain.eligibility = eligibility.copy()
+            with patch.object(brain, "_reward", return_value=False):
+                brain.feedback(reward, terminal=True)
+            if reward < 0:
+                negative = brain.motor_bias.copy()
+        self.assertEqual(brain.motor_bias, negative)
+        self.assertAlmostEqual(max(negative.values()), 0.01 * 2 / 3)
+        self.assertAlmostEqual(sum(negative.values()), 0.0)
+
+    def test_leaky_homeostasis_discount_applies_only_during_active_choices(self):
+        menu = ("first", "second")
+        brain = CooperativeBrain((menu,), 17, exploration="leaky-homeostatic")
+        first, second = brain.controllers[menu].motors
+        brain.motor_bias.update({first: 0.5, second: -0.5})
+        brain.choose(frozenset(), menu, learn=False)
+        self.assertEqual(brain.motor_bias, {first: 0.5, second: -0.5})
+        action = brain.choose(frozenset(), menu, learn=True)
+        delta = 0.01 * (float(action == "first") - 0.5)
+        self.assertAlmostEqual(brain.motor_bias[first], 0.995 * 0.5 + delta)
+        self.assertAlmostEqual(brain.motor_bias[second], 0.995 * -0.5 - delta)
+
+    def test_precision_aversive_slow_weights_can_still_change_after_contradictions(self):
+        menu = ("first",)
+        brain = CooperativeBrain((menu,), 17, plasticity="precision-aversive")
+        brain._encode(frozenset({"cue"}), menu, grow=True)
+        motor, = brain.controllers[menu].motors
+        sources = [brain.lattice.nodes[brain.receptors[menu, key]].neighbours[0] for key in ((), ("cue",))]
+        for source, hits in zip(sources, (100, 1), strict=True):
+            node = brain.lattice.nodes[source]
+            node.hits = hits
+            node.links[motor].stable = 0.6
+            node.links[motor].contradictions = 2
+            brain.eligibility[source, motor] = 1.0
+        brain.feedback(-1.0, terminal=True)
+        common, rare = [brain.lattice.nodes[source].links[motor] for source in sources]
+        self.assertAlmostEqual(common.stable, 0.6 * (1 - 0.004))
+        self.assertAlmostEqual(rare.stable, 0.6 * (1 - 0.04))
+
+    def test_local_homeostasis_only_adapts_the_contacts_that_contributed(self):
+        menu = ("first", "second")
+        brain = CooperativeBrain((menu,), 17, exploration="local-homeostatic")
+        first, second = brain.controllers[menu].motors
+        brain._encode(frozenset({"cue", "other"}), menu, grow=True)
+        receptor = brain.lattice.nodes[brain.receptors[menu, ("cue",)]]
+        active = brain.lattice.nodes[receptor.neighbours[0]].links
+        receptor = brain.lattice.nodes[brain.receptors[menu, ("other",)]]
+        inactive = brain.lattice.nodes[receptor.neighbours[0]].links
+        active[first].motor_inhibition = 0.5
+        active[second].motor_inhibition = -0.5
+        self.assertEqual(brain.choose(frozenset({"cue"}), menu, learn=False), "second")
+        self.assertEqual(active[first].motor_inhibition, 0.5)
+        action = brain.choose(frozenset({"cue"}), menu, learn=True)
+        delta = 0.01 * (float(action == "first") - 0.5)
+        self.assertAlmostEqual(active[first].motor_inhibition, 0.995 * 0.5 + delta)
+        self.assertAlmostEqual(active[second].motor_inhibition, 0.995 * -0.5 - delta)
+        self.assertTrue(all(link.motor_inhibition == 0 for link in inactive.values()))
+        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+
     def test_reward_homeostasis_uses_delayed_firing_and_relaxes_successful_inhibition(self):
         first_menu, second_menu = ("first", "second"), ("third", "fourth")
         brain = CooperativeBrain((first_menu, second_menu), 17, exploration="reward-homeostatic")

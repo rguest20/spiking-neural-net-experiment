@@ -1,6 +1,6 @@
 # Spikebrain: an experimental learner
 
-**Research overview - 5 December 2026**
+**Research overview - 6 December 2026**
 
 ## In one paragraph
 
@@ -161,8 +161,10 @@ different learned policies change which opportunities occur.
 
 ## What does not yet work reliably
 
-- **Long-term convention retention:** after 48,000 isolated training trials,
-  development pairs regressed to 60/72 and 48/72 despite earlier perfect scores.
+- **Retention across overlapping tasks:** changing the cue-to-goal mapping in a
+  visually similar room can wipe out the old behavior even after a pair has
+  mastered the original room. The next section separates this from drift
+  during continued practice of one task.
 - **Raw relational comparison:** after basic training, raw-bench probes scored
   11/24 and 14/24; after the shorter retention diagnostic, both scored 12/24.
   This is not convincing evidence of comparison learning.
@@ -217,7 +219,7 @@ This is an externally provided opportunity to learn, not an externally supplied
 solution. The current option covers the cooperative playground, not every
 legacy game.
 
-## Why homeostasis helped, and the next test
+## Why homeostasis helped
 
 Earlier pairs often settled on whichever action or station first worked.
 Motor homeostasis changes neuron excitability using recent firing, giving
@@ -261,6 +263,70 @@ results. The variant also moves adaptation to terminal feedback, so timing must
 be controlled before assigning the improvement solely to reward sensitivity.
 No raw-comparison capability or general solution is claimed.
 
+## What the retention and lattice experiments established
+
+**Continued practice can suppress a convention that the synapses still
+support.** Restoring the earlier motor inhibition on two checkpoint copies
+recovered the original scores with the later excitatory weights still in
+place. The same intervention failed later in one of those pairs. A separate
+partner-swap probe found that a pair could retain a perfect score together
+even as one member became less compatible with its earlier partner. The
+[retention runner](experiments/games/coordination_retention.py) measures
+these effects separately from a simple end-of-training score.
+
+**Reduced motor inhibition drift helped in one environment.** With a small
+leak in motor inhibition, four development pairs scored 72/72 at the
+12,000, 24,000 and 48,000-trial checkpoints. One of two fresh pairs
+dropped to 60/72 at the intermediate checkpoint and recovered by the final
+one. Extending training to 96,000 trials exposed two further drops to 60/72.
+In the full playground, one of four leaky
+pairs exceeded all three fixed-action baselines, compared with four of four
+under ordinary homeostasis. Terminal-timed updating without sensitivity
+to reward sign reached 240/288 at the final checkpoint. The sign-sensitive
+version reached 288/288 on the same four development seeds.
+
+**Different tasks need enough distinct sensory evidence.** Learning a second
+room with nearly identical cues erased every previously correct old-room
+probe across all four tested global motor-inhibition variants. Restoring
+the earlier weights of contacts shared between rooms recovered all 288
+old-room choices in the leaky pairs and removed all correct new-room choices.
+More distinct public inputs improved retention substantially. Even with those
+inputs, interleaved learning frequently failed to acquire the second mapping.
+Slowing the erosion of frequent synapses also impaired adaptation.
+
+**One lattice can retain a partner's pulse and use it to choose an action.**
+In [the delayed-signal pilot](experiments/games/delayed_coordination.py), a
+fixed recurrent circuit carries a received pulse across blank ticks. Later
+sensory activity joins the recalled spike at the same receptors and learned
+motor synapses used for immediate responses. After practice in two distinct
+rooms, six independent pairs reproduced all 864 matched final-pulse choices
+at a delay of 101 simulated ticks. The intact circuit scored 756/864 and the
+recurrent-link cut scored 276/864. The experiment uses designed recurrence
+and an externally timed read pulse.
+
+Six pairs started from fresh weights and trained with a 12-tick
+gap. They scored 408/432 at 101 ticks on unseen clutter. The same frozen
+probe scored 132/432 with recurrent links cut. In two matched control runs,
+training with the rings cut yielded 36/72 and 24/72 even when intact rings
+were available during testing. Correct choices reinforced synapses driven
+by the recalled activity. The simulator supplied the rewards and the sleep
+schedule. With distinct public cues, blocked training through this circuit
+in a second room yielded 384/432 in the original room and 408/432 in the
+second. With largely shared cues, both tested pairs lost the original mapping.
+
+In two matched distinct-room runs, the consolidated synapses alone supported
+276/288 delayed choices after training in both rooms. The labile components
+alone supported 168/288. Training without scheduled sleep yielded 96/288.
+This places learned long-term efficacy, recurrent working activity and motor
+selection on the same graph in the delayed-signal experiment.
+
+The next retention test is to gradually reduce the difference between the
+rooms while holding the action mapping, practice budget and probe panels
+fixed. A useful candidate should preserve the original mapping, learn the
+second mapping and still revise an obsolete mapping within a single room.
+These three outcomes give the same-lattice memory work a clear standard
+for broader integration.
+
 ## How to interpret the evidence
 
 The preceding implementation pass contained **over 1.1 million training
@@ -275,7 +341,7 @@ attempts across 42 pair-condition runs, bringing the documented total to
 conditions to make comparisons fair; these totals must not be treated as that
 many independent observations or unique agents.
 
-The software regression suite passes **127 tests**. Passing software tests
+The software regression suite passes **150 tests**. Passing software tests
 means the simulator and specified learning updates behave as intended; it
 does not mean every cognitive benchmark passes.
 
@@ -302,6 +368,9 @@ From the repository root:
 python3 -m experiments.games playground --basic-training \
   --plasticity aversive --exploration homeostatic \
   --spotlight --depletion-turns 24 --rounds 12000 --seeds 17 29 47 59
+
+python3 -m experiments.games.coordination_retention --exploration leaky-homeostatic
+python3 -m experiments.games.delayed_coordination --annex-trials 12000
 
 python3 -m unittest discover -s tests
 ```

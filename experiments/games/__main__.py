@@ -58,7 +58,7 @@ def main():
     options.add_argument("--credit", choices=CREDIT_MODES, default="relay",
                          help="opt in to action-conditioned local reward predictions")
     options.add_argument("--exploration", choices=EXPLORATION_MODES, default="standard",
-                         help="opt in to broad exploration, motor homeostasis or reward-sensitive homeostasis")
+                         help="opt in to broad exploration or an experimental motor homeostasis rule")
     options.add_argument("--frozen", action="store_true", help="run without training; normal training already includes frozen probes")
     options.add_argument("--station-only", action="store_true", help="isolate each station with a new pair and no lobby")
     options.add_argument("--stranger-swap", action="store_true", help="also evaluate swaps and reunions")
