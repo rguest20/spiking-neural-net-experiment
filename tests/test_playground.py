@@ -12,6 +12,8 @@ from experiments.games.playground import (
     VAULT_ACTIONS, Channel, Config, Outcome, Rules, Spotlight, Turn, World, pair,
 )
 from experiments.games.playground_report import balanced, directional_summary, game, recovery, run_condition, score, swap
+from experiments.games.playground_report import prisoners_probe, prisoners_summary
+from experiments.games.prisoners_choice import ACTIONS as PRISONERS_ACTIONS, STATION as PRISONERS_STATION, Match
 
 
 def synapses(brain):
@@ -163,6 +165,186 @@ class PlaygroundEnvironmentTests(unittest.TestCase):
                 observed_senders.add(sender)
                 self.assertIsNone(turn.actions[sender])
         self.assertEqual(observed_senders, {0, 1})
+
+
+class PrisonersChoiceTests(unittest.TestCase):
+    def simulator(self, **options):
+        return game(17, Config(prisoners_choice=True, sleep_every=0, **options))
+
+    def choices(self, player, cue, menu):
+        return (f"emit:{player + 1}" if menu == SIGNALS else PRISONERS_ACTIONS[player]), 0, 0
+
+    def test_exact_payoffs_and_three_round_totals(self):
+        payoffs = (
+            (("cooperate", "cooperate"), (1, 1)),
+            (("betray", "cooperate"), (3, 0)),
+            (("cooperate", "betray"), (0, 3)),
+            (("betray", "betray"), (0, 0)),
+        )
+        for actions, points in payoffs:
+            with self.subTest(actions=actions):
+                match = Match()
+                for number in range(1, 4):
+                    result = match.resolve(actions, (None, None), (None, None))
+                    self.assertEqual(result.points, points)
+                    self.assertEqual(result.totals, tuple(point * number for point in points))
+                    self.assertEqual(result.completed_match, number == 3)
+                with self.assertRaisesRegex(ValueError, "exactly three"):
+                    match.resolve(actions, (None, None), (None, None))
+        with self.assertRaisesRegex(ValueError, "cooperate or betray"):
+            Match().resolve(("eat", "betray"), (None, None), (None, None))
+        with self.assertRaisesRegex(ValueError, "not correct-action trials"):
+            self.simulator().world.trial(PRISONERS_STATION)
+
+    def test_simultaneous_declarations_choices_and_individual_credit(self):
+        simulator = self.simulator(signal_ticks=7, spotlight=True, intrinsic=True)
+        a, b = simulator.agents
+        simulator.world.commit((f"enter:{PRISONERS_STATION}",) * 2, (False, False),
+                               spotlight=Spotlight(PRISONERS_STATION, 0))
+        seen = []
+
+        def choose(player, cue, menu):
+            seen.append((player, menu, cue))
+            return self.choices(player, cue, menu)
+
+        with patch.object(simulator, "_choose", side_effect=choose), \
+                patch.object(a, "feedback", wraps=a.feedback) as a_credit, \
+                patch.object(b, "feedback", wraps=b.feedback) as b_credit, \
+                patch.object(a, "observe_move") as a_witness, patch.object(b, "observe_move") as b_witness:
+            turn = simulator.step()
+        self.assertEqual([item[:2] for item in seen],
+                         [(0, SIGNALS), (1, SIGNALS), (0, PRISONERS_ACTIONS), (1, PRISONERS_ACTIONS)])
+        self.assertTrue(all(not any(mark.startswith("previous:") for mark in item[2]) for item in seen))
+        self.assertTrue(all(not any(mark.startswith("heard:") for mark in item[2]) for item in seen[:2]))
+        self.assertEqual(len(turn.conversation), 1)
+        self.assertEqual(turn.heard, ("heard:2", "heard:1"))
+        self.assertEqual(turn.prisoners_round.points, (0, 3))
+        self.assertEqual(turn.credit, (0, 3))
+        a_credit.assert_called_once_with(0.0, terminal=True)
+        b_credit.assert_called_once_with(3.0, terminal=True)
+        a_witness.assert_not_called()
+        b_witness.assert_not_called()
+        self.assertIn("previous:other:betray", a.environment_cues)
+        self.assertIn("previous:points:self:3", b.environment_cues)
+        self.assertEqual(simulator.world.station, PRISONERS_STATION)
+
+    def test_channel_controls_never_leak_emitted_declarations_through_outcomes(self):
+        for mode, heard in (("normal", ("heard:2", "heard:1")), ("disconnected", (None, None)),
+                            ("mute-a", ("heard:2", None)), ("mute-b", (None, "heard:1"))):
+            with self.subTest(mode=mode):
+                simulator = game(17, Config(prisoners_choice=True, sleep_every=0), condition=mode)
+                with patch.object(simulator, "_choose", side_effect=self.choices):
+                    turns = [simulator._activity(PRISONERS_STATION, number, (False, False), (False, False),
+                                                 persistent=False) for number in range(3)]
+                self.assertEqual([turn.heard for turn in turns], [heard] * 3)
+                for turn in turns:
+                    for player, cue in enumerate(turn.observations):
+                        self.assertEqual({mark for mark in cue if mark.startswith("heard:")},
+                                         {heard[player]} if heard[player] else set())
+                        self.assertFalse(any(mark.startswith("emit:") for mark in cue))
+                self.assertIn("previous:other:betray", turns[1].observations[0])
+                self.assertEqual(turns[-1].prisoners_round.totals, (0, 9))
+
+    def test_sleep_pauses_match_then_round_three_returns_to_lobby(self):
+        simulator = game(17, Config(prisoners_choice=True, sleep_every=4, sleep_offsets=(0, 2), sleep_turns=1))
+        simulator.world.commit((f"enter:{PRISONERS_STATION}",) * 2, (False, False))
+        match = simulator.world.prisoners
+        with patch.object(simulator, "_choose", side_effect=self.choices), \
+                patch.object(simulator.agents[0], "feedback", wraps=simulator.agents[0].feedback) as a_credit, \
+                patch.object(simulator.agents[1], "feedback", wraps=simulator.agents[1].feedback) as b_credit:
+            turns = [simulator._step(number) for number in range(1, 6)]
+        self.assertEqual(a_credit.call_count, 3)
+        self.assertEqual(b_credit.call_count, 3)
+        self.assertEqual([turn.prisoners_round.number for turn in turns if turn.prisoners_round is not None],
+                         [1, 2, 3])
+        self.assertEqual([turn.outcome.event for turn in turns[1::2]], ["prisoners_waiting"] * 2)
+        self.assertEqual([turn.actions for turn in turns[1::2]], [(None, None)] * 2)
+        self.assertEqual([turn.sleep_start for turn in turns[1::2]], [(False, True), (True, False)])
+        self.assertEqual(match.history[-1].totals, (0, 9))
+        self.assertEqual(tuple(brain.sleeps for brain in simulator.agents), (1, 1))
+        self.assertIsNone(simulator.world.station)
+        self.assertIsNone(simulator.world.prisoners)
+        self.assertEqual(simulator.world.wins[PRISONERS_STATION], 1)
+
+    def test_matches_deplete_regardless_of_strategy_and_lobby_baseline_uses_four_doors(self):
+        simulator = self.simulator()
+        with patch.object(simulator, "_choose", side_effect=lambda _player, _cue, menu:
+                          ("silent" if menu == SIGNALS else "betray", 0, 0)):
+            for _ in range(6):
+                simulator.world.commit((f"enter:{PRISONERS_STATION}",) * 2, (False, False))
+                for number in range(3):
+                    simulator._activity(PRISONERS_STATION, number, (False, False), (False, False))
+        self.assertFalse(simulator.world.ready(PRISONERS_STATION))
+        for _ in range(12):
+            self.assertEqual(simulator.world.commit((f"enter:{PRISONERS_STATION}",) * 2,
+                                                   (False, False)).event, "station_depleted")
+        self.assertTrue(simulator.world.ready(PRISONERS_STATION))
+        lobby = self.simulator()
+        with patch.object(lobby, "_choose", side_effect=lambda player, cue, menu:
+                          ("silent" if menu == SIGNALS else f"enter:{PRISONERS_STATION}", 0, 0)):
+            turn = lobby.step()
+        self.assertEqual(score([turn])["expected"], 4 / 16)
+        self.assertEqual(lobby.world.station, PRISONERS_STATION)
+
+    def test_quiet_readout_is_explicit_and_does_not_become_a_game_action(self):
+        simulator = self.simulator()
+        with patch.object(simulator, "_choose", side_effect=lambda player, cue, menu:
+                          ("silent" if menu == SIGNALS else None if player == 0 else "betray", 0, 0)):
+            turn = simulator._activity(PRISONERS_STATION, 0, (False, False), (False, False), persistent=False)
+        self.assertEqual(turn.outcome.event, "prisoners_no_action")
+        self.assertEqual(turn.actions, (None, "betray"))
+        self.assertEqual(turn.credit, (0, 0))
+        self.assertIn("no-action rounds 1", prisoners_summary([turn]))
+
+    def test_curriculum_preserves_independence_clock_and_complete_matches(self):
+        simulator = game(17, Config(prisoners_choice=True, basic_training_rounds=2, rounds=1,
+                                   sleep_every=10, sleep_offsets=(0, 5), sleep_turns=2))
+        agents = simulator.agents
+        simulator.run(0)
+        rounds = [turn.prisoners_round for turn in simulator.warmup_history if turn.prisoners_round is not None]
+        self.assertEqual([result.number for result in rounds], [1, 2, 3] * 2)
+        self.assertIs(simulator.agents, agents)
+        self.assertIsNot(agents[0].lattice.nodes, agents[1].lattice.nodes)
+        self.assertIsNot(agents[0].eligibility, agents[1].eligibility)
+        self.assertIsNot(agents[0].rng, agents[1].rng)
+        self.assertIsNone(simulator.world.prisoners)
+        self.assertEqual(simulator.world.lobby_turn, 0)
+        simulator.run()
+        self.assertEqual(simulator.history[0].number, len(simulator.warmup_history))
+        self.assertEqual(tuple(brain.sleeps for brain in agents),
+                         tuple(sum(turn.sleep_start[player] for turn in simulator.warmup_history + simulator.history)
+                               for player in range(2)))
+        staged = self.simulator(warmup_rounds=60)
+        staged.warmup()
+        self.assertEqual([turn.station for turn in staged.warmup_history],
+                         [station for station in staged.config.stations for _ in range(15)])
+        self.assertEqual(sum(turn.prisoners_round is not None and turn.prisoners_round.completed_match
+                             for turn in staged.warmup_history), 5)
+
+    def test_frozen_rounds_and_probes_do_not_train_or_mutate_original_agents(self):
+        config = Config(prisoners_choice=True, sleep_every=0)
+        simulator = game(17, config, frozen=True)
+        before = [synapses(brain) for brain in simulator.agents]
+        for number in range(3):
+            simulator._activity(PRISONERS_STATION, number, (False, False), (False, False), persistent=False)
+        self.assertEqual(before, [synapses(brain) for brain in simulator.agents])
+        states = [(synapses(brain), brain.rng.getstate(), brain.environment_cues, brain.reward_updates)
+                  for brain in simulator.agents]
+        prisoners_probe(47, config, simulator.world.rules, simulator.agents, "disconnected")
+        self.assertEqual(states, [(synapses(brain), brain.rng.getstate(), brain.environment_cues, brain.reward_updates)
+                                  for brain in simulator.agents])
+        for player, brain in enumerate(pair(17)):
+            legacy = CooperativeBrain(MENUS, 17 * 1009 + player)
+            self.assertEqual(synapses(brain), synapses(legacy))
+            self.assertEqual(brain.rng.getstate(), legacy.rng.getstate())
+
+    def test_reports_keep_competitive_points_separate_and_include_connected_control(self):
+        config = Config(prisoners_choice=True, basic_training_rounds=1, rounds=3, sleep_every=0)
+        _, probes, lines = run_condition(17, config, "disconnected")
+        self.assertEqual(set(probes["hits"]), set(STATIONS))
+        self.assertTrue(any(line.startswith("mutual:prisoners-choice: 1 completed matches") for line in lines))
+        self.assertTrue(any(line.startswith("frozen prisoners-choice normal:") for line in lines))
+        self.assertTrue(any(line.startswith("untrained frozen prisoners-choice disconnected:") for line in lines))
 
 
 class PlaygroundLearningTests(unittest.TestCase):

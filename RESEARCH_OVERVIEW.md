@@ -66,6 +66,18 @@ The shared playground has three stations:
 | Vault | Select the appropriate key | The information flows in the opposite direction from grove. |
 | Bench | Choose a sorting gate | The informed agent describes the situation through arbitrary signals. |
 
+An optional fourth station, **prisoners choice**, lets the same independent
+brains play three-round matches. Each round has an arbitrary declaration,
+simultaneous cooperate/betray choices and visible outcomes. Mutual cooperation
+earns one point each; unilateral betrayal earns the betrayer three and the
+other zero; mutual betrayal earns zero each. Each brain learns from its own
+points. No token meanings, promises or strategy are supplied. This is a new
+environment for studying competing objectives, not a demonstrated ability to
+negotiate trust or plan strategically. Enable it with `--prisoners-choice`.
+Initial four-seed checks mostly produced exploitation or mutual betrayal;
+the strongest persistent mutual cooperation occurred with signals disconnected.
+That does not demonstrate communication-based trust.
+
 Agents can emit four tokens or remain silent. Multi-tick exchanges allow a
 reply to depend on an earlier signal. In free play, both must agree on a station.
 Stations temporarily deplete, sleeping partners may be unavailable, and the

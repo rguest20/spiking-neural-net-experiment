@@ -6,6 +6,7 @@ from random import Random
 
 from brain.cooperative import CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, PLASTICITY_MODES, CooperativeBrain
 from rule_crossing.simulator import VARIATIONS
+from . import prisoners_choice
 
 
 STATIONS = ("grove", "vault", "bench")
@@ -51,6 +52,15 @@ class Config:
     credit: str = "relay"
     exploration: str = "standard"
     basic_training_rounds: int = 0
+    prisoners_choice: bool = False
+
+    @property
+    def stations(self):
+        return (*STATIONS, prisoners_choice.STATION) if self.prisoners_choice else STATIONS
+
+    @property
+    def entries(self):
+        return tuple(f"enter:{station}" for station in self.stations)
 
     def __post_init__(self):
         if self.rounds < 1 or self.sleep_every < 0 or self.sleep_turns < 1:
@@ -159,12 +169,15 @@ class Spotlight:
 
 class World:
     def __init__(self, seed, rules, *, raw_traits=False, heldout=False, rewards="task-outcome", spotlight=False,
-                 depletion_turns=12):
+                 depletion_turns=12, prisoners=False):
         self.rules = rules
+        self.stations = (*STATIONS, prisoners_choice.STATION) if prisoners else STATIONS
+        self.entries = tuple(f"enter:{station}" for station in self.stations)
+        self.prisoners: prisoners_choice.Match | None = None
         seeds = Random(seed)
-        self.scenes = {station: Random(seeds.getrandbits(64)) for station in STATIONS}
+        self.scenes = {station: Random(seeds.getrandbits(64)) for station in self.stations}
         self.noise = {(station, role): Random(seeds.getrandbits(64))
-                      for station in STATIONS for role in (0, 1)}
+                      for station in self.stations for role in (0, 1)}
         self.travelers = Random(seeds.getrandbits(64))
         self.spotlights = Random(seeds.getrandbits(64))
         self.spotlight_enabled = spotlight
@@ -178,8 +191,8 @@ class World:
         self.raw_traits = raw_traits
         self.heldout = heldout
         self.lobby_turn = 0
-        self.wins = dict.fromkeys(STATIONS, 0)
-        self.ready_at = dict.fromkeys(STATIONS, 0)
+        self.wins = dict.fromkeys(self.stations, 0)
+        self.ready_at = dict.fromkeys(self.stations, 0)
         self.return_pending: set[str] = set()
         self.station = None
         self.reversed = False
@@ -188,12 +201,12 @@ class World:
         return self.lobby_turn >= self.ready_at[station]
 
     def statuses(self):
-        return frozenset(f"{station}:{'ready' if self.ready(station) else 'depleted'}" for station in STATIONS)
+        return frozenset(f"{station}:{'ready' if self.ready(station) else 'depleted'}" for station in self.stations)
 
     def offer_spotlight(self):
         if not self.spotlight_enabled:
             return None
-        ready = [station for station in STATIONS if self.ready(station)]
+        ready = [station for station in self.stations if self.ready(station)]
         if not ready:
             return None
         offer = Spotlight(self.spotlights.choice(ready), self.spotlight_count % 2)
@@ -203,25 +216,28 @@ class World:
     def leave_station(self):
         self.station = None
         self.pending_spotlight = None
+        self.prisoners = None
 
     def commit(self, actions, asleep, *, spotlight=None):
         self.leave_station()
         if any(asleep):
-            attempted = any(action in ENTRIES for action in actions)
+            attempted = any(action in self.entries for action in actions)
             outcome = Outcome("partner_asleep" if attempted else "waited", -0.25 if attempted else 0.0, False)
-        elif actions[0] != actions[1] or actions[0] not in ENTRIES:
+        elif actions[0] != actions[1] or actions[0] not in self.entries:
             outcome = Outcome("alone_failed", -0.25, False)
         else:
             station = actions[0].removeprefix("enter:")
             if self.ready(station):
                 self.station = station
+                if station == prisoners_choice.STATION:
+                    self.prisoners = prisoners_choice.Match()
                 if self.spotlight_enabled and spotlight is not None and spotlight.station == station:
                     self.pending_spotlight = spotlight
                 outcome = Outcome(f"entered:{station}", self.entry_reward, True)
             else:
                 outcome = Outcome("station_depleted", -0.25, False)
         self.lobby_turn += 1
-        for station in STATIONS:
+        for station in self.stations:
             if self.lobby_turn == self.ready_at[station]:
                 self.wins[station] = 0
                 self.return_pending.add(station)
@@ -241,6 +257,8 @@ class World:
         return frozenset(f"clutter:{mark}" for mark in marks)
 
     def trial(self, station, state=None):
+        if station == prisoners_choice.STATION:
+            raise ValueError("prisoners-choice uses simultaneous match rounds, not correct-action trials")
         informed, states, _ = ACTIVITIES[station]
         if state is None:
             state = self.scenes[station].choice(states)
@@ -324,10 +342,17 @@ class Turn:
     conversation: tuple[Exchange, ...] = ()
     spotlight: Spotlight | None = None
     practice_level: str | None = None
+    prisoners_round: prisoners_choice.Round | None = None
+    entry_options: int = 3
 
 
-def pair(seed, *, plasticity="baseline", curiosity="none", credit="relay", exploration="standard"):
-    return tuple(CooperativeBrain(MENUS, seed * 1009 + agent, plasticity=plasticity, curiosity=curiosity,
+def pair(seed, *, plasticity="baseline", curiosity="none", credit="relay", exploration="standard", prisoners=False):
+    menus = MENUS
+    if prisoners:
+        entries = (*ENTRIES, f"enter:{prisoners_choice.STATION}")
+        menus = (SIGNALS, entries, (*entries, "wait"), GROVE_ACTIONS, VAULT_ACTIONS, BENCH_ACTIONS,
+                 prisoners_choice.ACTIONS)
+    return tuple(CooperativeBrain(menus, seed * 1009 + agent, plasticity=plasticity, curiosity=curiosity,
                                   credit=credit, exploration=exploration)
                  for agent in range(2))
 
@@ -380,13 +405,13 @@ class Playground:
             ))
         return tuple(brain.witnessed_cues for brain in self.agents), tuple(credited)
 
-    def _converse(self, bases, asleep, *, informed=None):
+    def _converse(self, bases, asleep, *, informed=None, ticks=None):
         original = self.config.protocol == "original"
         speakers = tuple(not asleep[i] and (not original or informed is None or informed == i)
                          for i in range(2))
         exchanges = []
         ties = quiet = 0
-        for _ in range(1 if original else self.config.signal_ticks):
+        for _ in range(ticks if ticks is not None else (1 if original else self.config.signal_ticks)):
             cues = self._sense(bases, asleep)
             decisions = [self._choose(i, cues[i], SIGNALS) if speakers[i] else (None, 0, 0) for i in range(2)]
             signals = tuple(decision[0] for decision in decisions)
@@ -405,6 +430,8 @@ class Playground:
                      for brain, base, sleeping in zip(self.agents, bases, asleep))
 
     def _activity(self, station, number, asleep, starts, *, persistent=True, public_actor=None):
+        if station == prisoners_choice.STATION:
+            return self._prisoners_round(number, asleep, starts, persistent=persistent)
         trial = self.world.trial(station)
         receiver = 1 - trial.informed
         bases = trial.cues()
@@ -430,13 +457,64 @@ class Playground:
                     tie_breaks=ties + tied_action, quiet=quiet + quiet_action,
                     credit=credit, witnessed=witnessed, witnessed_credit=watched_credit, conversation=conversation)
 
+    def _prisoners_round(self, number, asleep, starts, *, persistent):
+        if not self.config.prisoners_choice:
+            raise ValueError("prisoners-choice is not enabled")
+        if any(asleep):
+            for brain in self.agents:
+                brain.eligibility.clear()
+            return Turn(number, prisoners_choice.STATION, Outcome("prisoners_waiting", 0.0, False), asleep, starts)
+        if self.world.prisoners is None:
+            self.world.prisoners = prisoners_choice.Match()
+        match = self.world.prisoners
+        bases = tuple(cue | self.world.clutter(prisoners_choice.STATION, player)
+                      for player, cue in enumerate(match.observations()))
+        conversation, ties, quiet = self._converse(bases, asleep, ticks=1)
+        cues = self._sense(bases, asleep)
+        decisions = tuple(self._choose(player, cues[player], prisoners_choice.ACTIONS) for player in range(2))
+        actions = tuple(decision[0] for decision in decisions)
+        result = match.resolve(actions, conversation[0].signals, conversation[0].heard)
+        event = ("prisoners_no_action" if None in actions else
+                 "prisoners_mutual_cooperate" if actions == ("cooperate", "cooperate") else
+                 "prisoners_mutual_betray" if actions == ("betray", "betray") else "prisoners_single_betray")
+        credit = []
+        for player, brain in enumerate(self.agents):
+            brain.receive_outcome(event)
+            brain.environment_cues |= frozenset({
+                f"previous:self:{actions[player] or 'no-action'}",
+                f"previous:other:{actions[1 - player] or 'no-action'}",
+                f"previous:points:self:{result.points[player]}",
+                f"previous:points:other:{result.points[1 - player]}",
+            })
+            if self.plastic[player] and not self.random_policy:
+                brain.feedback(float(result.points[player]), terminal=True)
+                credit.append(float(result.points[player]))
+            else:
+                credit.append(None)
+        if result.completed_match:
+            if persistent:
+                self.world.wins[prisoners_choice.STATION] += 1
+                if self.world.wins[prisoners_choice.STATION] == 6:
+                    self.world.ready_at[prisoners_choice.STATION] = (
+                        self.world.lobby_turn + self.world.depletion_turns
+                    )
+                self.world.leave_station()
+            else:
+                self.world.prisoners = None
+        return Turn(number, prisoners_choice.STATION,
+                    Outcome(event, sum(result.points) / 2, False), asleep, starts,
+                    result.signals, result.heard, actions, cues, conversation[0].observations,
+                    tie_breaks=ties + sum(decision[1] for decision in decisions),
+                    quiet=quiet + sum(decision[2] for decision in decisions), credit=tuple(credit),
+                    conversation=conversation, prisoners_round=result)
+
     def _introduction(self, number, asleep, starts, informed):
-        target = self.world.spotlights.choice(STATIONS)
-        public = frozenset({"station:lobby", "partner:awake", *(f"{station}:ready" for station in STATIONS)})
+        target = self.world.spotlights.choice(self.world.stations)
+        public = frozenset({"station:lobby", "partner:awake", *(f"{station}:ready" for station in self.world.stations)})
         bases = tuple(public | {f"spotlight:{target}"} if i == informed else public for i in range(2))
         conversation, ties, quiet = self._converse(bases, asleep)
         cues = self._sense(bases, asleep)
-        decisions = tuple(self._choose(i, cues[i], ENTRIES) for i in range(2))
+        decisions = tuple(self._choose(i, cues[i], self.world.entries) for i in range(2))
         actions = tuple(decision[0] for decision in decisions)
         success = all(action == f"enter:{target}" for action in actions)
         outcome = Outcome("practice_coordinated" if success else "practice_mismatch",
@@ -457,13 +535,14 @@ class Playground:
                           for i, base in enumerate(bases))
         conversation, ties, quiet = self._converse(bases, asleep)
         after = self._sense(bases, asleep)
-        menus = tuple(WAITING_ENTRIES if asleep[1 - i] else ENTRIES for i in range(2))
+        menus = tuple((*self.world.entries, "wait") if asleep[1 - i] else self.world.entries for i in range(2))
         choices = [self._choose(i, after[i], menus[i]) if not asleep[i] else (None, 0, 0) for i in range(2)]
         actions = tuple(item[0] for item in choices)
-        ready = sum(self.world.ready(station) for station in STATIONS)
-        attempted = actions[0].removeprefix("enter:") if actions[0] in ENTRIES else None
+        ready = sum(self.world.ready(station) for station in self.world.stations)
+        attempted = actions[0].removeprefix("enter:") if actions[0] in self.world.entries else None
         recovered = attempted in self.world.return_pending
-        depleted = sum(action in ENTRIES and not self.world.ready(action.removeprefix("enter:")) for action in actions)
+        depleted = sum(action in self.world.entries and not self.world.ready(action.removeprefix("enter:"))
+                       for action in actions)
         outcome = self.world.commit(actions, asleep, spotlight=spotlight)
         if outcome.success:
             self.world.return_pending.discard(attempted)
@@ -478,7 +557,7 @@ class Playground:
                     quiet=quiet + sum(item[2] for item in choices), credit=credit,
                     witnessed=witnessed, witnessed_credit=watched_credit,
                     recovered_entry=outcome.success and recovered, depleted_attempts=depleted,
-                    conversation=conversation, spotlight=spotlight)
+                    conversation=conversation, spotlight=spotlight, entry_options=len(self.world.entries))
 
     def _step(self, number, *, station=None, public_actor=None):
         starts = tuple(
@@ -505,6 +584,8 @@ class Playground:
                 return self._introduction(number, asleep, starts, public_actor)
             return self._activity(station, number, asleep, starts, persistent=False, public_actor=public_actor)
         interrupted = None
+        if self.world.station == prisoners_choice.STATION:
+            return self._prisoners_round(number, asleep, starts, persistent=True)
         if self.world.station is not None and any(asleep):
             interrupted = self.world.station
             self.world.leave_station()
@@ -524,7 +605,7 @@ class Playground:
         self.world.reversed = False
         practiced = idle = 0
         while practiced < self.config.warmup_rounds:
-            station = STATIONS[(practiced // 15) % len(STATIONS)]
+            station = self.world.stations[(practiced // 15) % len(self.world.stations)]
             turn = self._step(len(self.warmup_history), station=station)
             self.warmup_history.append(turn)
             if turn.station == station:
@@ -534,6 +615,7 @@ class Playground:
                 idle += 1
                 if idle > self.config.sleep_every + self.config.sleep_turns:
                     raise ValueError("sleep schedule leaves no shared awake time for staged practice")
+        self.world.prisoners = None
         return self.warmup_history
 
     def basic_training(self):
@@ -545,10 +627,15 @@ class Playground:
         raw_traits = self.world.raw_traits
         try:
             self.world.reversed = False
-            for level, station in BASIC_TRAINING_STAGES:
+            stages = BASIC_TRAINING_STAGES
+            if self.config.prisoners_choice:
+                stages = (*stages[:-1], ("mutual", prisoners_choice.STATION), stages[-1])
+            for level, station in stages:
                 self.world.raw_traits = level == "raw-private"
                 practiced = idle = 0
                 budget = self.config.basic_training_rounds * (2 if level == "public" else 1)
+                if station == prisoners_choice.STATION:
+                    budget *= prisoners_choice.ROUNDS
                 while practiced < budget:
                     actor = practiced % 2 if level in ("public", "partner-introduction") else None
                     turn = self._step(len(self.warmup_history), station=station, public_actor=actor)

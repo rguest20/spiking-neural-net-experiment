@@ -3,6 +3,7 @@
 from collections import Counter, deque
 from copy import deepcopy
 from dataclasses import replace
+from . import prisoners_choice
 
 from .playground import ACTIVITIES, CONDITIONS, ENTRIES, SIGNALS, STATIONS, Channel, Playground, Rules, World, pair
 
@@ -17,7 +18,7 @@ def game(seed, config, *, condition="normal", rules=None, agents=None, frozen=Fa
     fresh = agents is None
     if agents is None:
         agents = pair(seed, plasticity=config.plasticity, curiosity=config.curiosity,
-                      credit=config.credit, exploration=config.exploration)
+                      credit=config.credit, exploration=config.exploration, prisoners=config.prisoners_choice)
     else:
         for brain in agents:
             brain.eligibility.clear()
@@ -25,7 +26,8 @@ def game(seed, config, *, condition="normal", rules=None, agents=None, frozen=Fa
             brain.lattice.reset_activity()
     return Playground(
         World(seed, rules or Rules.generate(seed), raw_traits=config.raw_traits, heldout=heldout,
-              rewards=config.rewards, spotlight=config.spotlight, depletion_turns=config.depletion_turns),
+              rewards=config.rewards, spotlight=config.spotlight, depletion_turns=config.depletion_turns,
+              prisoners=config.prisoners_choice),
         agents, Channel(condition, seed + 401),
         config=config, plastic=(not frozen, not frozen and condition != "stable"),
         watch=condition != "no-observation", random_policy=condition == "random",
@@ -48,7 +50,7 @@ def score(turns):
     spotlight = [(turn, turn.spotlight) for turn in eligible if turn.spotlight is not None]
     return {
         "rounds": len(turns), "lobby": len(lobby), "eligible": len(eligible), "entries": len(entries),
-        "expected": sum(t.ready / 9 for t in eligible),
+        "expected": sum(t.ready / t.entry_options ** 2 for t in eligible),
         "matched_depleted": outcomes["station_depleted"], "depleted": sum(t.depleted_attempts for t in lobby),
         "mismatches": outcomes["alone_failed"], "asleep_attempts": outcomes["partner_asleep"],
         "waited": sum(t.actions.count("wait") for t in lobby),
@@ -71,7 +73,8 @@ def score(turns):
         "spotlight_listener": sum(turn.actions[1 - offer.informed] == f"enter:{offer.station}" for turn, offer in spotlight),
         "spotlight_earned": sum(bool(turn.outcome.spotlight_bonus) for turn in turns),
         "reward": sum(t.outcome.reward for t in turns),
-        "activity_reward": sum(t.outcome.reward for t in turns if t.station in STATIONS),
+        "activity_reward": sum(t.outcome.reward for t in turns
+                               if t.station in (*STATIONS, prisoners_choice.STATION)),
         "base_activity_reward": (
             sum(outcomes[event] for event in ("food_shared", "door_open", "sorted_ok"))
             - sum(outcomes[event] for event in ("sick", "door_locked", "sorted_wrong"))
@@ -114,10 +117,45 @@ def summary(label, turns):
     result = score(turns)
     spotlight = (f"; spotlight {result['spotlight_entries']}/{result['spotlight_offers']}, "
                  f"bonuses {result['spotlight_earned']}" if result["spotlight_offers"] else "")
+    prisoners = (f"; {prisoners_summary(turns)}" if any(t.prisoners_round is not None for t in turns) else "")
     return (f"{label}: lobby {fraction(result['entries'], result['eligible'])} "
             f"(uniform expected {result['expected']:.1f}); {performance(result)}; "
             f"reward {result['reward']:+.2f} ({result['reward'] / max(1, len(turns)):+.3f}/turn, "
-            f"activities {result['activity_reward']:+.2f}, base activities {result['base_activity_reward']:+d}){spotlight}")
+            f"activities {result['activity_reward']:+.2f}, base activities {result['base_activity_reward']:+d})"
+            f"{spotlight}{prisoners}")
+
+
+def prisoners_summary(turns, *, label="prisoners-choice"):
+    rounds = [turn.prisoners_round for turn in turns if turn.prisoners_round is not None]
+    completed = [result for result in rounds if result.completed_match]
+    points = tuple(sum(result.points[player] for result in rounds) for player in range(2))
+    means = tuple(f"{sum(result.totals[player] for result in completed) / len(completed):.2f}"
+                  if completed else "n/a" for player in range(2))
+    outcomes = Counter(result.actions for result in rounds)
+    wins = tuple(sum(result.totals[player] > result.totals[1 - player] for result in completed)
+                 for player in range(2))
+    ties = sum(result.totals[0] == result.totals[1] for result in completed)
+    return (f"{label}: {len(completed)} completed matches, {len(rounds)} played rounds; points A {points[0]}, "
+            f"B {points[1]}; mean per completed 3-round match A {means[0]}, B {means[1]} (maximum 9 each); "
+            f"wins A {wins[0]}, B {wins[1]}, ties {ties}; "
+            f"both cooperate {outcomes['cooperate', 'cooperate']}, "
+            f"both betray {outcomes['betray', 'betray']}, "
+            f"A betrays/B cooperates {outcomes['betray', 'cooperate']}, "
+            f"A cooperates/B betrays {outcomes['cooperate', 'betray']}, "
+            f"no-action rounds {sum(None in result.actions for result in rounds)}")
+
+
+def prisoners_probe(seed, config, rules, agents, mode, *, random_policy=False):
+    probe = game(seed, config, rules=rules, condition=mode, agents=deepcopy(agents), frozen=True, heldout=True)
+    probe.random_policy = random_policy
+    turns = []
+    for _ in range(12):
+        for brain in probe.agents:
+            brain.reset_perception()
+        for _ in range(prisoners_choice.ROUNDS):
+            turns.append(probe._activity(prisoners_choice.STATION, len(turns), (False, False), (False, False),
+                                         persistent=False))
+    return prisoners_summary(turns, label=f"frozen prisoners-choice {mode}")
 
 
 def details(turns, agents):
@@ -171,7 +209,8 @@ def _probe_stream(brain, base, menu, stream, rng_state, random_policy):
 
 def balanced(seed, agents, config, rules, *, season=True, mode="normal", random_policy=False, lexicon=False):
     """Parallel frozen probes with matched scenes and explicit token interventions."""
-    world = World(seed, rules, raw_traits=config.raw_traits, heldout=True, rewards=config.rewards)
+    world = World(seed, rules, raw_traits=config.raw_traits, heldout=True, rewards=config.rewards,
+                  prisoners=config.prisoners_choice)
     world.reversed = season
     channel = Channel(mode, seed + 401)
     learners = deepcopy(agents)
@@ -294,7 +333,7 @@ def dominant_label(counts):
     return f"{'/'.join(sorted(leaders))} {maximum}/{counts.total()}"
 
 
-def lobby_intervention(seed, agents, turns, *, random_policy=False, limit=48):
+def lobby_intervention(seed, agents, turns, *, random_policy=False, limit=48, entries=ENTRIES):
     learners = deepcopy(agents)
     changes, total = [0, 0], 0
     listener_changes, listener_trials = 0, 0
@@ -306,12 +345,13 @@ def lobby_intervention(seed, agents, turns, *, random_policy=False, limit=48):
             brain.rng.seed(seed + turn.number * 2 + i)
             base = frozenset(mark for mark in turn.observations[i] if not mark.startswith("heard:"))
             start = brain.rng.getstate()
-            status = tuple(station for station in STATIONS if f"{station}:ready" in base)
+            status = tuple(entry.removeprefix("enter:") for entry in entries
+                           if f"{entry.removeprefix('enter:')}:ready" in base)
             emissions.setdefault((i, status), Counter())[turn.signals[i]] += 1
             decisions = set()
             for token in (*range(4), None):
                 pulse = {f"heard:{token}"} if token is not None else set()
-                action = _frozen_choice(brain, base | pulse, ENTRIES, rng_state=start,
+                action = _frozen_choice(brain, base | pulse, entries, rng_state=start,
                                         random_policy=random_policy)[0]
                 replies.setdefault((i, token), Counter())[action] += 1
                 decisions.add(action)
@@ -323,8 +363,8 @@ def lobby_intervention(seed, agents, turns, *, random_policy=False, limit=48):
             masked = frozenset(mark for mark in cue if not mark.startswith("saw:"))
             if masked != cue:
                 witnessed[i] += 1
-                before = _frozen_choice(brain, cue, ENTRIES, rng_state=start, random_policy=random_policy)[0]
-                after = _frozen_choice(brain, masked, ENTRIES, rng_state=start, random_policy=random_policy)[0]
+                before = _frozen_choice(brain, cue, entries, rng_state=start, random_policy=random_policy)[0]
+                after = _frozen_choice(brain, masked, entries, rng_state=start, random_policy=random_policy)[0]
                 witness_changes[i] += before != after
     lines = []
     for i, name in enumerate("AB"):
@@ -348,7 +388,8 @@ def trace_lines(turns):
     examples = set()
     lines = []
     for turn in turns:
-        key = (turn.station, turn.outcome.event, turn.asleep, any(turn.sleep_start))
+        key = (turn.station, turn.outcome.event, turn.asleep, any(turn.sleep_start),
+               turn.prisoners_round.number if turn.prisoners_round is not None else None)
         if key in examples:
             continue
         examples.add(key)
@@ -363,7 +404,12 @@ def trace_lines(turns):
         for i, name in enumerate("AB"):
             lines.append(f"  {name} task cue {sorted(turn.observations[i])} | act {turn.actions[i]} | "
                          f"witnessed {sorted(turn.witnessed[i])}, updated {turn.witnessed_credit[i]}")
-        lines.append(f"  {turn.outcome.event} reward {turn.outcome.reward:+g}; delivered credit {turn.credit}")
+        reward_label = "mean point reward" if turn.prisoners_round is not None else "reward"
+        lines.append(f"  {turn.outcome.event} {reward_label} {turn.outcome.reward:+g}; delivered credit {turn.credit}")
+        if turn.prisoners_round is not None:
+            result = turn.prisoners_round
+            lines.append(f"  prisoners round {result.number}/3: points {result.points}, "
+                         f"match totals {result.totals}, completed {result.completed_match}")
     return lines
 
 
@@ -387,7 +433,8 @@ def spotlight_probe(seed, config, rules, agents, mode, *, random_policy=False):
         turns.append(sim._lobby(number, awake, awake))
     result = score(turns)
     total = result["spotlight_offers"]
-    interventions = lobby_intervention(seed, sim.agents, turns, random_policy=random_policy, limit=96)
+    interventions = lobby_intervention(seed, sim.agents, turns, random_policy=random_policy, limit=96,
+                                       entries=config.entries)
     listener = next((line for line in interventions if line.startswith("spotlight listener")),
                     "spotlight listener commitment changed by token substitution: 0/0")
     return (f"fixed-ready spotlight {mode}: matched {result['spotlight_entries']}/{total}; "
@@ -400,7 +447,7 @@ def run_condition(seed, config, condition, *, trace=False, reference=None, froze
     if condition == "stable" and reference is None:
         reference, _, _ = run_condition(seed, config, "normal")
     agents = (pair(seed, plasticity=config.plasticity, curiosity=config.curiosity,
-                   credit=config.credit, exploration=config.exploration)[0],
+                   credit=config.credit, exploration=config.exploration, prisoners=config.prisoners_choice)[0],
               deepcopy(reference.agents[1])) if condition == "stable" else None
     simulator = game(seed, config, condition=condition, agents=agents, frozen=frozen_only)
     if frozen_only:
@@ -423,12 +470,19 @@ def run_condition(seed, config, condition, *, trace=False, reference=None, froze
     if config.basic_training_rounds and simulator.warmup_history:
         levels = dict.fromkeys(turn.practice_level for turn in simulator.warmup_history)
         lines = ["basic training (external fixed curriculum; no mastery gate):"] + [
+            prisoners_summary([turn for turn in simulator.warmup_history if turn.practice_level == level],
+                              label=level) if level == f"mutual:{prisoners_choice.STATION}" else
             f"{level}: {sum(turn.outcome.success for turn in simulator.warmup_history if turn.practice_level == level)}"
             f"/{sum(turn.station != 'warmup' for turn in simulator.warmup_history if turn.practice_level == level)}"
             for level in levels
         ]
     lines += [summary("first 200", first), summary("final 200", last), summary("all rounds", turns)]
     lines += details(turns, simulator.agents)
+    if config.prisoners_choice:
+        lines.append(prisoners_summary(turns))
+        for channel_mode in dict.fromkeys((mode, "normal", "mute-a", "mute-b", "disconnected", "shuffled")):
+            lines.append(prisoners_probe(seed + 60_000, config, simulator.world.rules, simulator.agents,
+                                         channel_mode, random_policy=simulator.random_policy))
     if not frozen_only:
         lines += [summary("grove reversal, last pre-change", turns[max(0, len(turns)//2 - 200):len(turns)//2]),
                   summary("grove reversal, first post-change", turns[len(turns)//2:len(turns)//2 + 200]),
@@ -457,17 +511,20 @@ def run_condition(seed, config, condition, *, trace=False, reference=None, froze
             for ablation in ("mute-a", "mute-b", "disconnected", "shuffled"):
                 ablated = balanced(seed + 20_000, warmup_agents, config, rules, season=False, mode=ablation)
                 lines.append(f"post-warmup {ablation} balanced (old grove rule): {performance(ablated)}")
-    lines += lobby_intervention(seed, simulator.agents, full, random_policy=random_policy)
+    lines += lobby_intervention(seed, simulator.agents, full, random_policy=random_policy, entries=config.entries)
     lines += lexicon_lines(result)
     if config.spotlight:
         lines.append(spotlight_probe(seed + 50_000, config, rules, simulator.agents, mode,
                                      random_policy=random_policy))
     if condition in {"normal", "mutual", "disconnected"}:
         if not frozen_only:
-            initial = balanced(seed + 20_000, pair(seed, plasticity=config.plasticity, curiosity=config.curiosity,
-                                                 credit=config.credit, exploration=config.exploration),
-                               config, rules)
+            initial_agents = pair(seed, plasticity=config.plasticity, curiosity=config.curiosity,
+                                  credit=config.credit, exploration=config.exploration,
+                                  prisoners=config.prisoners_choice)
+            initial = balanced(seed + 20_000, initial_agents, config, rules)
             lines.append(f"untrained frozen balanced: {performance(initial)}")
+            if config.prisoners_choice:
+                lines.append("untrained " + prisoners_probe(seed + 60_000, config, rules, initial_agents, mode))
             before = balanced(seed + 20_000, pre_agents, config, rules, season=False, lexicon=True)
             after = balanced(seed + 20_000, simulator.agents, config, rules, season=False)
             lines += [f"midpoint frozen: {performance(before)}; final with old grove rule: {performance(after)}"]
@@ -608,9 +665,9 @@ def swap(seeds, config, *, budget, rules_seed, different=False):
     return references, adapted, lines
 
 
-def individual_stations(seed, config, *, condition="normal"):
+def individual_stations(seed, config, *, condition="normal", trace=False):
     lines = []
-    for station in STATIONS:
+    for station in config.stations:
         simulator = game(seed, config, condition=condition)
         for turn in range(config.rounds):
             simulator.world.reversed = turn >= config.rounds // 2
@@ -621,6 +678,14 @@ def individual_stations(seed, config, *, condition="normal"):
                 if config.sleep_every and turn > 0 and turn % config.sleep_every == offset:
                     if simulator.plastic[i] and not simulator.random_policy:
                         simulator.agents[i].sleep()
+        if station == prisoners_choice.STATION:
+            lines.append(prisoners_summary(simulator.history, label=f"isolated {station}"))
+            if trace:
+                lines += trace_lines(simulator.history)
+            for mode in dict.fromkeys((condition, "normal", "mute-a", "mute-b", "disconnected", "shuffled")):
+                lines.append(prisoners_probe(seed + 60_000, config, simulator.world.rules, simulator.agents, mode,
+                                             random_policy=simulator.random_policy))
+            continue
         result = balanced(seed + 20_000, simulator.agents, config, simulator.world.rules,
                           mode=condition, random_policy=simulator.random_policy, lexicon=True)
         name = f"isolated {station}"
@@ -650,7 +715,7 @@ def run_cli(args, config):
                 continue
             if args.station_only:
                 if condition != "stable":
-                    print("\n".join(individual_stations(seed, config, condition=condition)), flush=True)
+                    print("\n".join(individual_stations(seed, config, condition=condition, trace=args.trace)), flush=True)
                 else:
                     print("Stable partner control requires free play.", flush=True)
                 continue

@@ -712,7 +712,7 @@ The guard is calibrated to the existing supervised sign circuit, where the paire
 
 ## Multi-agent playground
 
-Two independent brains share a lobby, a foraging grove, a key vault and an inspection bench. Each has its own lattice, synapses, eligibility, initialization, exploration RNG and sleep clock. A sees the grove species and bench pair. B sees the vault rune. The agents exchange the same four initially arbitrary tokens. They can also remain silent. The simulator delivers the public result of an action and the shared reward.
+Two independent brains share a lobby, a foraging grove, a key vault and an inspection bench. Each has its own lattice, synapses, eligibility, initialization, exploration RNG and sleep clock. A sees the grove species and bench pair. B sees the vault rune. The agents exchange the same four initially arbitrary tokens. They can also remain silent. The simulator delivers the public result of an action and the shared reward at these cooperative stations. An opt-in prisoners-choice station instead supplies individual points.
 
 ```sh
 python3 -m experiments.games playground --seeds 17 29 --trace
@@ -727,15 +727,16 @@ python3 -m experiments.games all --seeds 17 --rounds 40
 
 | Option | Effect |
 | --- | --- |
-| `--rounds N` | 1,200 training turns per seed by default. A turn is one lobby negotiation or one activity. Failed attempts and sleep turns advance the clock. |
-| `--warmup-rounds N` | Zero by default. Before free play, the same pair practices in rotating blocks of 15 activities per station, without lobby entry or depletion. Sleeping turns advance the same clock but do not count as practice; 450 activities give each station 150. The grove uses its initial rule during practice. |
-| `--basic-training [N]` | Opt-in fixed curriculum before free choice; bare flag uses 150. Public station practice gives each agent N attempts, followed by N private attempts per station, N raw bench attempts and N partner-introduction attempts: 11N practice turns, plus sleep interruptions. Cannot combine with staged warmup, frozen-only runs or station-only runs. |
+| `--rounds N` | 1,200 training turns per seed by default. A turn is one lobby negotiation or one activity (one prisoner round when enabled). Failed attempts and sleep turns advance the clock. |
+| `--warmup-rounds N` | Zero by default. Before free play, the same pair practices in rotating blocks of 15 activities per enabled station, without lobby entry or depletion. Sleeping turns advance the same clock but do not count as practice; with the default three stations, 450 activities give each 150. The grove uses its initial rule during practice. |
+| `--basic-training [N]` | Opt-in fixed curriculum before free choice; bare flag uses 150. Public station practice gives each agent N attempts, followed by N private attempts per station, N raw bench attempts and N partner-introduction attempts: 11N practice turns, plus sleep interruptions. Enabling prisoners choice adds N three-round matches, making 14N practice turns. Cannot combine with staged warmup, frozen-only runs or station-only runs. |
 | `--depletion-turns N` | A depleted station recovers after 12 lobby turns by default; this can be changed independently of practice. |
 | `--signal-ticks N` | Three simultaneous, two-way channel ticks per turn by default. Set one tick to test a single exchange with input traces still available across turns. |
 | `--protocol original` | Use one simultaneous exchange in the lobby and one signal from the agent with the private cue at each station. The two-way conversation stays the default. |
 | `--plasticity MODE` | Selects the cooperative learner's credit-assignment rules. Existing modes retain their behavior; additional experimental modes are `symmetric`, `covariance` and `value`. Value plasticity requires action-centered credit. |
 | `--rewards SCHEME` | `task-outcome` (default) makes entry neutral and charges 0.20 for a missed safe patch. `legacy` restores the +0.25 entry reward and neutral misses. `neutral-entry` and `missed-harvest` isolate one change each. |
-| `--spotlight` | One awake agent sees a private cue highlighting a randomly chosen ready station. A productive completion there earns a shared +0.25 bonus. |
+| `--spotlight` | One awake agent sees a private cue highlighting a randomly chosen ready station. A productive completion at a cooperative station earns a shared +0.25 bonus; prisoner points remain unchanged. |
+| `--prisoners-choice` | Add a fourth station with three-round simultaneous cooperate/betray matches and individual points. Disabled by default. Match payoffs receive no spotlight or legacy intrinsic bonus. |
 | `--condition NAME` | `normal`, `disconnected`, `shuffled`, `no-observation`, `stable`, `mutual`, `random` or `controls`. Normal already has mutual adaptation. In stable, a fresh A learns with the B from that seed's normal run frozen. |
 | `--sleep-every N --sleep-turns N --sleep-offsets A B` | Every 16 turns by default, first at turn 16 for A and turn 8 for B. Sleep lasts two turns. A period of zero disables sleep. |
 | `--stranger-swap --recovery-rounds N --rules-seed N` | Train independent pairs under shared rules from seed 910. Clone and exchange partners, adapt for 1,200 turns by default, then repeat with the reunited originals. |
@@ -748,6 +749,125 @@ python3 -m experiments.games all --seeds 17 --rounds 40
 | `--frozen` | Skip practice and use fixed weights throughout the run. Normal training already includes frozen probes and channel ablations. Seeded ordering resolves exact tied motor drives. |
 | `--station-only` | Practice each station with a fresh pair and no lobby or depletion. Sleep consolidation still runs at the configured offsets. These isolated trials omit turn occupancy during sleep. |
 | `--trace` | Show sample observations at signaling and commitment, token deliveries, actions, consequences, feedback and sleep. Each agent receives only its own observations. |
+
+### Prisoners choice: declarations and competing individual objectives
+
+```sh
+python3 -m experiments.games playground --prisoners-choice --basic-training 10 \
+  --rounds 1200 --plasticity combined --seeds 17 29 47 59 --trace
+python3 -m experiments.games playground --prisoners-choice --station-only \
+  --rounds 1200 --plasticity combined --seeds 17 29 --trace
+python3 -m experiments.games playground --prisoners-choice --basic-training 10 \
+  --rounds 1200 --plasticity combined --seeds 17 29 47 59 --condition disconnected
+```
+
+Both agents enter `prisoners-choice` through the same freely selected lobby menu
+as the other stations. Each match lasts three played rounds. In each round,
+both independently choose one arbitrary utterance (or silence), receive only
+the channel-delivered partner utterance, and then independently commit to
+`cooperate` or `betray`. Neither sees the other's current choice before both
+have committed. There is exactly one simultaneous declaration exchange per
+round, regardless of `--signal-ticks` or the legacy role-directed protocol.
+
+| A's action | B's action | A's points | B's points |
+| --- | --- | ---: | ---: |
+| Cooperate | Cooperate | 1 | 1 |
+| Betray | Cooperate | 3 | 0 |
+| Cooperate | Betray | 0 | 3 |
+| Betray | Betray | 0 | 0 |
+
+Each brain receives **its own points** as terminal feedback after each round.
+Scores accumulate over the three rounds; there is no additional match-end
+reward, cooperation bonus, lying penalty, reward sharing or credit from the
+opponent's payoff. The utterances have no predefined intention labels:
+truthfulness, promises or trust cannot be inferred merely from a token.
+Zero points remain zero, not an added punishment. Existing local learning
+mechanisms may still adjust synapses in response to their prediction error.
+The generic turn/reward telemetry stores the mean of the two point awards
+for diagnostic aggregation only; it is never broadcast as shared feedback.
+
+Agents observe round number, the scoreboard and raw previous choices and
+points. They receive the raw result after the final round too. The environment
+owns this score ledger and last-outcome display; these are explicit sensory
+scaffolding, **not evidence of acquired neural episodic memory**. The brains
+do not receive the payoff table, a strategy, inferred intentions or a partner's
+undelivered signals. Action selection and any learned signal conventions
+remain in their separate neural controllers.
+
+Sleep pauses an unfinished free-play match without choices or points; the same
+match resumes when both agents are awake. After round three, players return
+to the lobby. Six completed matches deplete the station for the configured
+lobby cooldown, irrespective of the actions or scores. A quiet motor output
+is explicitly recorded as a no-action round with zero points for both, never
+silently converted to cooperate or betray.
+
+With this option enabled, basic training adds N complete three-round matches
+before partner introduction: **14N** played practice turns rather than 11N,
+plus sleep interruptions. Staged warmup rotates over all four stations in
+15-round blocks, so its budget now includes prisoner rounds; a final partial
+practice match is not continued into free play. `--rounds` remains an
+environment-turn budget, not a guarantee of that many matches. Uniform lobby
+coordination uses `ready_count / 16` with four available entry actions; the
+three-station default retains `ready_count / 9` and its original initialization.
+
+Reports keep competitive points separate from the three cooperative accuracy
+measures. They show played rounds, completed matches, each player's points
+and completed-match mean (maximum nine per player), wins/ties, mutual
+cooperation, unilateral betrayal, mutual betrayal and no-actions. Frozen
+probes play twelve complete matches with normal, `mute-a`, `mute-b`,
+disconnected and shuffled channels on cloned fixed-weight agents, resetting
+transient perception at the start of each match. Untrained frozen baselines
+are also reported. Muting
+declarations does not hide public action outcomes. Existing stranger recovery
+thresholds still concern the original cooperative tasks, not a fabricated
+"correct action" for this competitive game.
+
+This addition implements an environment, not a cooperation strategy.
+High individual scores can result from exploitation; mutual betrayal yields
+zero for both. Cooperation, meaningful declarations, strategic planning and
+communication-dependent improvement must be measured rather than assumed.
+
+#### Initial fixed-budget checks
+
+The connected and disconnected commands above were run on all four seeds
+with `--basic-training 10 --rounds 1200 --plasticity combined`, default sleep,
+no spotlight and no other learning interventions. Each run had 140 played
+practice turns (30 prisoner rounds), then 1,200 free-play environment turns.
+These were checks of the new environment, not a search for optimal strategies.
+
+| Training channel / seed | Free-play completed matches | Mutual cooperation / played prisoner rounds | Free-play points A / B | Final frozen connected mean points per match A / B |
+| --- | ---: | ---: | ---: | ---: |
+| Normal / 17 | 155 | 0/465 | 15 / 501 | 0 / 0 |
+| Normal / 29 | 106 | 3/318 | 6 / 549 | 0 / 3 |
+| Normal / 47 | 0 | 0/0 | 0 / 0 | 3 / 0 |
+| Normal / 59 | 162 | 365/486 | 374 / 716 | 0 / 6 |
+| Disconnected / 17 | 156 | 7/468 | 10 / 772 | 0 / 0 |
+| Disconnected / 29 | 159 | 0/477 | 234 / 12 | 0 / 0 |
+| Disconnected / 47 | 60 | 0/180 | 249 / 0 | 3 / 0 |
+| Disconnected / 59 | 156 | 461/468 | 473 / 470 | 3 / 3 |
+
+For connected-trained seed 29, muting B reduced the frozen mean from 0/3 to
+0/0; muting A retained 0/3, and shuffling gave 0/3.25. This is at most
+signal-sensitive **exploitation**, not evidence of honest declarations or
+token-specific meanings. Connected-trained seed 47 gave 3/0 under either
+mute and disconnection, and 5.75/0 with shuffled tokens. Seeds 17 and 59
+retained their respective 0/0 and 0/6 means under every channel ablation.
+None of the connected-trained pairs mutually cooperated in the final frozen
+matches. Seed 47 never autonomously returned to this station after practice.
+
+Untrained frozen connected means were 9/0, 2.58/3.83, 3/3 and 0/4.75 for
+17, 29, 47 and 59 respectively, identical with disconnection. In particular,
+untrained seed 47 already mutually cooperated on all 36 probe rounds.
+Disconnected-trained seed 59 also cooperated on all 36 final frozen rounds,
+so that result does not establish a need for communication. Initialization,
+independent habits and training noise are important confounds. These twelve
+probe matches per pair are not twelve independent training seeds.
+
+The software tests pass; learning useful mutual cooperation and meaningful
+declarations remains unresolved. No strategic planner or new neural learning
+mechanism was added. Longer fixed-budget practice, matched partner swaps and
+final-pulse substitutions are reasonable next controls; no trust, transfer
+to harder games or general partner understanding is claimed here.
 
 ### Learning mechanisms and experimental boundaries
 
