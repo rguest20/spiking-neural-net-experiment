@@ -47,6 +47,10 @@ def main():
                          help="privately highlight one ready station with a completion bonus")
     options.add_argument("--prisoners-choice", action="store_true",
                          help="add a competitive station with three-round cooperate/betray matches")
+    options.add_argument("--prisoners-signal-ticks", type=int, default=1,
+                         help="simultaneous exchanges before each prisoner choice (default 1)")
+    options.add_argument("--prisoners-feedback", choices=("round", "match"), default="round",
+                         help="credit individual points each round or the total once at match end")
     options.add_argument("--condition", choices=(*CONDITIONS, "controls"), default="normal")
     options.add_argument("--sleep-every", type=int, default=16, help="environment turns between sleeps (0 disables)")
     options.add_argument("--sleep-turns", type=int, default=2, help="duration of each sleep")
@@ -71,7 +75,8 @@ def main():
             config = Config(args.rounds, args.sleep_every, args.sleep_turns, tuple(args.sleep_offsets),
                             args.raw_traits, args.intrinsic, args.signal_ticks, args.protocol, args.plasticity,
                             args.rewards, args.spotlight, args.warmup_rounds, args.depletion_turns, args.curiosity,
-                            args.credit, args.exploration, args.basic_training_rounds, args.prisoners_choice)
+                            args.credit, args.exploration, args.basic_training_rounds, args.prisoners_choice,
+                            args.prisoners_signal_ticks, args.prisoners_feedback)
         except ValueError as error:
             parser.error(str(error))
         if args.stranger_swap and (

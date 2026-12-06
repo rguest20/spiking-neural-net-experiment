@@ -53,6 +53,8 @@ class Config:
     exploration: str = "standard"
     basic_training_rounds: int = 0
     prisoners_choice: bool = False
+    prisoners_signal_ticks: int = 1
+    prisoners_feedback: str = "round"
 
     @property
     def stations(self):
@@ -65,8 +67,10 @@ class Config:
     def __post_init__(self):
         if self.rounds < 1 or self.sleep_every < 0 or self.sleep_turns < 1:
             raise ValueError("rounds and sleep duration must be positive; sleep period may be zero")
-        if self.signal_ticks < 1:
+        if self.signal_ticks < 1 or self.prisoners_signal_ticks < 1:
             raise ValueError("signal ticks must be positive")
+        if self.prisoners_feedback not in ("round", "match"):
+            raise ValueError("prisoner feedback must be round or match")
         if self.warmup_rounds < 0 or self.depletion_turns < 1:
             raise ValueError("warmup rounds must be nonnegative and depletion turns positive")
         if self.basic_training_rounds < 0:
@@ -469,11 +473,11 @@ class Playground:
         match = self.world.prisoners
         bases = tuple(cue | self.world.clutter(prisoners_choice.STATION, player)
                       for player, cue in enumerate(match.observations()))
-        conversation, ties, quiet = self._converse(bases, asleep, ticks=1)
+        conversation, ties, quiet = self._converse(bases, asleep, ticks=self.config.prisoners_signal_ticks)
         cues = self._sense(bases, asleep)
         decisions = tuple(self._choose(player, cues[player], prisoners_choice.ACTIONS) for player in range(2))
         actions = tuple(decision[0] for decision in decisions)
-        result = match.resolve(actions, conversation[0].signals, conversation[0].heard)
+        result = match.resolve(actions, conversation[-1].signals, conversation[-1].heard)
         event = ("prisoners_no_action" if None in actions else
                  "prisoners_mutual_cooperate" if actions == ("cooperate", "cooperate") else
                  "prisoners_mutual_betray" if actions == ("betray", "betray") else "prisoners_single_betray")
@@ -486,9 +490,12 @@ class Playground:
                 f"previous:points:self:{result.points[player]}",
                 f"previous:points:other:{result.points[1 - player]}",
             })
-            if self.plastic[player] and not self.random_policy:
-                brain.feedback(float(result.points[player]), terminal=True)
-                credit.append(float(result.points[player]))
+            ready = self.config.prisoners_feedback == "round" or result.completed_match
+            if self.plastic[player] and not self.random_policy and ready:
+                reward = (result.points[player] if self.config.prisoners_feedback == "round"
+                          else result.totals[player])
+                brain.feedback(float(reward), terminal=True)
+                credit.append(float(reward))
             else:
                 credit.append(None)
         if result.completed_match:

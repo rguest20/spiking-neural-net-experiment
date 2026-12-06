@@ -145,9 +145,32 @@ def prisoners_summary(turns, *, label="prisoners-choice"):
             f"no-action rounds {sum(None in result.actions for result in rounds)}")
 
 
-def prisoners_probe(seed, config, rules, agents, mode, *, random_policy=False):
+class _FinalPulseChannel(Channel):
+    """Frozen control that substitutes one listener's last delivered pulse."""
+
+    def __init__(self, seed, ticks, recipient, replacement):
+        super().__init__("normal", seed)
+        self.ticks = ticks
+        self.recipient = recipient
+        self.replacement = replacement
+        self.exchanges = 0
+
+    def exchange(self, emissions, asleep):
+        heard = list(super().exchange(emissions, asleep))
+        self.exchanges += 1
+        if self.exchanges % self.ticks == 0 and heard[self.recipient] is not None:
+            heard[self.recipient] = self.replacement
+        return tuple(heard)
+
+
+def _prisoners_trials(seed, config, rules, agents, mode, *, random_policy=False, final_pulse=None):
     probe = game(seed, config, rules=rules, condition=mode, agents=deepcopy(agents), frozen=True, heldout=True)
     probe.random_policy = random_policy
+    if final_pulse is not None:
+        if mode != "normal":
+            raise ValueError("final-pulse substitutions require the normal channel")
+        recipient, replacement = final_pulse
+        probe.channel = _FinalPulseChannel(seed + 401, config.prisoners_signal_ticks, recipient, replacement)
     turns = []
     for _ in range(12):
         for brain in probe.agents:
@@ -155,7 +178,36 @@ def prisoners_probe(seed, config, rules, agents, mode, *, random_policy=False):
         for _ in range(prisoners_choice.ROUNDS):
             turns.append(probe._activity(prisoners_choice.STATION, len(turns), (False, False), (False, False),
                                          persistent=False))
-    return prisoners_summary(turns, label=f"frozen prisoners-choice {mode}")
+    return turns
+
+
+def prisoners_probe(seed, config, rules, agents, mode, *, random_policy=False):
+    return prisoners_summary(_prisoners_trials(seed, config, rules, agents, mode, random_policy=random_policy),
+                             label=f"frozen prisoners-choice {mode}")
+
+
+def prisoners_interventions(seed, config, rules, agents, *, random_policy=False):
+    """Matched frozen rollouts; later choices may reflect changed earlier outcomes."""
+    baseline = _prisoners_trials(seed, config, rules, agents, "normal", random_policy=random_policy)
+    points = tuple(sum(turn.prisoners_round.points[player] for turn in baseline) for player in range(2))
+    matches = sum(turn.prisoners_round.completed_match for turn in baseline)
+    lines = []
+    for recipient in range(2):
+        for replacement in ("heard:0", "heard:1", "heard:2", "heard:3", None):
+            altered = _prisoners_trials(seed, config, rules, agents, "normal", random_policy=random_policy,
+                                       final_pulse=(recipient, replacement))
+            changed = sum(turn.actions[recipient] != original.actions[recipient]
+                          for turn, original in zip(altered, baseline))
+            first = sum(turn.actions[recipient] != original.actions[recipient]
+                        for turn, original in zip(altered, baseline) if turn.prisoners_round.number == 1)
+            deltas = tuple((sum(turn.prisoners_round.points[player] for turn in altered) - points[player]) / matches
+                           for player in range(2))
+            label = replacement or "silence"
+            lines.append(f"prisoners final-pulse to {'AB'[recipient]} -> {label}: "
+                         f"rollout listener choices changed {changed}/{len(baseline)}; "
+                         f"first-round choices changed {first}/{matches}; "
+                         f"mean points/match delta A {deltas[0]:+.2f}, B {deltas[1]:+.2f}")
+    return lines
 
 
 def details(turns, agents):
@@ -483,6 +535,9 @@ def run_condition(seed, config, condition, *, trace=False, reference=None, froze
         for channel_mode in dict.fromkeys((mode, "normal", "mute-a", "mute-b", "disconnected", "shuffled")):
             lines.append(prisoners_probe(seed + 60_000, config, simulator.world.rules, simulator.agents,
                                          channel_mode, random_policy=simulator.random_policy))
+        if condition in {"normal", "mutual"}:
+            lines += prisoners_interventions(seed + 60_000, config, simulator.world.rules, simulator.agents,
+                                             random_policy=simulator.random_policy)
     if not frozen_only:
         lines += [summary("grove reversal, last pre-change", turns[max(0, len(turns)//2 - 200):len(turns)//2]),
                   summary("grove reversal, first post-change", turns[len(turns)//2:len(turns)//2 + 200]),
@@ -685,6 +740,9 @@ def individual_stations(seed, config, *, condition="normal", trace=False):
             for mode in dict.fromkeys((condition, "normal", "mute-a", "mute-b", "disconnected", "shuffled")):
                 lines.append(prisoners_probe(seed + 60_000, config, simulator.world.rules, simulator.agents, mode,
                                              random_policy=simulator.random_policy))
+            if condition in {"normal", "mutual"}:
+                lines += prisoners_interventions(seed + 60_000, config, simulator.world.rules, simulator.agents,
+                                                 random_policy=simulator.random_policy)
             continue
         result = balanced(seed + 20_000, simulator.agents, config, simulator.world.rules,
                           mode=condition, random_policy=simulator.random_policy, lexicon=True)

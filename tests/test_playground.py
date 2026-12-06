@@ -12,7 +12,7 @@ from experiments.games.playground import (
     VAULT_ACTIONS, Channel, Config, Outcome, Rules, Spotlight, Turn, World, pair,
 )
 from experiments.games.playground_report import balanced, directional_summary, game, recovery, run_condition, score, swap
-from experiments.games.playground_report import prisoners_probe, prisoners_summary
+from experiments.games.playground_report import _FinalPulseChannel, prisoners_interventions, prisoners_probe, prisoners_summary
 from experiments.games.prisoners_choice import ACTIONS as PRISONERS_ACTIONS, STATION as PRISONERS_STATION, Match
 
 
@@ -227,6 +227,70 @@ class PrisonersChoiceTests(unittest.TestCase):
         self.assertIn("previous:other:betray", a.environment_cues)
         self.assertIn("previous:points:self:3", b.environment_cues)
         self.assertEqual(simulator.world.station, PRISONERS_STATION)
+
+    def test_longer_conversation_allows_replies_and_records_the_final_declaration(self):
+        simulator = self.simulator(prisoners_signal_ticks=3)
+        seen = []
+
+        def choose(player, cue, menu):
+            tick = len(seen) // 2 + 1
+            seen.append((player, menu, cue))
+            return (f"emit:{(tick + player) % 4}" if menu == SIGNALS else PRISONERS_ACTIONS[player]), 0, 0
+
+        with patch.object(simulator, "_choose", side_effect=choose):
+            turn = simulator._activity(PRISONERS_STATION, 0, (False, False), (False, False), persistent=False)
+        self.assertEqual([menu for _, menu, _ in seen], [SIGNALS] * 6 + [PRISONERS_ACTIONS] * 2)
+        self.assertIn("heard:2", seen[2][2])
+        self.assertIn("heard:1", seen[3][2])
+        self.assertEqual(turn.prisoners_round.signals, ("emit:3", "emit:0"))
+        self.assertEqual(turn.prisoners_round.heard, ("heard:0", "heard:3"))
+        self.assertEqual(turn.prisoners_round.points, (0, 3))
+        self.assertEqual(len(turn.conversation), 3)
+        with self.assertRaisesRegex(ValueError, "signal ticks must be positive"):
+            Config(prisoners_signal_ticks=0)
+
+    def test_final_pulse_control_preserves_earlier_pulses_other_listener_and_silence(self):
+        channel = _FinalPulseChannel(17, 3, 0, "heard:0")
+        self.assertEqual(channel.exchange(("emit:1", "emit:2"), (False, False)), ("heard:2", "heard:1"))
+        self.assertEqual(channel.exchange(("emit:1", "emit:2"), (False, False)), ("heard:2", "heard:1"))
+        self.assertEqual(channel.exchange(("emit:1", "emit:2"), (False, False)), ("heard:0", "heard:1"))
+        for _ in range(3):
+            heard = channel.exchange(("emit:1", "silent"), (False, False))
+        self.assertEqual(heard, (None, "heard:1"))
+        mute = _FinalPulseChannel(17, 1, 1, None)
+        self.assertEqual(mute.exchange(("emit:1", "emit:2"), (False, False)), ("heard:2", None))
+
+    def test_match_feedback_delays_credit_without_changing_or_double_counting_points(self):
+        simulator = self.simulator(prisoners_feedback="match")
+        a, b = simulator.agents
+        with patch.object(simulator, "_choose", side_effect=self.choices), \
+                patch.object(a, "feedback", wraps=a.feedback) as a_credit, \
+                patch.object(b, "feedback", wraps=b.feedback) as b_credit:
+            first = simulator._activity(PRISONERS_STATION, 0, (False, False), (False, False), persistent=False)
+            second = simulator._activity(PRISONERS_STATION, 1, (False, False), (False, False), persistent=False)
+            a_credit.assert_not_called()
+            b_credit.assert_not_called()
+            third = simulator._activity(PRISONERS_STATION, 2, (False, False), (False, False), persistent=False)
+        self.assertEqual([turn.prisoners_round.points for turn in (first, second, third)], [(0, 3)] * 3)
+        self.assertEqual([turn.credit for turn in (first, second, third)], [(None, None), (None, None), (0, 9)])
+        a_credit.assert_called_once_with(0.0, terminal=True)
+        b_credit.assert_called_once_with(9.0, terminal=True)
+        with self.assertRaisesRegex(ValueError, "prisoner feedback must be"):
+            Config(prisoners_feedback="invalid")
+
+    def test_substitution_reports_actual_choice_and_point_effects_without_training(self):
+        simulator = self.simulator(prisoners_signal_ticks=3)
+        states = [(synapses(brain), brain.rng.getstate()) for brain in simulator.agents]
+
+        def choose(_brain, features, menu, *, learn):
+            return "emit:1" if menu == SIGNALS else "betray" if "heard:0" in features else "cooperate"
+
+        with patch.object(CooperativeBrain, "choose", choose):
+            lines = prisoners_interventions(47, simulator.config, simulator.world.rules, simulator.agents)
+        self.assertIn("rollout listener choices changed 36/36; first-round choices changed 12/12; "
+                      "mean points/match delta A +6.00, B -3.00", lines[0])
+        self.assertIn("rollout listener choices changed 0/36", lines[1])
+        self.assertEqual(states, [(synapses(brain), brain.rng.getstate()) for brain in simulator.agents])
 
     def test_channel_controls_never_leak_emitted_declarations_through_outcomes(self):
         for mode, heard in (("normal", ("heard:2", "heard:1")), ("disconnected", (None, None)),
