@@ -8,6 +8,7 @@ from random import Random
 from .associative import AssociativeLattice, AssociativeRelay, InhibitoryRelay, SensoryEvidence
 from .cooperative import CooperativeBrain, CreditRelay
 from .developing import DevelopingLattice, SYSTEMS
+from .conjunctions import ConjunctionCell, ConjunctionGrowth
 from .inhibitory_readout import ReadoutInterneuron
 from .lattice import Position, SpikingLattice, SpikingNode
 from .motor import MotorController
@@ -43,7 +44,8 @@ class SpikingBrain(CooperativeBrain):
                  predictive_associations: bool = True, inhibitory_readout: bool = False,
                  bias_credit: bool = True, reward_alarm_gain: float = 0.0,
                  surprise_exploration: float = 0.0, surprise_mode: str = "volatility",
-                 reward_fast_gain: float = 0.0, reward_fast_volatility: bool = False, **options):
+                 reward_fast_gain: float = 0.0, reward_fast_volatility: bool = False,
+                 conjunctions: bool = False, **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -115,6 +117,12 @@ class SpikingBrain(CooperativeBrain):
         if not isinstance(reward_fast_volatility, bool):
             raise ValueError("reward_fast_volatility must be a boolean")
         self.reward_fast_volatility = reward_fast_volatility
+        if not isinstance(conjunctions, bool):
+            raise ValueError("conjunctions must be a boolean")
+        if conjunctions and "reward" not in systems:
+            raise ValueError("conjunction growth is driven by neural prediction errors")
+        self._conjunction_growth = ConjunctionGrowth() if conjunctions else None
+        self._conjunction_cells: list[Position] = []
         associative = associative or bool(systems)
         if associative and recurrent_context:
             raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
@@ -191,13 +199,22 @@ class SpikingBrain(CooperativeBrain):
         for position in self._interneurons:
             for motor in motors:
                 self.lattice.nodes[position].connect_motor(motor)
+        for position in self._conjunction_cells:
+            cell = self.lattice.nodes[position]
+            cell.neighbours += motors
+            for motor in motors:
+                cell.forge_link(motor, 0.12)
+                cell.links[motor].prediction.activity_average = 1 / len(motors)
         if isinstance(self.lattice, DevelopingLattice):
             for motor in motors:
                 self.lattice.register_motor(motor)
 
     def feedback(self, reward: float, *, terminal: bool):
         if isinstance(self.lattice, DevelopingLattice) and self.lattice.reward_system is not None:
-            self.reward_updates += self.lattice.reward_system.feedback(reward, self.lattice.context_clock)
+            system = self.lattice.reward_system
+            self.reward_updates += system.feedback(reward, self.lattice.context_clock)
+            if self._conjunction_growth is not None and system._learning:
+                self._grow_conjunction(system.last_prediction_error)
         else:
             super().feedback(reward, terminal=terminal)
 
@@ -412,6 +429,29 @@ class SpikingBrain(CooperativeBrain):
         self._receptor_copies[position] = positions
         for available_menu in self.controllers:
             self.receptors[available_menu, key] = position
+
+    def _grow_conjunction(self, error: float):
+        active = [source for source in getattr(self, "last_decision_sources", ())
+                  if source in self._association_relays]
+        pair = self._conjunction_growth.observe(active, error)
+        if pair is None:
+            return
+        position = (-8, len(self._conjunction_cells))
+        cell = ConjunctionCell((), refractory_ticks=0, membrane_retention=0.0, parents=pair)
+        self.lattice.add_node(position, cell)
+        motors = tuple(motor for controller in self.controllers.values() for motor in controller.motors)
+        for controller in self.controllers.values():
+            for motor in controller.motors:
+                cell.neighbours += (motor,)
+                cell.forge_link(motor, 0.12)
+                cell.links[motor].prediction.activity_average = 1 / len(controller.motors)
+        for relay in pair:
+            sensor = self.lattice.nodes[(0, relay[1])]
+            sensor.neighbours += (position,)
+            sensor.forge_link(position, 0.6, plastic=False)
+        self.lattice.reward_system.register_source(position)
+        self._conjunction_growth.grown[pair] = position
+        self._conjunction_cells.append(position)
 
     def _grow_interneuron(self, sensor, column, motors):
         """Feedforward inhibition: the channel's sensor drives a cell with silent inhibitory readout."""

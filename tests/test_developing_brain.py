@@ -100,6 +100,37 @@ class DevelopingBrainTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SpikingBrain((MENU,), 17, systems=("replay",), surprise_exploration=1.0)
 
+    def test_conjunction_cells_grow_from_consistent_error_and_need_both_parents(self):
+        from brain.conjunctions import ConjunctionGrowth
+        growth = ConjunctionGrowth(minimum=3)
+        a, b, c = (-1, 1), (-1, 2), (-1, 3)
+        for _ in range(3):
+            self.assertIsNone(growth.observe([a, b], -1.0))
+        self.assertEqual(growth.observe([a, b, c], -1.0), (a, b))
+        mixed = ConjunctionGrowth(minimum=3)
+        for error in (1.0, -1.0, 1.0, -1.0, 1.0, -1.0):
+            self.assertIsNone(mixed.observe([a, b], error))
+
+        # A and B alone are rewarded but together punished: additive predictions keep failing on the pair.
+        brain = SpikingBrain((MENU,), 17, systems=("reward",), conjunctions=True)
+        for _ in range(40):
+            for features, reward in (({"A"}, 1.0), ({"B"}, 1.0), ({"A", "B"}, -1.0)):
+                brain.choose(frozenset(features), MENU, learn=True)
+                brain.feedback(reward, terminal=True)
+                brain.advance(MENU, 4, learn=True)
+        self.assertEqual(len(brain._conjunction_cells), 1)
+        cell = brain._conjunction_cells[0]
+        self.assertIn(cell, brain.lattice.reward_system.sources)
+        before = brain.lattice.last_spike_ticks.get(cell, -1)
+        both = copy.deepcopy(brain)
+        both.sense(frozenset({"A", "B"}), MENU, learn=False)
+        self.assertGreater(both.lattice.last_spike_ticks.get(cell, -1), before)
+        single = copy.deepcopy(brain)
+        single.sense(frozenset({"A"}), MENU, learn=False)
+        self.assertEqual(single.lattice.last_spike_ticks.get(cell, -1), before)
+        with self.assertRaises(ValueError):
+            SpikingBrain((MENU,), 17, systems=("replay",), conjunctions=True)
+
     def test_continuous_state_and_outcome_credit(self):
         def tagged_brain():
             brain = SpikingBrain((MENU,), 17, systems=SYSTEMS)

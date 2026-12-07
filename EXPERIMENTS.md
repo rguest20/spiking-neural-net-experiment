@@ -1193,6 +1193,104 @@ volatility, regulate the balance between the fast and slow components,
 instead of using a fixed gain. Savings should be the success test for that
 latent context.
 
+### Seasonal clues and error-driven conjunction cells
+
+```sh
+python3 -m experiments.seasonal_foraging --seasons 9 --season-days 60 --cue-reliability 1.0 --conditions full-fast10 full-fast10-conjunctions
+python3 -m experiments.seasonal_foraging --seasons 9 --season-days 60 --conditions full-fast10 full-fast10-conjunctions
+```
+
+**Environment clues.** With `--cue-reliability r`, every observation also
+carries three raw seasonal clues. Each independently shows the season's value
+with probability `r`, otherwise a random value of the same kind; the
+environment never says what the clues mean or which species is safe.
+
+| Season (safe species) | Light | Flowers | Day length |
+| --- | --- | --- | --- |
+| 0 (red) | dim | none | short |
+| 1 (gold) | medium | blooming | medium |
+| 2 (violet) | bright | seeding | long |
+
+**Prediction, confirmed.** Using a clue requires a conjunction: "red with dim
+light → eat, red with medium light → ignore" cannot be expressed by an
+additive single-feature readout. With full-reliability clues and six seeds:
+
+- the default brain scored -21.2, against -19.7 without clues;
+- fast memory scored -1.3, against +0.5 without clues;
+- neither showed savings on return;
+- a first single-feature ambient cue gave the same result.
+
+**Mechanism: error-driven conjunction cells** (`conjunctions=True`, opt-in,
+requires `"reward"`). After each learning outcome, every pair of sensory
+feature relays active at that decision updates a running average (rate 0.2)
+of the signed prediction error. A pair averaging at least 0.5 in magnitude
+over at least eight co-occurrences grows one cell; at most one cell grows per
+outcome.
+
+- *Its inputs* come from both parents' sensors at 0.6 each, against a
+  threshold of 1.0 with no membrane carry-over. It fires only when both
+  features are present, on the same tick as the relays.
+- *Its outputs* are neutral plastic readout contacts (0.12) to every motor,
+  and it is enrolled in actor and critic credit. It has no unmodulated
+  Hebbian learning, and it connects to menus added later.
+- *Its growth* comes from a supplied structural-plasticity rule using local
+  co-activity and the broadcast error. Nothing is preallocated.
+
+A predictable outcome does not trigger growth; a non-additive one does. In a
+software test, A or B alone rewarded but A+B punished grows exactly one cell,
+which fires for A+B but not A alone.
+
+**Results**, net utility over nine 60-day seasons (three cycles), six seeds:
+
+| Condition | With clues | Without clues |
+| --- | --- | --- |
+| fast gain 10 | -1.0 | -1.3 |
+| fast gain 10 + conjunctions | **+11.5** (4/6 positive) | **+22.8** (5/6 positive; 25, 54 and 50 on three seeds) |
+
+Early-third net utility per cycle (savings test):
+
+- *With clues:* -2.2, -2.8, -2.3 without conjunctions; -0.2, -1.8, -1.3 with
+  them.
+- *Without clues:* -5.5, -2.0, -1.7 without conjunctions; -5.7, -2.7, -2.0
+  with them.
+
+Brains grew 7–42 conjunction cells with clues (8–39 without). At six seasons,
+conjunctions alone scored -13.3 with clues versus -21.2 for the default.
+
+**What the conjunctions do and do not do.**
+
+- *Gain unrelated to the clues.* Conjunction cells clearly help foraging
+  under unannounced rule changes when combined with fast memory. The gain is
+  at least as large without clues, so it comes from extra readout capacity
+  (for example, within-species and species × nuisance cells), not from
+  season-specific knowledge.
+- *Clue conjunctions learn the right rule, too slowly.* Traces before
+  seasons 3 and 6 showed red × season-0-clue cells holding increasingly
+  positive eat preferences across cycles: seed 17 rose from 0.04–0.07 to
+  0.02–0.09, summing to about +0.43, and seed 59 from 0.02–0.03 to 0.06–0.07.
+  Red's single-feature preferences meanwhile became neutral or negative.
+- *They are outweighed at decisions.* The bias channel's ignore prior
+  (about 0.17) and the clue features' own single relays, which mostly learn
+  "ignore" because two of three species are toxic in every season, dominate.
+  Credit is shared across about 15 co-active sources, so each conjunction's
+  readout moves only about 0.007 per outcome.
+- *Growth timing.* Conjunctions for a season's clues tend to grow when an old
+  rule is contradicted, often after a switch, so they can pay off only on a
+  later return.
+- *No savings yet.* Early-season performance on return did not improve
+  across cycles.
+
+**Status.** The representation exists and learns in the right direction. The
+remaining bottleneck is how fast the conjunction readout learns relative to
+dense, shared credit. Candidate next steps:
+
+- let reliably predictive sources (low recent error variance) take a larger
+  share of credit;
+- consolidate the fast component into conjunction cells;
+- run longer cycles.
+
+Do not judge success without the savings test.
+
 ### CPU scaling and GPU decision
 
 ```sh

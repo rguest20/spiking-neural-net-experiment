@@ -158,7 +158,11 @@ by recent unexpected prediction error; it did not help. See
 Opt-in fast synaptic memory (`reward_fast_gain`) lets recent outcomes briefly
 dominate consolidated readout weights. It made foraging profitable under
 unannounced seasonal rule changes but costs stationary discrimination; see
-[seasonal foraging](EXPERIMENTS.md#seasonal-foraging-fast-synaptic-memory). Pass
+[seasonal foraging](EXPERIMENTS.md#seasonal-foraging-fast-synaptic-memory).
+Opt-in `conjunctions=True` grows coincidence-detecting cells for feature pairs
+that keep arriving with consistent prediction errors. Seasonal clues (light,
+flowering, day length) are available in that experiment; see
+[seasonal clues](EXPERIMENTS.md#seasonal-clues-and-error-driven-conjunction-cells). Pass
 `reward_pairing_decay=None, reward_tag_capture=0.0,
 reward_reconsolidation=False, predictive_associations=False,
 bias_credit=False` to reproduce the earlier rules. See the

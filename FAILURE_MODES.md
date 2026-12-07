@@ -477,3 +477,21 @@ learning, remains the open problem.
 Volatility-gating the fast gain kept 90-day foraging positive on every seed
 (+12.0) and partly restored overlapping-mask discrimination (20.7 versus
 18.0/32 for the fixed gain; the default is 25.5).
+
+## Follow-up: seasonal clues and conjunction cells
+
+See [the experiment](EXPERIMENTS.md#seasonal-clues-and-error-driven-conjunction-cells).
+
+**Seasonal clues alone did not help**, as predicted. Using them requires
+conjunctions such as "red with dim light", which an additive single-feature
+readout cannot express.
+
+**Error-driven conjunction cells plus fast memory** made nine-season
+foraging clearly positive: +11.5 with clues and +22.8 without, against about
+-1 without conjunctions. The gain does not come from using the clues.
+
+**No savings on season return yet.** Red × season-clue conjunctions learn the
+correct preference, but slowly: margins of about 0.02–0.09 per cell, with
+credit shared across about 15 co-active sources. The bias channel's ignore
+prior and the clue features' single-feature "ignore" preferences outweigh
+them. A stored, reusable idea of the season is therefore not yet demonstrated.

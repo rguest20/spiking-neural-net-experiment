@@ -232,6 +232,7 @@ class CooperativeBrain:
                         lingering[target] += drive
                     if local_bias is not None:
                         local_bias[target] += link.motor_inhibition
+        self.last_decision_sources = frozenset(sources)
         best = max(drives.values())
         self.last_tied = sum(isclose(value, best, abs_tol=1e-9) for value in drives.values()) > 1
         order = list(controller.motors)
