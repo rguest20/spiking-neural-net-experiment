@@ -14,6 +14,7 @@ from random import Random
 from time import perf_counter
 
 from brain import SpikingBrain
+from brain.developing import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS
 from experiments.games import dungeon, foraging
 from experiments.sensorimotor_detour import Detour
 
@@ -49,6 +50,8 @@ CONDITIONS = (
     "full-alarm",
     "full-fast",
     "full-seasonal-bundle",
+    "full-integrated",
+    "full-previous-defaults",
 )
 SYSTEMS = {
     "baseline": (),
@@ -66,24 +69,29 @@ SYSTEMS = {
     "full-alarm": ("short-term", "reward", "replay", "prediction"),
     "full-fast": ("short-term", "reward", "replay", "prediction"),
     "full-seasonal-bundle": ("short-term", "reward", "replay", "prediction"),
+    "full-integrated": ("short-term", "reward", "replay", "prediction"),
+    "full-previous-defaults": ("short-term", "reward", "replay", "prediction"),
 }
-# Every other neural-reward condition uses the brain's default credit rules.
-# These comparisons restore the earlier rules in full, or remove one default:
-# revision of reactivated consolidated contacts by negative prediction errors,
-# or gating of recurrent association by each target's recent sensory evidence.
+# Every other neural-reward condition uses the brain's defaults, including the
+# integrated options. Comparisons named after a single mechanism are defined
+# relative to the pre-integration defaults (PREVIOUS_DEFAULTS), so their
+# documented results stay reproducible; full-legacy-credit restores the
+# original rules in full.
 CONDITION_OPTIONS = {
-    "full-legacy-credit": {"reward_pairing_decay": None, "reward_tag_capture": 0.0,
+    "full-legacy-credit": {**PREVIOUS_DEFAULTS, "reward_pairing_decay": None, "reward_tag_capture": 0.0,
                            "reward_reconsolidation": False, "predictive_associations": False,
                            "bias_credit": False},
-    "full-no-reconsolidation": {"reward_reconsolidation": False},
+    "full-no-reconsolidation": {**PREVIOUS_DEFAULTS, "reward_reconsolidation": False},
+    "full-no-predictive": {**PREVIOUS_DEFAULTS, "predictive_associations": False},
     "baseline-no-predictive": {"predictive_associations": False},
-    "full-no-predictive": {"predictive_associations": False},
-    "full-no-bias-credit": {"bias_credit": False},
-    "full-inhibitory": {"inhibitory_readout": True},
-    "full-alarm": {"reward_alarm_gain": 2.0},
-    "full-fast": {"reward_fast_gain": 10.0},
-    "full-seasonal-bundle": {"reward_fast_gain": 10.0, "conjunctions": True, "reward_attention": True,
-                             "conjunction_fast_consolidation": 0.1},
+    "full-no-bias-credit": {**PREVIOUS_DEFAULTS, "bias_credit": False},
+    "full-inhibitory": {**PREVIOUS_DEFAULTS, "inhibitory_readout": True},
+    "full-alarm": {**PREVIOUS_DEFAULTS, "reward_alarm_gain": 2.0},
+    "full-fast": {**PREVIOUS_DEFAULTS, "reward_fast_gain": 10.0},
+    "full-seasonal-bundle": {**PREVIOUS_DEFAULTS, "reward_fast_gain": 10.0, "conjunctions": True,
+                             "reward_attention": True, "conjunction_fast_consolidation": 0.1},
+    "full-integrated": INTEGRATED_OPTIONS,
+    "full-previous-defaults": PREVIOUS_DEFAULTS,
 }
 PHASES = ("simple_consequence", "immediate_report", "delayed_report", "tone_transition",
           "foraging", "detour", "dungeon", "immediate_reversal")

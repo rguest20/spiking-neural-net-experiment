@@ -7,10 +7,11 @@ from random import Random
 
 from .associative import AssociativeLattice, AssociativeRelay, InhibitoryRelay, SensoryEvidence
 from .cooperative import CooperativeBrain, CreditRelay
-from .developing import DevelopingLattice, SYSTEMS
+from .developing import DevelopingLattice, INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS, SYSTEMS
 from .conjunctions import ConjunctionCell, ConjunctionGrowth
 from .inhibitory_readout import ReadoutInterneuron
-from .lattice import Position, SpikingLattice, SpikingNode
+from .working_memory import InhibitoryMemoryCell, MemoryCell
+from .lattice import Position, SpikingLattice, SpikingNode, Synapse
 from .motor import MotorController
 
 
@@ -41,12 +42,13 @@ class SpikingBrain(CooperativeBrain):
                  associative: bool = False, systems: tuple[str, ...] = (),
                  reward_pairing_decay: float | None = 0.5, reward_tag_capture: float = 1.0,
                  reward_reconsolidation: bool = True, readout_decay: float | None = None,
-                 predictive_associations: bool = True, inhibitory_readout: bool = False,
+                 predictive_associations: bool = True, inhibitory_readout: bool | None = None,
                  bias_credit: bool = True, reward_alarm_gain: float = 0.0,
                  surprise_exploration: float = 0.0, surprise_mode: str = "volatility",
-                 reward_fast_gain: float = 0.0, reward_fast_volatility: bool = False,
-                 conjunctions: bool = False, reward_attention: bool = False,
-                 conjunction_fast_consolidation: float = 0.0, **options):
+                 reward_fast_gain: float | None = None, reward_fast_volatility: bool = False,
+                 conjunctions: bool | None = None, reward_attention: bool | None = None,
+                 conjunction_fast_consolidation: float | None = None, sensory_memory: int | None = None,
+                 memory_action_reset: bool | None = None, **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -60,6 +62,23 @@ class SpikingBrain(CooperativeBrain):
         if (not isinstance(systems, tuple) or any(system not in SYSTEMS for system in systems)
                 or len(set(systems)) != len(systems)):
             raise ValueError(f"systems must be a tuple of distinct names from {SYSTEMS}")
+        # Options left as None take the integrated value when neural reward is
+        # present and are off otherwise; explicit values always win.
+        integrated = {"inhibitory_readout": inhibitory_readout, "conjunctions": conjunctions,
+                      "reward_attention": reward_attention, "reward_fast_gain": reward_fast_gain,
+                      "conjunction_fast_consolidation": conjunction_fast_consolidation,
+                      "sensory_memory": sensory_memory, "memory_action_reset": memory_action_reset}
+        for name, value in integrated.items():
+            if value is None:
+                integrated[name] = (INTEGRATED_OPTIONS[name] if "reward" in systems
+                                    else PREVIOUS_DEFAULTS[name])
+        inhibitory_readout = integrated["inhibitory_readout"]
+        conjunctions = integrated["conjunctions"]
+        reward_attention = integrated["reward_attention"]
+        reward_fast_gain = integrated["reward_fast_gain"]
+        conjunction_fast_consolidation = integrated["conjunction_fast_consolidation"]
+        sensory_memory = integrated["sensory_memory"]
+        memory_action_reset = integrated["memory_action_reset"]
         # Neural reward credit: a short spike-timing pairing window tags a
         # contact, an outcome consumes the tags it converts into plasticity,
         # and a negative error revises a reactivated consolidated contact.
@@ -132,6 +151,15 @@ class SpikingBrain(CooperativeBrain):
             raise ValueError("conjunction_fast_consolidation must be finite and in [0, 1]")
         self.reward_attention = reward_attention
         self.conjunction_fast_consolidation = float(conjunction_fast_consolidation)
+        if isinstance(sensory_memory, bool) or not isinstance(sensory_memory, int) or sensory_memory < 0:
+            raise ValueError("sensory_memory must be a nonnegative integer hold window")
+        if not isinstance(memory_action_reset, bool):
+            raise ValueError("memory_action_reset must be a boolean")
+        if sensory_memory and "reward" not in systems:
+            raise ValueError("sensory memory readout learns through the neural reward system")
+        self.sensory_memory = sensory_memory
+        self.memory_action_reset = memory_action_reset
+        self._memory_cells: list[Position] = []
         associative = associative or bool(systems)
         if associative and recurrent_context:
             raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
@@ -210,6 +238,8 @@ class SpikingBrain(CooperativeBrain):
         for position in self._interneurons:
             for motor in motors:
                 self.lattice.nodes[position].connect_motor(motor)
+        for position in self._memory_cells:
+            self._connect_memory_motors(position, motors)
         for position in self._conjunction_cells:
             cell = self.lattice.nodes[position]
             cell.neighbours += motors
@@ -436,6 +466,8 @@ class SpikingBrain(CooperativeBrain):
                     self.lattice.register_relay(relay_position)
                 if self.inhibitory_readout:
                     self._grow_interneuron(sensor, copy[1], motors)
+                if self.sensory_memory:
+                    self._grow_memory(sensor, copy[1], motors)
         self._shared_receptors[key] = position
         self._receptor_copies[position] = positions
         for available_menu in self.controllers:
@@ -464,6 +496,38 @@ class SpikingBrain(CooperativeBrain):
         self.lattice.reward_system.consolidating_sources.add(position)
         self._conjunction_growth.grown[pair] = position
         self._conjunction_cells.append(position)
+
+    def _grow_memory(self, sensor, column, motors):
+        """Persistent cells loaded only by this channel's own sensor."""
+        cells = [((-9, column), MemoryCell((), refractory_ticks=0, hold_ticks=self.sensory_memory))]
+        if self.inhibitory_readout:
+            cells.append(((-10, column), InhibitoryMemoryCell((), inhibitory=True, refractory_ticks=0,
+                                                              hold_ticks=self.sensory_memory)))
+        for position, cell in cells:
+            self.lattice.add_node(position, cell)
+            cell.neighbours += (position,)
+            cell.links[position] = Synapse(0.5, plastic=False)
+            sensor.neighbours += (position,)
+            sensor.forge_link(position, 1.1, plastic=False)
+            self._connect_memory_motors(position, motors)
+            if isinstance(cell, InhibitoryMemoryCell):
+                self.lattice.reward_system.register_actor_source(position)
+            else:
+                self.lattice.reward_system.register_source(position)
+            self._memory_cells.append(position)
+
+    def _connect_memory_motors(self, position, motors):
+        cell = self.lattice.nodes[position]
+        for motor in motors:
+            if isinstance(cell, InhibitoryMemoryCell):
+                cell.connect_motor(motor)
+            else:
+                cell.neighbours += (motor,)
+                cell.forge_link(motor, 0.12)
+            if self.memory_action_reset:
+                physical = self.lattice.nodes[motor]
+                physical.neighbours += (position,)
+                physical.forge_link(position, -2.0, plastic=False)
 
     def _grow_interneuron(self, sensor, column, motors):
         """Feedforward inhibition: the channel's sensor drives a cell with silent inhibitory readout."""

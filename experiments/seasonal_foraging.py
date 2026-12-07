@@ -18,6 +18,7 @@ import json
 from random import Random
 
 from brain import SpikingBrain
+from brain.developing import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS
 from experiments.games import foraging
 
 MENU = foraging.FORAGE_ACTIONS
@@ -48,6 +49,7 @@ CONDITIONS = {
     "full-fast10-conjunctions-attention-consolidation": (FULL, {
         "reward_fast_gain": 10.0, "conjunctions": True, "reward_attention": True,
         "conjunction_fast_consolidation": 0.1}),
+    "full-integrated": (FULL, INTEGRATED_OPTIONS),
     "full-volatile-fast10": (FULL, {"reward_fast_gain": 10.0, "reward_fast_volatility": True}),
     "full-volatile-fast10-leaky-homeostatic": (FULL, {"reward_fast_gain": 10.0, "reward_fast_volatility": True,
                                                        "exploration": "leaky-homeostatic"}),
@@ -88,6 +90,9 @@ def _segment():
 
 def run(seed, condition="full", *, season_days=60, seasons=6, felt=False, interval=0, cue_reliability=None):
     systems, options = CONDITIONS[condition]
+    if condition != "full-integrated":
+        # Named conditions are defined relative to the pre-integration defaults.
+        options = {**PREVIOUS_DEFAULTS, **options} if "reward" in systems else options
     brain = SpikingBrain((MENU,), seed, systems=systems, **options)
     world = Random(seed + 107)
     report = []

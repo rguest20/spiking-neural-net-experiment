@@ -526,3 +526,33 @@ simple task was unchanged.
 - The mechanisms are opt-in and have been tested on one task family.
 - The delayed bell report, detour, dungeon and tone prediction remain
   unsolved.
+
+## Follow-up: working memory and the integrated default
+
+See [selective working memory](EXPERIMENTS.md#selective-working-memory) and
+[integrated default](EXPERIMENTS.md#integrated-default).
+
+**Verified.**
+
+- *Delayed report.* Sensory memory cells, loaded only by their own sensor
+  and cleared by action, raised the isolated delayed report from about 8–10
+  to about 25/32 at every delay, including the untrained delay 8.
+  Clearing transient context or lesioning the memory readout returned it to
+  8/32.
+- *Seasonal savings.* These held on 10 seeds with clues of reliability 0.8 or
+  more and seasons of 60 days or more. Partial clues suffice. The noisy-clue
+  advantage seen with six seeds was sampling noise.
+- *Integrated default.* All matched benchmarks improved or held steady
+  against the previous default, with exact reproduction of earlier results
+  via `PREVIOUS_DEFAULTS`.
+
+**Still failing.**
+
+- *Detour, dungeon and tone prediction* remain at 0.
+- *Memory gating is not learned.* The fixed clear-on-action rule would
+  prevent a cue from surviving several actions, as detour requires.
+- *Short seasons* (30 days) and *unreliable clues* (0.6) do not produce
+  savings.
+- *Mechanisms interfere when combined.* The integrated brain scores below
+  each mechanism's isolated peak, and it uses about 1.75 times as many
+  neurons.

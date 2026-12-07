@@ -11,6 +11,27 @@ from .synaptic_dynamics import SynapticDynamics
 
 
 SYSTEMS = ("short-term", "reward", "replay", "prediction")
+# SpikingBrain options that each earned their place in matched experiments
+# (see EXPERIMENTS.md). They are the defaults whenever "reward" is enabled;
+# PREVIOUS_DEFAULTS switches them all off to reproduce earlier results.
+INTEGRATED_OPTIONS = {
+    "inhibitory_readout": True,
+    "conjunctions": True,
+    "reward_attention": True,
+    "reward_fast_gain": 10.0,
+    "conjunction_fast_consolidation": 0.1,
+    "sensory_memory": 12,
+    "memory_action_reset": True,
+}
+PREVIOUS_DEFAULTS = {
+    "inhibitory_readout": False,
+    "conjunctions": False,
+    "reward_attention": False,
+    "reward_fast_gain": 0.0,
+    "conjunction_fast_consolidation": 0.0,
+    "sensory_memory": 0,
+    "memory_action_reset": False,
+}
 
 
 class DevelopingLattice(AssociativeLattice):

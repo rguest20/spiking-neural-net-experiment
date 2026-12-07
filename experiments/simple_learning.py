@@ -9,6 +9,7 @@ from random import Random
 from unittest.mock import patch
 
 from brain import SpikingBrain
+from brain.developing import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS
 
 
 MENU = ("left", "right")
@@ -42,6 +43,7 @@ CONDITIONS = {
     "full-alarm": FULL,
     "full-fast": FULL,
     "full-seasonal-bundle": FULL,
+    "full-integrated": FULL,
     "full-minus-reward": ("short-term", "replay", "prediction"),
 }
 # Brain defaults are used unless a condition's suffix removes one mechanism,
@@ -62,11 +64,15 @@ OPTIONS = {
     "fast": {"reward_fast_gain": 10.0},
     "seasonal-bundle": {"reward_fast_gain": 10.0, "conjunctions": True, "reward_attention": True,
                         "conjunction_fast_consolidation": 0.1},
+    "integrated": INTEGRATED_OPTIONS,
 }
 
 
 def make_brain(seed, condition):
     options = next((value for suffix, value in OPTIONS.items() if condition.endswith(suffix)), {})
+    if "reward" in CONDITIONS[condition] and not condition.endswith("integrated"):
+        # Named conditions are defined relative to the pre-integration defaults.
+        options = {**PREVIOUS_DEFAULTS, **options}
     if "reward" not in CONDITIONS[condition]:
         options = {key: value for key, value in options.items()
                    if key in ("predictive_associations",)}
@@ -255,7 +261,7 @@ def assembly_probe(seed, blocks):
 
 
 def credit_probe(seed, gap, pairing=None):
-    brain = SpikingBrain((MENU,), seed, systems=("reward",), reward_pairing_decay=pairing)
+    brain = SpikingBrain((MENU,), seed, systems=("reward",), reward_pairing_decay=pairing, **PREVIOUS_DEFAULTS)
     # Familiarize through observations only. No motor is driven by the harness.
     for light in LIGHTS[0]:
         brain.sense(frozenset({light}), MENU, learn=True)

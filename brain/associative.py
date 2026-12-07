@@ -119,6 +119,9 @@ class AssociativeLattice(IntrinsicLattice):
 
     def reset_activity(self, *, preserve=frozenset()):
         super().reset_activity(preserve=preserve)
+        for position, node in self.nodes.items():
+            if position not in preserve and hasattr(node, "remaining"):
+                node.remaining = 0
         self.last_spike_ticks = {position: tick for position, tick in self.last_spike_ticks.items()
                                  if position in preserve}
         if self.evidence is not None:

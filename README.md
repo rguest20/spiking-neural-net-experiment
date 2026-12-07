@@ -116,7 +116,14 @@ brain = SpikingBrain(
 )
 ```
 
-These options enable associative mode internally. They add heterogeneous
+These options enable associative mode internally. With `"reward"`, the
+integrated mechanisms (`INTEGRATED_OPTIONS`) are also on by default:
+inhibitory readout, error-driven conjunction cells, reliability-weighted
+credit, fast synaptic memory with consolidation, and sensory working memory
+cleared by action. Pass `PREVIOUS_DEFAULTS` from `brain.developing` to
+reproduce the pre-integration brain; see
+[integrated default](EXPERIMENTS.md#integrated-default) and
+[selective working memory](EXPERIMENTS.md#selective-working-memory). They add heterogeneous
 synaptic facilitation/depression, spike-based reward prediction with
 elapsed-time neural eligibility, a fast temporal population coupled to slower
 sensory plasticity, internally initiated spontaneous replay and actual-motor
@@ -177,7 +184,7 @@ bias_credit=False` to reproduce the earlier rules. See the
 and [pattern completion](EXPERIMENTS.md#16-action-report-pattern-completion-and-evidence-gated-association).
 
 ```sh
-python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 128 --conditions baseline full full-legacy-credit full-no-reconsolidation full-no-predictive full-no-bias-credit full-inhibitory full-alarm no-short-term no-reward no-replay no-prediction
+python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 128 --conditions baseline full full-previous-defaults full-legacy-credit full-no-reconsolidation full-no-predictive full-no-bias-credit full-inhibitory full-alarm no-short-term no-reward no-replay no-prediction
 python3 -m experiments.simple_learning --seeds 17 29 47 59 61 67 --intervals 4 32 --conditions associative reward reward-legacy-credit reward-pairing-only reward-capture-only full full-legacy-credit
 python3 -m experiments.neural_scaling --features 32 128 512 2048 --ticks 256
 ```

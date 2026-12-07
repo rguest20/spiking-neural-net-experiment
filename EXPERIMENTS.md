@@ -1387,6 +1387,170 @@ mechanisms remain opt-in. Limitations:
 - one task family;
 - six seeds.
 
+### Seasonal savings: robustness, anomalies and generalization
+
+```sh
+python3 -m experiments.seasonal_foraging --seeds 17 29 47 59 61 67 71 83 89 97 --seasons 15 --season-days 60 --cue-reliability 0.8 --conditions full-fast10-conjunctions-attention-consolidation
+```
+
+**Ten seeds and 15 seasons**, with fast memory, conjunctions, reliability
+weighting and consolidation:
+
+| Clue reliability / season length | Net (mean) | Seeds positive | Early-third net per cycle |
+| --- | --- | --- | --- |
+| 0.6 / 60 days | +7.8 | 5/10 | -6.3, -1.5, -0.7, 0.2, 0.9 |
+| 0.8 / 60 days | **+53.2** | 9/10 | -6.7, 0.0, 2.5, 3.6, 4.7 |
+| 1.0 / 60 days | **+60.5** | 9/10 | -4.5, -0.6, 0.7, 4.2, 5.7 |
+| 0.8 / 30 days (random -75) | -1.2 | 3/10 | -2.8, -1.6, -0.2, 0.1, -0.2 |
+| 0.8 / 90 days (random -225) | **+85.3** | 9/10 | -5.9, 3.7, 4.4, 7.9, 7.0 |
+
+The savings result holds with clues that are at least 0.8 reliable and
+seasons of 60 days or more. It degrades gracefully with noisier clues and
+fails at 30-day seasons.
+
+**Noisy versus clean clues.** The six-seed advantage of noisy clues (+72.0
+versus +48.5) did not survive ten seeds: clean clues scored +60.5 and noisy
+clues +53.2. Noise does change the representation. Over six seeds and 12
+seasons, noisy clues grew about twice as many conjunction cells (440 versus
+212; species × clue 221 versus 125), because random clue values create more
+mispredicted pairs.
+
+**Seed failures depend on the trajectory, not the seed.** Seed 59 failed with
+noisy clues and succeeded with clean ones; seed 47 the reverse. The clearest
+failure (seed 47 with clean clues) grew the fewest cells (11), so too little
+conjunction growth is one failure mode.
+
+**Generalization**, as frozen probes after 12 seasons over six seeds, with
+the season-0 rule. Safe red cues eaten /4 and toxic cues eaten /8. Missing
+clues also stand in for never-seen clue values, because frozen evaluation
+does not allocate unknown features.
+
+| Probe | Clean-trained | Noisy-trained (0.8) |
+| --- | --- | --- |
+| all three clues | 3.33 / 0.17 | 3.33 / 0.67 |
+| two clues (one dimension missing) | 3.33 / 0.17 | 3.17 / 0.83 |
+| one clue | 3.33 / 0.50 | 2.67 / 1.00 |
+| no clues | 1.00 / 1.33 | 0.67 / 1.33 |
+| conflicting: two dimensions say season 0, one says season 1 | 3.33 / 0.00 | 3.00 / 3.00 |
+
+The representation is redundant across clue dimensions, so partial clues
+suffice and behaviour genuinely depends on the clues. Clean-trained brains
+follow the majority of conflicting clues precisely. Noisy-trained brains
+treat each clue as only partly reliable, and so eat more toxic food under
+conflict.
+
+### Selective working memory
+
+**Question.** The delayed report failed because lights observed before a
+delay were not represented faithfully at the decision. Absent lights were
+reconstructed by pattern completion, and short-term depression erased the
+reverberation that should have kept them active.
+
+**Mechanism** (`sensory_memory=τ`, `memory_action_reset`; both require
+`"reward"`):
+
+- *Memory cells.* Each experienced sensory channel grows an excitatory
+  memory cell. With inhibitory readout enabled it also grows an inhibitory
+  memory partner, so evidence *against* an action persists too.
+- *Loading only from observation.* A cell starts holding only when its own
+  sensor fires, so it stores what was observed, never what recurrent
+  completion inferred.
+- *Holding.* It keeps firing for a cell-intrinsic window of τ ticks, like
+  plateau-potential persistent firing, sustained by a weak self-contact,
+  unless it is inhibited.
+- *Readout.* Readout contacts learn only through neuromodulated credit. The
+  excitatory cell is enrolled in actor and critic credit; the inhibitory
+  partner in actor credit only.
+- *Clearing.* With `memory_action_reset=True`, physical motor spikes inhibit
+  memory cells, so carrying out an action clears working memory, much as
+  completing a task set would.
+- *Lesions.* The scientific context lesion clears hold counters.
+
+**Protocol (scratch harness).** A fresh learner trains for 1,536 trials on the
+curriculum's delayed report: lights, then a delay of 0, 1, 2 or 4 ticks, then
+the bell. Frozen probes test each trained mask 8 times at delays 0, 1, 2, 4
+and the untrained 8, giving 32 probes per delay. Six seeds; τ = 12, chosen to
+cover delay 8 plus the bell. A single constant answer scores at most 8/32.
+
+| Condition | Delay 0 | 1 | 2 | 4 | 8 (untrained) |
+| --- | --- | --- | --- | --- | --- |
+| full (previous default) | 10.3 | 10.5 | 8.3 | 8.7 | 8.0 |
+| inhibitory readout | 10.2 | 8.2 | 8.0 | 8.0 | 8.0 |
+| memory | 13.7 | 13.3 | 14.5 | 15.3 | 17.2 |
+| memory + inhibitory | 11.7 | 10.2 | 11.7 | 12.2 | 13.0 |
+| memory + action reset | 23.8 | 23.5 | 22.0 | 22.7 | 22.7 |
+| **memory + inhibitory + action reset** | **25.2** | **25.0** | **24.7** | **25.3** | **25.3** |
+
+Performance is flat across delays, including the untrained delay 8, and
+close to the 27.8/32 measured when the lights are present at the decision.
+Without action reset, memories from the previous trial interfere.
+
+**Causal controls** at delays 2 and 8, scored /32 over six seeds:
+
+| Frozen probe | /32 |
+| --- | --- |
+| intact | 24.8 (seeds: 32, 24, 23, 32, 22, 16) |
+| transient context cleared after the delay, before the bell | **8.0** on every seed |
+| memory cells' readout lesioned | 8.5 |
+
+The memory is transient activity in the memory cells. Two seeds were perfect
+at every delay; the others mastered three or two of the four masks.
+
+**Limitations.**
+
+- The hold window is a fixed cell property, not learned.
+- Clearing on action is a fixed, general rule rather than learned gating. It
+  would prevent a cue from surviving several actions, as detour requires.
+  Learned load, hold and release remain future work.
+
+### Integrated default
+
+```sh
+python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 512 --rest-ticks 256 --conditions full full-previous-defaults
+```
+
+These options earned their place in matched experiments: inhibitory readout,
+conjunction cells, reliability-weighted credit, fast memory (gain 10) with
+consolidation in conjunction cells, and sensory memory (τ = 12) with action
+reset. Together they are `INTEGRATED_OPTIONS` in `brain/developing.py`, and
+they are now the `SpikingBrain` defaults whenever `"reward"` is enabled.
+Explicit values still override them, and brains without neural reward are
+unchanged.
+
+`full-previous-defaults` (`PREVIOUS_DEFAULTS`) switches them all off. It
+reproduced the earlier curriculum `full` results exactly on every seed, and
+the new `full` was identical to `full-integrated`. Named single-mechanism
+comparisons in the curriculum, seasonal and simple-task harnesses are defined
+relative to `PREVIOUS_DEFAULTS`, so their documented results remain
+reproducible; a seasonal check reproduced -19.7. **In earlier sections,
+`full` means the previous default.**
+
+| Benchmark | Previous default | Integrated default |
+| --- | --- | --- |
+| Overlapping masks at decision (six seeds) | 25.5/32 | **29.5** |
+| Delayed report, isolated (six seeds; delays 0/1/2/4/8) | 10.3 / 10.5 / 8.3 / 8.7 / 8.0 | **20.8 / 19.5 / 19.8 / 19.0 / 19.0** |
+| Seasonal foraging, 10 seeds, 15 × 60 days, clues 0.8 | about -20 | **+44.6** (9/10 positive) |
+| Seasonal early-third net per cycle | — | -3.0, -1.1, 0.7, 1.9, 1.9 |
+| Simple task (six seeds, all regimes) | 46.5–48 | 46.7–48 (48 in all but one cell) |
+| Curriculum simple skill, post and final (128 and 512 trials) | 8/8/8 | 8/8/8 |
+| Curriculum delayed-report panel, trained masks (128 / 512) | 6, 5, 6 / 4, 5, 6 of 20 | **10, 12, 7 / 10, 10, 10** of 20 |
+| Curriculum 16-action report, trained masks (128 / 512) | 1, 1, 1 / 1, 1, 1 of 4 | 1, 2, 1 / 2, 2, 2 of 4 |
+| Curriculum foraging training net (512) | -11, +23, +43 | -4, +77, -10 |
+| Neurons at the end of the curriculum | about 350 | about 600–630 |
+
+Detour, dungeon and fast-cell tone prediction remained at 0 in the
+curriculum.
+
+**Costs and limits.**
+
+- About 1.75 times as many neurons, with a corresponding runtime.
+- Combining mechanisms gives up some of each one's peak. The delayed report
+  scored 19–21 versus about 25 for working memory alone, and seasonal
+  foraging +44.6 versus +53.2 for the seasonal mechanisms alone.
+- Curriculum foraging remains seed-dependent.
+
+The scaling table and other earlier CPU measurements predate integration.
+
 ### CPU scaling and GPU decision
 
 ```sh

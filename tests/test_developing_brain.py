@@ -15,10 +15,12 @@ MENU = ("left", "right")
 
 
 def persistent_state(brain):
+    # Effective weight includes the transient fast component, which the
+    # scientific context lesion clears; learned components are compared instead.
     return {
         source: (
             node.threshold, node.membrane_retention, node.potentiation_rate,
-            tuple((target, link.weight, getattr(link, "labile", None),
+            tuple((target, None if hasattr(link, "fast") else link.weight, getattr(link, "labile", None),
                    getattr(link, "stable", None), getattr(link, "contradictions", None))
                   for target, link in node.links.items()),
         )
@@ -130,6 +132,42 @@ class DevelopingBrainTests(unittest.TestCase):
         self.assertEqual(single.lattice.last_spike_ticks.get(cell, -1), before)
         with self.assertRaises(ValueError):
             SpikingBrain((MENU,), 17, systems=("replay",), conjunctions=True)
+
+    def test_sensory_memory_holds_observed_evidence_and_clears_on_action(self):
+        def held(reset, ticks, *, lesion=False):
+            brain = SpikingBrain((MENU,), 17, systems=("reward",), sensory_memory=6,
+                                 memory_action_reset=reset, inhibitory_readout=True)
+            brain.sense(frozenset({"light"}), MENU, learn=True)
+            column = brain.receptors[MENU, ("light",)][1]
+            cells = {(-9, column), (-10, column)}
+            brain.advance(MENU, ticks, learn=True)
+            if lesion:
+                brain.ablate_context()
+                brain.advance(MENU, 1, learn=False)
+            return cells, brain
+
+        cells, brain = held(False, 3)
+        self.assertEqual(cells & brain.lattice.spikes, cells)
+        self.assertTrue(all(brain.lattice.nodes[cell].remaining > 0 for cell in cells))
+        cells, brain = held(False, 9)
+        self.assertFalse(cells & brain.lattice.spikes)
+        cells, brain = held(False, 2, lesion=True)
+        self.assertFalse(cells & brain.lattice.spikes)
+        self.assertTrue(all(brain.lattice.nodes[cell].remaining == 0 for cell in cells))
+
+        cells, brain = held(True, 1)
+        brain.choose(frozenset({"bell"}), MENU, learn=True)
+        brain.advance(MENU, 1, learn=True)
+        self.assertFalse(cells & brain.lattice.spikes)
+        self.assertIn(cells.pop(), brain.lattice.nodes[brain.controllers[MENU].motors[0]].links)
+        brain.register_action_group(("inspect", "pass"))
+        excitatory = brain._memory_cells[0]
+        self.assertEqual(sum(target[0] > 0 for target in brain.lattice.nodes[excitatory].links), 4)
+        for options in ({"sensory_memory": -1}, {"sensory_memory": True}, {"memory_action_reset": 1}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                SpikingBrain((MENU,), 17, systems=("reward",), **options)
+        with self.assertRaises(ValueError):
+            SpikingBrain((MENU,), 17, systems=("replay",), sensory_memory=4)
 
     def test_continuous_state_and_outcome_credit(self):
         def tagged_brain():
