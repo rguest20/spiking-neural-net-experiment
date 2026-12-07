@@ -35,6 +35,11 @@ class ActionPrediction:
 class CreditSynapse(ReplaySynapse):
     prediction: ActionPrediction = field(default_factory=ActionPrediction)
     motor_inhibition: float = 0.0
+    # Optional fast, decaying component of reward-learned efficacy (zero unless enabled).
+    fast: float = 0.0
+
+    def refresh_weight(self):
+        self.weight = max(0.0, max(self.labile, self.stable) + self.fast)
 
 
 @dataclass

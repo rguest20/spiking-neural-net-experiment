@@ -42,7 +42,8 @@ class SpikingBrain(CooperativeBrain):
                  reward_reconsolidation: bool = True, readout_decay: float | None = None,
                  predictive_associations: bool = True, inhibitory_readout: bool = False,
                  bias_credit: bool = True, reward_alarm_gain: float = 0.0,
-                 surprise_exploration: float = 0.0, surprise_mode: str = "volatility", **options):
+                 surprise_exploration: float = 0.0, surprise_mode: str = "volatility",
+                 reward_fast_gain: float = 0.0, **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -107,6 +108,10 @@ class SpikingBrain(CooperativeBrain):
             raise ValueError("surprise_mode must be 'volatility' or 'absolute'")
         self.surprise_exploration = float(surprise_exploration)
         self.surprise_mode = surprise_mode
+        if (isinstance(reward_fast_gain, bool) or not isinstance(reward_fast_gain, Real)
+                or not isfinite(reward_fast_gain) or reward_fast_gain < 0):
+            raise ValueError("reward_fast_gain must be finite and nonnegative")
+        self.reward_fast_gain = float(reward_fast_gain)
         associative = associative or bool(systems)
         if associative and recurrent_context:
             raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
@@ -143,7 +148,8 @@ class SpikingBrain(CooperativeBrain):
                                      reward_pairing_decay=self.reward_pairing_decay,
                                      reward_tag_capture=self.reward_tag_capture,
                                      reward_reconsolidation=self.reward_reconsolidation,
-                                     reward_alarm_gain=self.reward_alarm_gain)
+                                     reward_alarm_gain=self.reward_alarm_gain,
+                                     reward_fast_gain=self.reward_fast_gain)
         if self.associative:
             return AssociativeLattice(nodes={}, context_mode=context_mode)
         return super()._make_lattice(context_mode)

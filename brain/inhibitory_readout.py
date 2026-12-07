@@ -19,7 +19,7 @@ class InhibitorySynapse(CreditSynapse):
     """Labile and stable components hold the inhibitory magnitude."""
 
     def refresh_weight(self):
-        self.weight = -max(self.labile, self.stable)
+        self.weight = -max(0.0, max(self.labile, self.stable) + self.fast)
 
 
 @dataclass

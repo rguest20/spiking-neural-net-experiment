@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from math import isfinite
 from numbers import Real
 
-from .cooperative import CreditRelay
+from .cooperative import CreditRelay, CreditSynapse
 from .inhibitory_readout import InhibitorySynapse, ReadoutInterneuron
 from .lattice import Position, SpikingLattice, SpikingNode
 from .sleep_replay import LABILE_LIMIT, ReplaySynapse
@@ -45,6 +45,11 @@ class NeuralRewardSystem:
     reactivation). False retains the legacy rule, in which the stable
     component shrinks by at most 4% after three consecutive contradictions.
     Unreactivated contacts are untouched either way.
+    ``fast_gain`` adds a fast component to actor readout contacts. Each
+    modulated actor change also moves it by ``fast_gain`` times as much, in
+    either direction, and it decays toward zero by ``fast_decay`` per learning
+    tick. Recent outcomes therefore dominate briefly over the slower weight.
+    The scientific context lesion clears it. Zero disables it.
     ``alarm_gain`` scales actor learning from worse-than-predicted outcomes by
     ``1 + alarm_gain * alarm``, where ``alarm`` is a running average of recent
     unexpected badness. Predicted punishment and positive surprise are not
@@ -58,6 +63,7 @@ class NeuralRewardSystem:
         prediction_decay: float = 0.8, critic_decay: float | None = None,
         pairing_decay: float | None = None, tag_capture: float = 0.0,
         reconsolidate: bool = False, alarm_gain: float = 0.0,
+        fast_gain: float = 0.0, fast_decay: float = 0.99,
     ) -> None:
         for name, value in (("rate", rate), ("critic_rate", critic_rate)):
             if not isinstance(value, Real) or not isfinite(value) or value <= 0:
@@ -95,6 +101,15 @@ class NeuralRewardSystem:
             raise ValueError("alarm_gain must be finite and nonnegative")
         self.alarm_gain = float(alarm_gain)
         self.alarm = 0.0
+        for name, value in (("fast_gain", fast_gain),):
+            if isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and nonnegative")
+        if (isinstance(fast_decay, bool) or not isinstance(fast_decay, Real)
+                or not isfinite(fast_decay) or not 0 < fast_decay < 1):
+            raise ValueError("fast_decay must be finite and in (0, 1)")
+        self.fast_gain = float(fast_gain)
+        self.fast_decay = float(fast_decay)
+        self.fast_links: dict[Edge, int] = {}
         # Fast and slow running averages of unsigned prediction error.
         self.surprise_fast = 0.0
         self.surprise_slow = 0.0
@@ -142,6 +157,13 @@ class NeuralRewardSystem:
         self.alarm = 0.0
         self.surprise_fast = 0.0
         self.surprise_slow = 0.0
+        for source, target in self.fast_links:
+            link = self.lattice.nodes.get(source, None)
+            link = link.links.get(target) if link is not None else None
+            if isinstance(link, CreditSynapse):
+                link.fast = 0.0
+                link.refresh_weight()
+        self.fast_links.clear()
 
     def register_source(self, source: Position) -> None:
         node = self.lattice.nodes.get(source)
@@ -240,6 +262,8 @@ class NeuralRewardSystem:
         self._learning = learning
         if not learning:
             return
+        if self.fast_links:
+            self._decay_fast(tick)
 
         for source in previous & self.sources:
             self._pre[source] = tick - 1
@@ -265,6 +289,22 @@ class NeuralRewardSystem:
         for source in fired & self.sources:
             self._pre[source] = tick
 
+    def _decay_fast(self, tick: int) -> None:
+        for edge, last in tuple(self.fast_links.items()):
+            source, target = edge
+            node = self.lattice.nodes.get(source)
+            link = node.links.get(target) if node is not None else None
+            if not isinstance(link, CreditSynapse):
+                del self.fast_links[edge]
+                continue
+            link.fast *= self.fast_decay ** (tick - last)
+            if abs(link.fast) < 1e-4:
+                link.fast = 0.0
+                del self.fast_links[edge]
+            else:
+                self.fast_links[edge] = tick
+            link.refresh_weight()
+
     def _change(self, source: Position, target: Position, change: float) -> bool:
         link = self._eligible_link(source, target)
         if link is None or not change:
@@ -274,6 +314,9 @@ class NeuralRewardSystem:
             # The same error moves the effective weight; for inhibition that is the opposite magnitude.
             change = -change
         link.labile = min(LABILE_LIMIT, max(0.0, link.labile + change))
+        if self.fast_gain and target in self.motors and isinstance(link, CreditSynapse):
+            link.fast = max(-LABILE_LIMIT, min(LABILE_LIMIT, link.fast + self.fast_gain * change))
+            self.fast_links[source, target] = self._tick
         if change < 0 and link.stable > link.labile and self.reconsolidate:
             # A reactivated, contradicted memory becomes labile: the
             # consolidated component is revised by the same error.

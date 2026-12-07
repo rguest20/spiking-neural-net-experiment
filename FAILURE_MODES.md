@@ -452,3 +452,25 @@ an avoiding brain receives few surprising outcomes. The stationary 1111
 report failure does not raise volatility at all. Raw unsigned error raised
 noise everywhere (about 2.5 times), worsening foraging from -18.2 to -26.8
 without fixing 1111.
+
+## Follow-up: seasonal foraging and fast synaptic memory
+
+See [the experiment](EXPERIMENTS.md#seasonal-foraging-fast-synaptic-memory).
+
+**Verified.** With fast synaptic memory (gain 10), the brain forages
+profitably through unannounced, cycling seasonal rule changes at 90-day
+seasons: +17.7 on average, positive on 6/6 seeds, versus -20.2 by default.
+Adding leaky-homeostatic exploration gave +25.2.
+
+**Still failing.**
+
+- *Shorter seasons* are still slightly negative (30 days: -2.0; 60 days:
+  about 0).
+- *No savings* when a season returns: no stored representation of the
+  season is formed.
+- *Felt-outcome observations* did not help.
+- *Stationary discrimination worsens:* overlapping masks fell from 25.5 to
+  18.0/32, so fast memory stays opt-in.
+
+Inferring a latent context, and letting it regulate fast versus slow
+learning, remains the open problem.

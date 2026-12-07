@@ -335,6 +335,29 @@ class NeuralRewardSystemTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self.circuit(alarm_gain=value)
 
+    def test_fast_component_follows_recent_outcomes_and_decays_only_while_learning(self):
+        lattice, system, _ = self.circuit(decay=0.99, critic_decay=0.9, pairing_decay=0.5, fast_gain=10.0)
+        link = lattice.nodes[SOURCE].links[MOTOR]
+        slow_before = max(link.labile, link.stable)
+        self.pair(lattice, system)
+        system.feedback(-1, lattice.context_clock)
+        self.assertLess(link.fast, 0)
+        self.assertAlmostEqual(link.weight, max(0.0, max(link.labile, link.stable) + link.fast))
+        self.assertLess(link.weight, slow_before)
+        fast = link.fast
+        self.step(lattice, system, learning=False)
+        self.assertEqual(link.fast, fast)
+        for _ in range(10):
+            self.step(lattice, system, currents={MOTOR: -2, OTHER_MOTOR: -2, PEER: -2})
+        self.assertGreater(link.fast, fast)
+        self.assertEqual(lattice.nodes[SOURCE].links[PEER].fast, 0.0)
+        system.reset_activity()
+        self.assertEqual(link.fast, 0.0)
+        self.assertEqual(link.weight, max(link.labile, link.stable))
+        for options in ({"fast_gain": -1.0}, {"fast_decay": 1.0}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.circuit(**options)
+
     def test_pairing_decay_validation_and_default(self):
         _, system, _ = self.circuit(decay=0.99)
         self.assertEqual(system.pairing_decay, system.decay)

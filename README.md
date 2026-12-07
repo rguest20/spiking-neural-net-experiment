@@ -154,7 +154,11 @@ separates overlapping patterns presented at the decision; see
 Opt-in `reward_alarm_gain` amplifies learning from unexpected punishment after
 recent surprising failures. It was a mixed result. Opt-in `surprise_exploration` scales exploration noise
 by recent unexpected prediction error; it did not help. See
-[punishment strength](EXPERIMENTS.md#punishment-strength-and-adaptive-alarm). Pass
+[punishment strength](EXPERIMENTS.md#punishment-strength-and-adaptive-alarm).
+Opt-in fast synaptic memory (`reward_fast_gain`) lets recent outcomes briefly
+dominate consolidated readout weights. It made foraging profitable under
+unannounced seasonal rule changes but costs stationary discrimination; see
+[seasonal foraging](EXPERIMENTS.md#seasonal-foraging-fast-synaptic-memory). Pass
 `reward_pairing_decay=None, reward_tag_capture=0.0,
 reward_reconsolidation=False, predictive_associations=False,
 bias_credit=False` to reproduce the earlier rules. See the

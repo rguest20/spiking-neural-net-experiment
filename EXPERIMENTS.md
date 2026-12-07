@@ -1083,6 +1083,104 @@ comparison, not a default. Faster reversal under unannounced rule changes
 probably needs context inferred from recent outcomes, and escape from
 exploration traps, more than a stronger punishment signal.
 
+### Seasonal foraging: fast synaptic memory
+
+```sh
+python3 -m experiments.seasonal_foraging --season-days 90 --conditions full full-fast10 full-fast10-leaky-homeostatic
+python3 -m experiments.seasonal_foraging --season-days 60 --conditions full full-fast full-fast10 --felt
+```
+
+**Question.** Can the brain keep working when the rule changes without
+announcement, the way an animal must track which food is safe *now*?
+
+**Protocol.** `experiments.seasonal_foraging` runs six cycling seasons, in
+which the safe species is the season number modulo 3. Seasons 3–5 therefore
+revisit seasons 0–2. Each day presents one random species with nuisance
+weather and site features, and the brain may eat or ignore it. Eating the safe
+species gives +1, a toxic species gives -1, and ignoring gives 0.
+
+The environment never announces the season, resets the learner or forces
+consolidation. Frozen natural-state and context-cleared probes on held-out
+sites run on clones at each season's end. The reported measures are:
+
+- net utility;
+- eating of safe and toxic species in the last third of each season;
+- early-third net utility on first exposure versus on return, as a savings
+  test.
+
+A random policy averages -1/6 per day, and constant ignoring scores 0. Six
+seeds were used.
+
+**Diagnosis.** After the first season, the default brain ate almost nothing:
+late-season safe and toxic eating were both about 0.07–0.09. A decomposition
+of drive at the end of season 1 found three causes:
+
+- the newly safe species was strongly avoided (ignore about 0.52–0.56 versus
+  eat 0.07–0.21), because it had been punished in season 0 and ignoring it
+  earns relief;
+- the bias channel had learned a global ignore prior (about 0.17);
+- nuisance features also leaned toward ignoring.
+
+One learner that happened to resample the safe species flipped decisively
+(eat 0.87, ignore 0.16). Learning worked once evidence arrived; obtaining that
+evidence, and acting on it quickly enough, did not.
+
+**Mechanism: fast synaptic memory** (`reward_fast_gain`, opt-in, default 0).
+Actor readout contacts gain a signed fast component. Each modulated actor
+change also moves the fast component by `gain` times as much. It decays
+toward zero by 0.99 per learning tick, so it lasts on the order of 100 ticks,
+and it does not decay during frozen evaluation. The context lesion clears it.
+
+Effective weight is `max(0, slow + fast)`, and for inhibitory readout the
+same expression applies to the inhibitory magnitude. Recent outcomes therefore
+briefly dominate the slower, consolidated weight; the slow weight keeps its
+retention.
+
+**Results** (net utility; random policy -30, -60 and -90 respectively):
+
+| Condition | 30-day seasons | 60-day seasons | 90-day seasons |
+| --- | --- | --- | --- |
+| full (default) | -15.7 | -19.7 | -20.2 |
+| fast gain 3 (a priori) | — | -12.3 | — |
+| fast gain 10 | -2.0 | +0.5 (4/6 seeds ≥ 0) | **+17.7 (6/6 positive)** |
+| fast gain 10 + leaky-homeostatic exploration | -2.2 | +1.5 | **+25.2 (6/6 positive)** |
+
+Late-season eating of safe and toxic species after the first switch, at 60
+days, was 0.07 / 0.09 by default and 0.26 / 0.08 with gain 10. At 90 days it
+was 0.50 / 0.17 with gain 10, and 0.65 / 0.24 with leaky-homeostatic
+exploration added.
+
+The a-priori gain of 3 was insufficient; gain 10 was a single, reported
+sensitivity value. The existing local- and leaky-homeostatic exploration
+controllers increased sampling of the newly safe species but, at gain 3,
+did not make net utility positive.
+
+**Negative findings.**
+
+- *Felt observations did not help.* Presenting `felt:energy` or `felt:sick`
+  as raw sensory events after eating made no reliable difference: -1.7 vs
+  +0.5, and +3.2 vs +1.5 with leaky-homeostatic exploration.
+- *There were no savings.* Early-third net utility was similar on first
+  exposure and on return, for example -5.3 versus -5.2 at 90 days. This is
+  fast adaptation, not a stored, reusable representation of the season.
+  Inferring and holding a latent context remains unimplemented.
+- *It is a stability–plasticity trade-off.* With gain 10, overlapping-mask
+  discrimination fell from 25.5 to 18.0/32: a recency-dominated policy swings
+  on single outcomes. The simple task (47–48/48) and the 128-trial
+  curriculum were unaffected.
+- *Short seasons remain negative* (30 days: about -2), though much less so
+  than the default.
+
+**Decision.** Fast synaptic memory is the first mechanism here that lets the
+brain profit under unannounced rule changes. With 90-day seasons it was
+positive on every seed. It remains opt-in because it costs stationary fine
+discrimination.
+
+The natural next step is to let a learned context, or the brain's own
+volatility, regulate the balance between the fast and slow components,
+instead of using a fixed gain. Savings should be the success test for that
+latent context.
+
 ### CPU scaling and GPU decision
 
 ```sh
