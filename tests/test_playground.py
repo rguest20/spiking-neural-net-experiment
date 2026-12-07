@@ -422,7 +422,7 @@ class PrisonersChoiceTests(unittest.TestCase):
         prisoners_probe(47, config, simulator.world.rules, simulator.agents, "disconnected")
         self.assertEqual(states, [(synapses(brain), brain.rng.getstate(), brain.environment_cues, brain.reward_updates)
                                   for brain in simulator.agents])
-        for player, brain in enumerate(pair(17)):
+        for player, brain in enumerate(pair(17, shared_brain=False)):
             legacy = CooperativeBrain(MENUS, 17 * 1009 + player)
             self.assertEqual(synapses(brain), synapses(legacy))
             self.assertEqual(brain.rng.getstate(), legacy.rng.getstate())

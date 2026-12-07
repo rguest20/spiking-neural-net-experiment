@@ -4,6 +4,7 @@ import argparse
 import random
 from collections import Counter
 
+from brain import SpikingBrain
 from . import neural
 from .simulator import Crossing, GATES, LEVELS, PAIR_LEVELS
 from .table import RuleBrain
@@ -83,7 +84,8 @@ def main():
     parser.add_argument("--roster", action="store_true", help="generate travelers that fit a hidden rule")
     parser.add_argument("--count", type=int, help="number of travelers in the roster")
     parser.add_argument("--reveal-rule", action="store_true", help="show the roster's hidden rule")
-    parser.add_argument("--learner", choices=("spiking", "table"), default="spiking")
+    parser.add_argument("--learner", choices=("unified", "spiking", "table"), default="unified",
+                        help="shared brain (default), legacy spiking control, or external table control")
     parser.add_argument("--episodes", type=int, default=4096, help="training trials or watched demonstrations")
     parser.add_argument("--hidden", type=int, default=64, help="intermediate neurons in the spiking learner")
     parser.add_argument("--depth", type=int, choices=(1, 2), default=1, help="number of intermediate layers")
@@ -112,16 +114,20 @@ def main():
     tasks = [(level, rule) for level in levels for rule in LEVELS[level] if args.rule in (None, rule)]
     if not tasks:
         parser.error("--rule must belong to the selected level")
-    if args.pair_practice is not None and (args.roster or args.learner != "spiking"
+    if args.pair_practice is not None and (args.roster or args.learner == "table"
                                            or any(level not in PAIR_LEVELS for level, _ in tasks)):
-        parser.error("--pair-practice requires the spiking learner and Levels 4–6")
-    if args.balance_gates and (args.roster or args.learner != "spiking"):
+        parser.error("--pair-practice requires a spiking learner and Levels 4–6")
+    if args.balance_gates and (args.roster or args.learner == "table"):
         parser.error("--balance-gates requires spiking practice")
-    if args.curriculum and (args.roster or args.learner != "spiking"
+    if args.curriculum and (args.roster or args.learner == "table"
                             or any(level != 6 for level, _ in tasks)):
         parser.error("--curriculum requires the spiking learner and Level 6")
-    if args.watch is not None and (args.roster or args.learner != "spiking"):
+    if args.watch is not None and (args.roster or args.learner == "table"):
         parser.error("--watch requires spiking practice")
+    if not args.roster and args.learner == "unified" and (
+        args.freeze_features or args.hidden != 64 or args.depth != 1
+    ):
+        parser.error("--freeze-features, --hidden and --depth are legacy controls; use --learner spiking")
     for seed in args.seeds:
         if args.roster:
             level, rule = random.Random(seed).choice(tasks)
@@ -130,6 +136,7 @@ def main():
             except ValueError as error:
                 parser.error(str(error))
         else:
+            brain = SpikingBrain((GATES,), seed + 1000) if args.learner == "unified" else None
             for level, kind in tasks:
                 if args.learner == "table":
                     play(level, kind, seed, trace=args.trace)
@@ -144,7 +151,7 @@ def main():
                                             plastic_features=not args.freeze_features, comparisons=args.comparison_cues,
                                             pair_practice=args.pair_practice, depth=args.depth, trace=args.trace,
                                             ablate_growth=args.ablate_growth, balance_gates=args.balance_gates,
-                                            curriculum=curriculum, demonstrator=args.watch)
+                                            curriculum=curriculum, demonstrator=args.watch, brain=brain)
                     except ValueError as error:
                         parser.error(str(error))
                     print("\n".join(lines), flush=True)

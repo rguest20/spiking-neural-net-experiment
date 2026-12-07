@@ -54,18 +54,22 @@ class ReplayNode(SpikingNode):
                 synapse.contradictions = max(0, synapse.contradictions - 1)
             synapse.refresh_weight()
 
-    def learn(self, spikes: set[Position], excitatory_spikes: set[Position], fired: bool, trace: float):
+    def learn(self, spikes: set[Position], excitatory_spikes: set[Position], fired: bool, trace: float,
+              *, modulation: Mapping[Position, float] | None = None):
         if fired:
             for target, synapse in self.links.items():
                 if isinstance(synapse, ReplaySynapse) and target not in spikes:
-                    synapse.labile *= self.synaptic_retention
+                    factor = modulation.get(target, 1.0) if modulation is not None else 1.0
+                    synapse.labile *= 1 - (1 - self.synaptic_retention) * factor
                     synapse.refresh_weight()
         amount = self.potentiation_rate * (fired + (trace if trace >= 0.25 else 0.0))
         if self.inhibitory or not amount:
             return
         for target in self.neighbours:
             if target in excitatory_spikes:
-                self.potentiate(target, amount)
+                factor = modulation.get(target, 1.0) if modulation is not None else 1.0
+                if factor:
+                    self.potentiate(target, amount * factor)
 
 
 class SleepLattice(SpikingLattice):

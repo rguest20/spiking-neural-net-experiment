@@ -5,7 +5,7 @@ from math import isfinite
 from random import Random
 
 from .cooperative import CooperativeBrain, CreditRelay
-from .lattice import Position
+from .lattice import CONTEXT_PLASTICITY_MODES, Position
 
 DEFAULT_DEPRESSION_RATE = 0.00005
 DEFAULT_STABLE_DECAY_RATE = 0.000025
@@ -93,11 +93,16 @@ class TemporalReservoir:
                 for target, link in node.links.items():
                     if target not in self.cells or not link.plastic:
                         continue
+                    factor = brain.lattice.learning_factor(source, target) * brain.lattice.tag_factor(source, target)
                     if target in fired:
-                        node.potentiate(target, 0.012)
+                        node.potentiate(target, 0.012 * factor)
+                        if factor:
+                            brain.lattice.reinforce_context(source, target)
                     elif self.depression_rate:
-                        link.labile = max(0.0, link.labile - self.depression_rate)
-                        link.contradict(self.stable_decay_rate)
+                        link.labile = max(0.0, link.labile - self.depression_rate * factor)
+                        contradiction = brain.lattice.contradiction_factor(source, target, factor)
+                        if contradiction:
+                            link.contradict(self.stable_decay_rate * contradiction)
                         link.refresh_weight()
                     else:
                         continue
@@ -117,12 +122,22 @@ class TemporalReservoir:
                     # indefinitely while the labile trace appears to be in range.
                     total = sum(max(link.labile, link.stable) for _, link in links)
                     if total > budget:
-                        scale = budget / total
-                        for target, link in links:
-                            link.labile *= scale
-                            link.stable *= scale
-                            link.refresh_weight()
-                            brain.dirty.add((source, target))
+                        if brain.lattice.context_mode in CONTEXT_PLASTICITY_MODES:
+                            stable = sum(link.stable for _, link in links)
+                            excess = sum(max(0.0, link.labile - link.stable) for _, link in links)
+                            scale = max(0.0, max(budget, stable) - stable) / excess if excess else 1.0
+                            for target, link in links:
+                                if link.labile > link.stable:
+                                    link.labile = link.stable + (link.labile - link.stable) * scale
+                                    link.refresh_weight()
+                                    brain.dirty.add((source, target))
+                        else:
+                            scale = budget / total
+                            for target, link in links:
+                                link.labile *= scale
+                                link.stable *= scale
+                                link.refresh_weight()
+                                brain.dirty.add((source, target))
         return fired
 
     def present(
@@ -133,10 +148,9 @@ class TemporalReservoir:
             raise ValueError("inter-event gap must be nonnegative")
         sensory = brain._encode(features, menu, grow=learn)
         self.connect_inputs(brain, sensory, learn=learn)
-        motor_gate = {motor: -100.0 for motor in brain.controllers[menu].motors}
-        self._tick(brain, sensory, motor_gate, learn=learn)
+        self._tick(brain, sensory, brain._context_motor_gate(menu), learn=learn)
         for _ in range(gap + 1):
-            self._tick(brain, None, motor_gate, learn=learn)
+            self._tick(brain, None, brain._context_motor_gate(menu), learn=learn)
 
     def reset_activity(self, brain: CooperativeBrain):
         """Clear transient neural state at an episode boundary, retaining every synapse."""

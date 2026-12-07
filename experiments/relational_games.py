@@ -2,13 +2,15 @@
 
 import argparse
 import random
+from copy import deepcopy
 from itertools import combinations, product
 
-from brain import MotorController, SpikingLattice, SpikingNode
+from brain import MotorController, SpikingBrain, SpikingLattice, SpikingNode
 from brain.lattice import Position
 from brain.spiking_choice import SpikingChoice
+from brain.temporal_context import TemporalReservoir
 from rule_crossing.neural import channels, vocabulary
-from rule_crossing.simulator import Crossing
+from rule_crossing.simulator import Crossing, GATES
 from rule_crossing.types import Party
 
 
@@ -80,15 +82,57 @@ def delayed_action(
 
 
 def paired_score(
-    brain: SpikingChoice, world: Crossing, parties: list[Party], game: str, *, reverse_rule: bool = False,
-    comparisons: bool = False, swap: bool = False,
+    brain: SpikingChoice | SpikingBrain, world: Crossing, parties: list[Party], game: str, *, reverse_rule: bool = False,
+    comparisons: bool = False, swap: bool = False, probe_seed: int | None = None,
 ) -> int:
     correct = 0
+    probe = deepcopy(brain) if isinstance(brain, SpikingBrain) else brain
+    if isinstance(probe, SpikingBrain) and probe_seed is not None:
+        probe.rng.seed(probe_seed)
     for party in parties:
         shown = party[::-1] if swap else party
-        action = brain.act(channels(shown, comparisons=comparisons), learning=False)
-        correct += (action == 0) == (relation(world, party, game) != reverse_rule)
+        action = paired_action(probe, shown, comparisons=comparisons, learning=False)
+        correct += action is not None and (action == 0) == (relation(world, party, game) != reverse_rule)
     return correct
+
+
+def paired_action(brain, party, *, comparisons, learning):
+    cues = channels(party, comparisons=comparisons)
+    if isinstance(brain, SpikingBrain):
+        action = brain.choose(frozenset(cues), GATES, learn=learning)
+        return GATES.index(action) if action is not None else None
+    return brain.act(cues, learning=learning)
+
+
+def shared_delayed_action(brain, reservoir, pair, delay, *, learning):
+    reservoir.reset_activity(brain)
+    reservoir.present(brain, GATES, frozenset({f"symbol:{pair[0]}"}), gap=delay, learn=learning)
+    reservoir.present(brain, GATES, frozenset({f"symbol:{pair[1]}"}), gap=0, learn=learning)
+    action = brain.motor_step(GATES, learn=learning)
+    return GATES.index(action) if action is not None else None
+
+
+def shared_delayed_score(brain, reservoir, pairs, delay, seed, *, swap=False):
+    probe = deepcopy(brain)
+    probe.rng.seed(seed)
+    hits = 0
+    for pair in pairs:
+        shown = pair[::-1] if swap else pair
+        action = shared_delayed_action(probe, reservoir, shown, delay, learning=False)
+        hits += action is not None and (action == 0) == (pair[0] == pair[1])
+    return hits
+
+
+def shared_first_sensitivity(brain, reservoir, delay, seed):
+    probe = deepcopy(brain)
+    changes = 0
+    for second in SYMBOLS:
+        actions = set()
+        for first in SYMBOLS:
+            probe.rng.seed(seed)
+            actions.add(shared_delayed_action(probe, reservoir, (first, second), delay, learning=False))
+        changes += len(actions) > 1
+    return changes
 
 
 def delayed_score(
@@ -126,44 +170,71 @@ def delayed_first_sensitivity(
 
 
 def run_paired(
-    game: str, seed: int, episodes: int, hidden: int, *, comparisons: bool,
+    game: str, seed: int, episodes: int, hidden: int, *, comparisons: bool, brain: SpikingBrain | None = None,
 ) -> list[str]:
     world = Crossing(6, "relational-xor", seed)
     practice, held_out = paired_pools(world, game)
-    brain = SpikingChoice(vocabulary(2, comparisons=comparisons), seed + 1000, hidden=hidden)
+    if brain is None:
+        learner = SpikingChoice(vocabulary(2, comparisons=comparisons), seed + 1000, hidden=hidden)
+    else:
+        brain.register_action_group(GATES)
+        learner = brain
     schedule = random.Random(seed + 2000)
-    initial = paired_score(brain, world, held_out, game, comparisons=comparisons)
+    probe_seed = seed + 5000 if brain is not None else None
+    initial = paired_score(learner, world, held_out, game, comparisons=comparisons, probe_seed=probe_seed)
     random_rng = random.Random(seed + 3000)
     random_hits = sum((random_rng.randrange(2) == 0) == relation(world, party, game) for party in held_out)
-    lines = [f"  Untrained {initial}/{len(held_out)}; random {random_hits}/{len(held_out)}."]
+    label = "Before game" if brain is not None else "Untrained"
+    lines = [f"  {label} {initial}/{len(held_out)}; random {random_hits}/{len(held_out)}."]
     phases = (False, True, False) if game == "reversal" else (False,)
     for phase, reversed_rule in enumerate(phases, 1):
-        before = paired_score(brain, world, held_out, game, reverse_rule=reversed_rule, comparisons=comparisons)
+        before = paired_score(learner, world, held_out, game, reverse_rule=reversed_rule,
+                              comparisons=comparisons, probe_seed=probe_seed)
         for _ in range(episodes):
             party = schedule.choice(practice)
-            action = brain.act(channels(party, comparisons=comparisons), learning=True)
-            correct = (action == 0) == (relation(world, party, game) != reversed_rule)
-            brain.feedback(1.0 if correct else -1.0)
-        trained = paired_score(brain, world, practice, game, reverse_rule=reversed_rule, comparisons=comparisons)
-        held = paired_score(brain, world, held_out, game, reverse_rule=reversed_rule, comparisons=comparisons)
-        swapped = paired_score(brain, world, held_out, game, reverse_rule=reversed_rule,
-                               comparisons=comparisons, swap=True)
+            action = paired_action(learner, party, comparisons=comparisons, learning=True)
+            correct = action is not None and (action == 0) == (relation(world, party, game) != reversed_rule)
+            if isinstance(learner, SpikingBrain):
+                learner.feedback(1.0 if correct else -1.0, terminal=True)
+            else:
+                learner.feedback(1.0 if correct else -1.0)
+        trained = paired_score(learner, world, practice, game, reverse_rule=reversed_rule,
+                               comparisons=comparisons, probe_seed=probe_seed)
+        held = paired_score(learner, world, held_out, game, reverse_rule=reversed_rule,
+                            comparisons=comparisons, probe_seed=probe_seed)
+        swapped = paired_score(learner, world, held_out, game, reverse_rule=reversed_rule,
+                               comparisons=comparisons, swap=True, probe_seed=probe_seed)
         lines.append(f"  Phase {phase} ({'reversed' if reversed_rule else 'original'}): "
                      f"before {before}/{len(held_out)}, practice {trained}/{len(practice)}, "
                      f"held-out {held}/{len(held_out)}, "
                      f"swapped {swapped}/{len(held_out)}.")
         if game == "reversal":
-            original = paired_score(brain, world, held_out, game, comparisons=comparisons)
+            original = paired_score(learner, world, held_out, game, comparisons=comparisons, probe_seed=probe_seed)
             lines.append(f"    Original rule probe: {original}/{len(held_out)}.")
     return lines
 
 
-def run_delayed(seed: int, episodes: int, hidden: int, delay: int) -> list[str]:
+def run_delayed(seed: int, episodes: int, hidden: int, delay: int, *, brain: SpikingBrain | None = None,
+                reservoir: TemporalReservoir | None = None) -> list[str]:
     practice, held_out = delayed_pools(seed)
-    controller, inputs = delayed_controller(seed + 1000, hidden)
+    if brain is None:
+        if reservoir is not None:
+            raise ValueError("a temporal reservoir requires its shared brain")
+        controller, inputs = delayed_controller(seed + 1000, hidden)
+    else:
+        brain.register_action_group(GATES)
+        if reservoir is None:
+            reservoir = TemporalReservoir.attach(brain, GATES, seed ^ 0x314159)
+        elif not set(reservoir.cells).issubset(brain.lattice.nodes):
+            raise ValueError("the temporal reservoir is not attached to this brain")
     schedule = random.Random(seed + 2000)
     probe_seed = seed + 3000
-    initial = delayed_score(controller, inputs, held_out, delay, probe_seed)
+    def score(pairs, *, swap=False):
+        if brain is not None and reservoir is not None:
+            return shared_delayed_score(brain, reservoir, pairs, delay, probe_seed, swap=swap)
+        return delayed_score(controller, inputs, pairs, delay, probe_seed, swap=swap)
+
+    initial = score(held_out)
     random_rng = random.Random(seed + 4000)
     random_hits = sum((random_rng.randrange(2) == 0) == (pair[0] == pair[1]) for pair in held_out)
     same = [pair for pair in practice if pair[0] == pair[1]]
@@ -172,15 +243,23 @@ def run_delayed(seed: int, episodes: int, hidden: int, delay: int) -> list[str]:
         pair = schedule.choice(same if schedule.randrange(2) else different)
         if schedule.randrange(2):
             pair = pair[::-1]
-        action = delayed_action(controller, inputs, pair, delay, learning=True)
+        action = (shared_delayed_action(brain, reservoir, pair, delay, learning=True)
+                  if brain is not None and reservoir is not None
+                  else delayed_action(controller, inputs, pair, delay, learning=True))
         correct = action is not None and (action == 0) == (pair[0] == pair[1])
-        controller.feedback(1.0 if correct else -1.0)
-    trained_same = delayed_score(controller, inputs, same, delay, probe_seed)
-    trained_different = delayed_score(controller, inputs, different, delay, probe_seed)
-    held = delayed_score(controller, inputs, held_out, delay, probe_seed)
-    swapped = delayed_score(controller, inputs, held_out, delay, probe_seed, swap=True)
-    sensitive = delayed_first_sensitivity(controller, inputs, delay, probe_seed)
-    return [f"  Untrained {initial}/{len(held_out)}; random {random_hits}/{len(held_out)}.",
+        if brain is not None:
+            brain.feedback(1.0 if correct else -1.0, terminal=True)
+        else:
+            controller.feedback(1.0 if correct else -1.0)
+    trained_same = score(same)
+    trained_different = score(different)
+    held = score(held_out)
+    swapped = score(held_out, swap=True)
+    sensitive = (shared_first_sensitivity(brain, reservoir, delay, probe_seed)
+                 if brain is not None and reservoir is not None
+                 else delayed_first_sensitivity(controller, inputs, delay, probe_seed))
+    label = "Before game" if brain is not None else "Untrained"
+    return [f"  {label} {initial}/{len(held_out)}; random {random_hits}/{len(held_out)}.",
             f"  Practice same {trained_same}/{len(same)}, different {trained_different}/{len(different)}; "
             f"held-out {held}/{len(held_out)}; "
             f"swapped {swapped}/{len(held_out)}.",
@@ -195,15 +274,26 @@ def main():
     parser.add_argument("--hidden", type=int, default=32, help="hidden neurons")
     parser.add_argument("--delay", type=int, default=2, help="blank ticks between delayed-match observations")
     parser.add_argument("--comparison-cues", action="store_true", help="supply comparisons to paired-game controls")
+    parser.add_argument("--learner", choices=("unified", "spiking"), default="unified",
+                        help="shared brain (default) or legacy specialized controllers")
     args = parser.parse_args()
     if args.episodes < 0 or args.hidden < 1 or args.delay < 0:
         parser.error("episodes and delay must be nonnegative and hidden must be positive")
+    if args.learner == "unified" and args.hidden != 32:
+        parser.error("--hidden configures the legacy controller; use --learner spiking")
+    brains = {seed: SpikingBrain((GATES,), seed + 1000) for seed in args.seeds} if args.learner == "unified" else {}
+    reservoirs = {}
     for game, seed in product(args.game, args.seeds):
         print(f"\n{game} · seed {seed}", flush=True)
+        brain = brains.get(seed)
         if game == "delayed":
-            lines = run_delayed(seed, args.episodes, args.hidden, args.delay)
+            if brain is not None and seed not in reservoirs:
+                reservoirs[seed] = TemporalReservoir.attach(brain, GATES, seed ^ 0x314159)
+            lines = run_delayed(seed, args.episodes, args.hidden, args.delay,
+                                brain=brain, reservoir=reservoirs.get(seed))
         else:
-            lines = run_paired(game, seed, args.episodes, args.hidden, comparisons=args.comparison_cues)
+            lines = run_paired(game, seed, args.episodes, args.hidden,
+                               comparisons=args.comparison_cues, brain=brain)
         print("\n".join(lines), flush=True)
 
 

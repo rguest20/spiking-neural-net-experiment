@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from random import Random
 
 from brain.cooperative import CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, PLASTICITY_MODES, CooperativeBrain
+from brain.spiking_brain import SpikingBrain
 from rule_crossing.simulator import VARIATIONS
 from . import prisoners_choice
 
@@ -55,6 +56,7 @@ class Config:
     prisoners_choice: bool = False
     prisoners_signal_ticks: int = 1
     prisoners_feedback: str = "round"
+    shared_brain: bool = True
 
     @property
     def stations(self):
@@ -350,14 +352,19 @@ class Turn:
     entry_options: int = 3
 
 
-def pair(seed, *, plasticity="baseline", curiosity="none", credit="relay", exploration="standard", prisoners=False):
+def pair(seed, *, plasticity="baseline", curiosity="none", credit="relay", exploration="standard", prisoners=False,
+         shared_brain=True, relay_copies=1, context_mode="off"):
     menus = MENUS
     if prisoners:
         entries = (*ENTRIES, f"enter:{prisoners_choice.STATION}")
         menus = (SIGNALS, entries, (*entries, "wait"), GROVE_ACTIONS, VAULT_ACTIONS, BENCH_ACTIONS,
                  prisoners_choice.ACTIONS)
-    return tuple(CooperativeBrain(menus, seed * 1009 + agent, plasticity=plasticity, curiosity=curiosity,
-                                  credit=credit, exploration=exploration)
+    brain_type = SpikingBrain if shared_brain else CooperativeBrain
+    if not shared_brain and relay_copies != 1:
+        raise ValueError("relay copies require the shared brain")
+    options = {"relay_copies": relay_copies} if shared_brain else {}
+    return tuple(brain_type(menus, seed * 1009 + agent, plasticity=plasticity, curiosity=curiosity,
+                            credit=credit, exploration=exploration, context_mode=context_mode, **options)
                  for agent in range(2))
 
 

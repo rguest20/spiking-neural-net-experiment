@@ -267,12 +267,13 @@ The table shows first-try openings and net points per visit across the twelve se
 ## Relational and delayed comparison games
 
 ```sh
-python3 -m experiments.relational_games --seeds 17 19 23 --episodes 512 --hidden 32
-python3 -m experiments.relational_games --game matching two-trait --seeds 17 19 23 --comparison-cues
-python3 -m experiments.relational_games --game delayed --seeds 17 19 23 --delay 2
+python3 -m experiments.relational_games --seeds 17 19 23 --episodes 512 --learner spiking
+python3 -m experiments.relational_games --game matching two-trait --seeds 17 19 23 --comparison-cues --learner spiking
+python3 -m experiments.relational_games --game delayed --seeds 17 19 23 --delay 2 --learner spiking
+python3 -m experiments.relational_games --game matching delayed --seeds 17 29 --episodes 1000
 ```
 
-[These experiments](experiments/relational_games.py) use raw observations and scalar feedback; the hidden rules are used only to sample, reward, and score. Each game and seed starts with a fresh circuit, so transfer or retention across games is not tested. Evaluation freezes weights and includes untrained and random-action controls. The optional `--comparison-cues` supplies externally computed same/different signals to paired games as a control, not as evidence of neural comparison.
+[These experiments](experiments/relational_games.py) use raw observations and scalar feedback; the hidden rules are used only to sample, reward, and score. The default shared brain persists across selected games per seed. `--learner spiking` reproduces the historical experiments below with a fresh circuit per game and seed. Frozen evaluation includes a pre-game and random-action control. The optional `--comparison-cues` supplies externally computed same/different signals to paired games as a control, not as evidence of neural comparison.
 
 - **Matching:** choose whether a hidden trait is the same across two travelers. Practice and evaluation contain equal numbers of matches and mismatches.
 - **Two-trait:** choose whether both hidden traits match. Each pool is balanced between both matching and at least one differing.
@@ -281,7 +282,19 @@ python3 -m experiments.relational_games --game delayed --seeds 17 19 23 --delay 
 
 The paired games sample balanced hidden relation rows using the Rule Crossing simulator. Practice and held-out **full traveler pairs** are disjoint, including reversed order, but individual trait values and their combinations may overlap. Swapped probes reverse held-out travelers. They do not establish transfer to new trait values or new hidden rules.
 
-The delayed game uses a separate, fixed feed-forward spiking circuit and the existing motor reward rule. It resets between trials, not between the two observations, but has no recurrent connections. It is not the same controller used for the paired games. Its first-value sensitivity reports the number of second symbols for which changing the first symbol changes the frozen action, with exploration RNG controlled. This is an output probe, not proof of an internal memory representation. A missing motor spike counts as incorrect. Practice scores are split by class because the number of distinct practice pairs differs between classes.
+The historical delayed control uses a separate feed-forward circuit without recurrence. The shared brain instead attaches an engineered recurrent reservoir to the same lattice and presents both raw symbols through the same sensory channels, suppressing motors during presentation. It resets between trials, not between the two observations. Its first-value sensitivity reports the number of second symbols for which changing the first symbol changes the frozen action, with exploration RNG controlled. This is an output probe, not proof of an internal memory representation. A missing motor spike counts as incorrect. Practice scores are split by class because the number of distinct practice pairs differs between classes.
+
+With 1,000 trials each for matching and then delayed matching on seeds 17 and
+29, the shared brain scored 27/64 and 39/64 on held-out raw matching pairs;
+after delayed training it scored 4/8 on held-out delayed pairs for each seed,
+with 0/12 first-value sensitivity. The historical independent controllers
+scored 39/64 and 43/64 matching, 4/8 delayed and 0/12 sensitivity. The
+initialization and prior experience differ. Supplying external comparisons
+raised shared matching to 64/64 and 63/64, but does not demonstrate learned
+comparison. With 2,000 trials and zero added blank ticks, shared delayed
+matching still scored 4/8 with 0/12 sensitivity on both seeds. Existing
+aversive/leaky-homeostatic plasticity also had 0/12 sensitivity after 2,000
+trials at delay 2; no successful delayed-comparison mechanism is established.
 
 ### Exploratory results
 
@@ -714,6 +727,12 @@ The guard is calibrated to the existing supervised sign circuit, where the paire
 
 Two independent brains share a lobby, a foraging grove, a key vault and an inspection bench. Each has its own lattice, synapses, eligibility, initialization, exploration RNG and sleep clock. A sees the grove species and bench pair. B sees the vault rune. The agents exchange the same four initially arbitrary tokens. They can also remain silent. The simulator delivers the public result of an action and the shared reward at these cooperative stations. An opt-in prisoners-choice station instead supplies individual points.
 
+Each agent now defaults to a `SpikingBrain` with shared sensory relays across
+its action menus. Add `--legacy-brain` to reproduce the historical
+menu-isolated cooperative-controller results below. `experiments.games all`
+still runs the other historical games with their own controllers; it does not
+transfer one brain between them.
+
 ```sh
 python3 -m experiments.games playground --seeds 17 29 --trace
 python3 -m experiments.games playground --seeds 17 29 --station-only
@@ -734,6 +753,7 @@ python3 -m experiments.games all --seeds 17 --rounds 40
 | `--signal-ticks N` | Three simultaneous, two-way channel ticks per turn by default. Set one tick to test a single exchange with input traces still available across turns. |
 | `--protocol original` | Use one simultaneous exchange in the lobby and one signal from the agent with the private cue at each station. The two-way conversation stays the default. |
 | `--plasticity MODE` | Selects the cooperative learner's credit-assignment rules. Experimental modes include `symmetric`, `covariance`, `value` and `precision-aversive`. Value plasticity requires action-centered credit. |
+| `--legacy-brain` | Use the historical menu-isolated cooperative controller instead of the default shared-relay brain. |
 | `--rewards SCHEME` | `task-outcome` (default) makes entry neutral and charges 0.20 for a missed safe patch. `legacy` restores the +0.25 entry reward and neutral misses. `neutral-entry` and `missed-harvest` isolate one change each. |
 | `--spotlight` | One awake agent sees a private cue highlighting a randomly chosen ready station. A productive completion at a cooperative station earns a shared +0.25 bonus; prisoner points remain unchanged. |
 | `--prisoners-choice` | Add a fourth station with three-round simultaneous cooperate/betray matches and individual points. Disabled by default. Match payoffs receive no spotlight or legacy intrinsic bonus. |

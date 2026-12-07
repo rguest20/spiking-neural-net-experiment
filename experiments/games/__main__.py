@@ -63,6 +63,11 @@ def main():
                          help="opt in to action-conditioned local reward predictions")
     options.add_argument("--exploration", choices=EXPLORATION_MODES, default="standard",
                          help="opt in to broad exploration or an experimental motor homeostasis rule")
+    architecture = options.add_mutually_exclusive_group()
+    architecture.add_argument("--shared-brain", dest="shared_brain", action="store_true", default=True,
+                              help="share sensory relays across action groups (default)")
+    architecture.add_argument("--legacy-brain", dest="shared_brain", action="store_false",
+                              help="use the original menu-isolated controller as a control")
     options.add_argument("--frozen", action="store_true", help="run without training; normal training already includes frozen probes")
     options.add_argument("--station-only", action="store_true", help="isolate each station with a new pair and no lobby")
     options.add_argument("--stranger-swap", action="store_true", help="also evaluate swaps and reunions")
@@ -76,7 +81,7 @@ def main():
                             args.raw_traits, args.intrinsic, args.signal_ticks, args.protocol, args.plasticity,
                             args.rewards, args.spotlight, args.warmup_rounds, args.depletion_turns, args.curiosity,
                             args.credit, args.exploration, args.basic_training_rounds, args.prisoners_choice,
-                            args.prisoners_signal_ticks, args.prisoners_feedback)
+                            args.prisoners_signal_ticks, args.prisoners_feedback, args.shared_brain)
         except ValueError as error:
             parser.error(str(error))
         if args.stranger_swap and (

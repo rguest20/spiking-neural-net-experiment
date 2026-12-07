@@ -20,6 +20,9 @@ PULSES = tuple(action.replace("emit:", "heard:", 1) for action in SIGNALS[:-1])
 def attach(brain, *, cut=False):
     receptors = {key: position for (menu, key), position in brain.receptors.items() if menu == ENTRIES}
     memory = wire_signal_memory(brain.lattice, PULSES, receptors)
+    for key, receptor in receptors.items():
+        for position in brain._receptor_positions(receptor):
+            memory.connect_receptor(brain.lattice, key, position)
     if cut:
         for ring in memory.recurrence.rings:
             for i, position in enumerate(ring):

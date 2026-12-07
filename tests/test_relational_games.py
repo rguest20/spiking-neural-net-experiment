@@ -1,13 +1,18 @@
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from unittest.mock import patch
 
+from brain import SpikingBrain
 from brain.spiking_choice import SpikingChoice
+from brain.temporal_context import TemporalReservoir
 from experiments.relational_games import (
     SYMBOLS, delayed_action, delayed_controller, delayed_pools, delayed_score, paired_pools, paired_score, relation,
+    shared_delayed_action,
 )
 from experiments.recurrent_memory import ablated_score, activity_probe, make_circuit
 from rule_crossing.neural import vocabulary
-from rule_crossing.simulator import Crossing
+from rule_crossing.simulator import Crossing, GATES
 
 
 class RelationalGamesTest(unittest.TestCase):
@@ -86,3 +91,43 @@ class RelationalGamesTest(unittest.TestCase):
     def test_recurrent_condition_rejects_a_circuit_without_recurrent_links(self):
         with self.assertRaisesRegex(ValueError, "no recurrent links"):
             make_circuit(17, 1, recurrent=True)
+
+    def test_shared_delayed_observations_are_raw_and_keep_one_lattice(self):
+        brain = SpikingBrain((GATES,), 17)
+        reservoir = TemporalReservoir.attach(brain, GATES, 18)
+        lattice = brain.lattice
+        with patch.object(TemporalReservoir, "present", autospec=True,
+                          side_effect=TemporalReservoir.present) as present:
+            shared_delayed_action(brain, reservoir, ("a", "b"), 2, learning=True)
+        self.assertIs(brain.lattice, lattice)
+        self.assertEqual(present.call_args_list[0].args[3], frozenset({"symbol:a"}))
+        self.assertEqual(present.call_args_list[0].kwargs["gap"], 2)
+        self.assertEqual(present.call_args_list[1].args[3], frozenset({"symbol:b"}))
+
+    def test_no_action_is_not_scored_as_a_correct_different_response(self):
+        brain = SpikingBrain((GATES,), 17)
+        world = Crossing(6, "relational-xor", 17)
+        _, held_out = paired_pools(world, "matching")
+        with patch.object(SpikingBrain, "choose", return_value=None):
+            self.assertEqual(paired_score(brain, world, held_out, "matching"), 0)
+
+    def test_seeded_frozen_paired_probe_is_independent_of_training_rng(self):
+        brain = SpikingBrain((GATES,), 17)
+        world = Crossing(6, "relational-xor", 17)
+        _, held_out = paired_pools(world, "matching")
+        before = paired_score(brain, world, held_out, "matching", probe_seed=51)
+        brain.rng.seed(999)
+        state = brain.rng.getstate()
+        self.assertEqual(before, paired_score(brain, world, held_out, "matching", probe_seed=51))
+        self.assertEqual(brain.rng.getstate(), state)
+
+    def test_cli_reuses_brain_for_paired_and_delayed_games(self):
+        from experiments.relational_games import main, run_delayed, run_paired
+
+        with patch("sys.argv", ["relational_games", "--game", "matching", "delayed", "--seeds", "17",
+                                "--episodes", "2"]), \
+             patch("experiments.relational_games.run_paired", wraps=run_paired) as paired, \
+             patch("experiments.relational_games.run_delayed", wraps=run_delayed) as delayed, \
+             redirect_stdout(StringIO()):
+            main()
+        self.assertIs(paired.call_args.kwargs["brain"], delayed.call_args.kwargs["brain"])

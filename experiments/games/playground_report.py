@@ -18,7 +18,8 @@ def game(seed, config, *, condition="normal", rules=None, agents=None, frozen=Fa
     fresh = agents is None
     if agents is None:
         agents = pair(seed, plasticity=config.plasticity, curiosity=config.curiosity,
-                      credit=config.credit, exploration=config.exploration, prisoners=config.prisoners_choice)
+                      credit=config.credit, exploration=config.exploration, prisoners=config.prisoners_choice,
+                      shared_brain=config.shared_brain)
     else:
         for brain in agents:
             brain.eligibility.clear()
@@ -237,7 +238,8 @@ def details(turns, agents):
     neural = tuple(
         f"{name}: {len(brain.lattice.nodes)} cells, "
         f"{sum(link.plastic for node in brain.lattice.nodes.values() for link in node.links.values())} live plastic synapses, "
-        f"{len(brain.receptors) - len(brain.controllers)} sensory pathways grown, 0 pruned synapses, "
+        f"{len(set(brain.receptors.values())) - len({brain.receptors[menu, ()] for menu in brain.controllers})} "
+        f"sensory pathways grown, 0 pruned synapses, "
         f"{brain.sleeps} learning sleeps, {brain.consolidations} consolidation updates, "
         f"{brain.reward_updates} direct and {brain.observed_updates} witnessed reward updates"
         + (f", local curiosity mean {brain.curiosity_total / brain.curiosity_outcomes:.4f} "
@@ -263,13 +265,17 @@ def _probe_stream(brain, base, menu, stream, rng_state, random_policy):
     return _frozen_choice(brain, brain.sensed(base), menu, rng_state=rng_state, random_policy=random_policy)[0]
 
 
-def balanced(seed, agents, config, rules, *, season=True, mode="normal", random_policy=False, lexicon=False):
+def balanced(seed, agents, config, rules, *, season=True, mode="normal", random_policy=False, lexicon=False,
+             probe_seed=None):
     """Parallel frozen probes with matched scenes and explicit token interventions."""
     world = World(seed, rules, raw_traits=config.raw_traits, heldout=True, rewards=config.rewards,
                   prisoners=config.prisoners_choice)
     world.reversed = season
     channel = Channel(mode, seed + 401)
     learners = deepcopy(agents)
+    if probe_seed is not None:
+        for index, learner in enumerate(learners):
+            learner.rng.seed(probe_seed + index)
     probe = Playground(world, learners, channel, config=config, plastic=(False, False),
                        watch=False, random_policy=random_policy)
     hits, opportunities, emit_counts, responses, switched, tied, quiet, grove = (
@@ -503,7 +509,8 @@ def run_condition(seed, config, condition, *, trace=False, reference=None, froze
     if condition == "stable" and reference is None:
         reference, _, _ = run_condition(seed, config, "normal")
     agents = (pair(seed, plasticity=config.plasticity, curiosity=config.curiosity,
-                   credit=config.credit, exploration=config.exploration, prisoners=config.prisoners_choice)[0],
+                   credit=config.credit, exploration=config.exploration, prisoners=config.prisoners_choice,
+                   shared_brain=config.shared_brain)[0],
               deepcopy(reference.agents[1])) if condition == "stable" else None
     simulator = game(seed, config, condition=condition, agents=agents, frozen=frozen_only)
     if frozen_only:
@@ -579,7 +586,7 @@ def run_condition(seed, config, condition, *, trace=False, reference=None, froze
         if not frozen_only:
             initial_agents = pair(seed, plasticity=config.plasticity, curiosity=config.curiosity,
                                   credit=config.credit, exploration=config.exploration,
-                                  prisoners=config.prisoners_choice)
+                                  prisoners=config.prisoners_choice, shared_brain=config.shared_brain)
             initial = balanced(seed + 20_000, initial_agents, config, rules)
             lines.append(f"untrained frozen balanced: {performance(initial)}")
             if config.prisoners_choice:

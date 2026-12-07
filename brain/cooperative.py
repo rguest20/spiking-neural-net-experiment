@@ -65,7 +65,8 @@ class CooperativeBrain:
     """
 
     def __init__(self, menus: tuple[tuple[str, ...], ...], seed: int, *, plasticity: str = "baseline",
-                 curiosity: str = "none", credit: str = "relay", exploration: str = "standard"):
+                 curiosity: str = "none", credit: str = "relay", exploration: str = "standard",
+                 context_mode: str = "off"):
         if plasticity not in PLASTICITY_MODES:
             raise ValueError(f"unknown plasticity mode {plasticity!r}")
         if curiosity not in CURIOSITY_MODES:
@@ -100,7 +101,7 @@ class CooperativeBrain:
         self.competitive = plasticity in ("competitive", "aversive-competitive")
         self.rng = Random(seed)
         self.initialization = Random(seed ^ 0x5A17)
-        self.lattice = SpikingLattice(nodes={}, sparse=True)
+        self.lattice = SpikingLattice(nodes={}, sparse=True, context_mode=context_mode)
         self.controllers = {}
         self.receptors: dict[tuple[tuple[str, ...], tuple[str, ...]], Position] = {}
         for row, menu in enumerate(menus, 1):
@@ -164,6 +165,9 @@ class CooperativeBrain:
                 active.add(self.receptors[index])
         return active
 
+    def _receptor_positions(self, receptor):
+        return (receptor,)
+
     def _add_receptor(self, index, menu):
         position = (0, len(self.receptors))
         relay = (-1, position[1])
@@ -209,7 +213,8 @@ class CooperativeBrain:
                     index = menu, key
                     if index not in self.receptors:
                         self._add_receptor(index, menu)
-                    memory.connect_receptor(self.lattice, key, self.receptors[index])
+                    for receptor in self._receptor_positions(self.receptors[index]):
+                        memory.connect_receptor(self.lattice, key, receptor)
         sensory = self._encode(features, menu, grow=learn)
         memory.read(self.lattice, features, sensory, enabled=read)
         return self.motor_step(menu, learn=learn)
@@ -227,7 +232,7 @@ class CooperativeBrain:
             for target, link in node.links.items():
                 if target in drives:
                     sources.add(source)
-                    drives[target] += link.weight
+                    drives[target] += self.lattice.effective_weight(source, target)
                     if local_bias is not None:
                         local_bias[target] += link.motor_inhibition
         best = max(drives.values())
@@ -257,6 +262,9 @@ class CooperativeBrain:
                 for motor in order
             }
             self.decisions += 1
+        suppressed = self._inactive_motor_currents(menu)
+        if suppressed:
+            currents = {**(currents or {}), **suppressed}
         fired = self.lattice.tick(competition=tuple(order), currents=currents)
         winner = next((motor for motor in order if motor in fired), None)
         self.last_quiet = winner is None
@@ -284,6 +292,15 @@ class CooperativeBrain:
                 retained = self.eligibility.get(edge, 0.0) if self.accumulation else 0.0
                 self.eligibility[edge] = max(-1.5, min(1.5, retained + value))
         return None if winner is None else menu[controller.motors.index(winner)]
+
+    def _inactive_motor_currents(self, menu):
+        return {}
+
+    def _context_motor_gate(self, menu):
+        return {motor: -100.0 for motor in self.controllers[menu].motors}
+
+    def _alternatives(self, node, target):
+        return tuple(other for other in node.neighbours if other != target)
 
     def _reward(self, trace, reward, *, terminal, curiosity=False):
         use_curiosity = curiosity and terminal and self.curiosity != "none"
@@ -353,34 +370,45 @@ class CooperativeBrain:
                 prediction = states[key].terminal_reward
                 desired = max(0.012, min(LABILE_LIMIT, 0.12 + 0.12 * (prediction + bonuses.get(key, 0.0))))
                 change = desired - self.lattice.nodes[source].links[target].labile
+            modulation = self.lattice.learning_factor(source, target) * self.lattice.tag_factor(source, target)
+            change *= modulation
             node = self.lattice.nodes[source]
             link = node.links[target]
             if not change:
-                if self.value_plasticity and reward < 0 and link.stable > link.labile:
-                    link.contradict(0.04)
-                    self.dirty.add((source, target))
-                    updated = True
+                if self.value_plasticity and reward < 0 and link.stable > link.labile and modulation:
+                    contradiction = self.lattice.contradiction_factor(source, target, modulation)
+                    if contradiction:
+                        link.contradict(0.04 * contradiction)
+                        self.dirty.add((source, target))
+                        updated = True
                 continue
             link.labile = max(0.012, min(LABILE_LIMIT, link.labile + change))
             if change < 0 and ((self.aversive and reward < 0) or link.stable > link.labile):
                 # More established contacts integrate contradictory experiences on a slower scale.
                 decay = 0.04 * precision[source] if self.precision_aversive else 0.04
-                link.contradict(decay)
+                contradiction = self.lattice.contradiction_factor(source, target, modulation)
+                if contradiction:
+                    link.contradict(decay * contradiction)
             elif change > 0:
                 link.contradictions = max(0, link.contradictions - 1)
+                self.lattice.reinforce_context(source, target)
             link.refresh_weight()
             self.dirty.add((source, target))
             updated = True
-            if self.competitive and len(node.neighbours) > 1:
-                alternative_change = -change / (len(node.neighbours) - 1)
-                for other in node.neighbours:
-                    if other == target:
-                        continue
+            alternatives = self._alternatives(node, target) if self.competitive else ()
+            if alternatives:
+                alternative_change = -change / len(alternatives)
+                for other in alternatives:
                     alternative = node.links[other]
-                    alternative.labile = max(0.012, min(LABILE_LIMIT, alternative.labile + alternative_change))
-                    if alternative_change < 0 and alternative.stable > alternative.labile:
-                        alternative.contradict(0.04)
-                    elif alternative_change > 0:
+                    adjusted = (alternative_change * self.lattice.learning_factor(source, other)
+                                * self.lattice.tag_factor(source, other))
+                    alternative.labile = max(0.012, min(LABILE_LIMIT, alternative.labile + adjusted))
+                    if adjusted < 0 and alternative.stable > alternative.labile:
+                        factor = self.lattice.learning_factor(source, other) * self.lattice.tag_factor(source, other)
+                        contradiction = self.lattice.contradiction_factor(source, other, factor)
+                        if contradiction:
+                            alternative.contradict(0.04 * contradiction)
+                    elif adjusted > 0:
                         alternative.contradictions = max(0, alternative.contradictions - 1)
                     alternative.refresh_weight()
                     self.dirty.add((source, other))
@@ -421,6 +449,8 @@ class CooperativeBrain:
         controller.eligibility.clear()
         try:
             controller.watch(self._encode(features, menu, grow=True), menu.index(action))
+            if self.lattice.context_mode != "off":
+                self.lattice.tick(currents=self._context_motor_gate(menu))
             if self.habituation:
                 for source, _ in controller.eligibility:
                     self.lattice.nodes[source].hits += 1

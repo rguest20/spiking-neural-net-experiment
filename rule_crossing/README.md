@@ -39,16 +39,18 @@ The roster contains only parties accepted by the generated rule's matching gate.
 
 ## Spiking learner
 
-The CLI uses [SpikingChoice](../brain/spiking_choice.py) by default. Each visible trait variation activates a sensory neuron. Two travelers have separate sensory channels. The spiking controller receives the current cues and a reward of +1 for acceptance or −1 for rejection. The game maps the fired motor neuron to the corresponding gate. During learning, noisy motor current supplies exploration. The lattice's standard competition chooses the motor spike.
+The CLI now uses [SpikingBrain](../brain/spiking_brain.py) by default, reusing one lattice across the selected levels and rules for each seed. `--learner spiking` selects the historical [SpikingChoice](../brain/spiking_choice.py) controller described and measured below, with a fresh circuit per rule. Add this option to reproduce the historical commands and results in this section. The unified learner does not support the legacy hidden-layer and depth settings.
+
+Each visible trait variation activates a sensory neuron. Two travelers have separate sensory channels. The spiking controller receives the current cues and a reward of +1 for acceptance or −1 for rejection. The game maps the fired motor neuron to the corresponding gate. During learning, noisy motor current supplies exploration. The lattice's standard competition chooses the motor spike.
 
 The circuit starts with a fixed population of neurons and sparse, randomly initialised feature connections. During feedback, the signed motor prediction error propagates along the existing connection weights. A hidden neuron's recent membrane drive supplies a near-threshold eligibility factor. A recently fired source can then strengthen, weaken, or form a connection within its candidate neighbourhood. This is a voltage-surrogate learning rule implemented by the simulator. Candidate connections, neuron counts, input channels, and motor competition are part of the architecture. The learned state is in the connection weights, and the controller receives no rule labels or truth-table cases. The experiment trains online from reward.
 
 ```sh
-python3 -m rule_crossing --level 1 2 3 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881
-python3 -m rule_crossing --level 3 --episodes 8192 --freeze-features --seeds 829 839 853 857 859 863 877 881
-python3 -m rule_crossing --level 3 --episodes 8192 --hidden 0 --seeds 829 839 853 857 859 863 877 881
-python3 -m rule_crossing --level 3 --episodes 8192 --ablate-growth --seeds 829 839 853 857 859 863 877 881
-python3 -m rule_crossing --level 6 --episodes 8192 --comparison-cues --seeds 829 839 853 857 859 863 877 881
+python3 -m rule_crossing --learner spiking --level 1 2 3 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881
+python3 -m rule_crossing --learner spiking --level 3 --episodes 8192 --freeze-features --seeds 829 839 853 857 859 863 877 881
+python3 -m rule_crossing --learner spiking --level 3 --episodes 8192 --hidden 0 --seeds 829 839 853 857 859 863 877 881
+python3 -m rule_crossing --learner spiking --level 3 --episodes 8192 --ablate-growth --seeds 829 839 853 857 859 863 877 881
+python3 -m rule_crossing --learner spiking --level 6 --episodes 8192 --comparison-cues --seeds 829 839 853 857 859 863 877 881
 ```
 
 Each seed starts with a fresh circuit for each rule. Evaluation freezes learning on parties reserved before practice. The first probe scores the untrained circuit.
@@ -69,10 +71,10 @@ The raw relational circuit opened all 1,024 presentations in the small practice 
 ### Compare relational AND, OR and XOR
 
 ```sh
-python3 -m rule_crossing --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881
-python3 -m rule_crossing --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881 --balance-gates
-python3 -m rule_crossing --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881 --pair-practice 4096
-python3 -m rule_crossing --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881 --comparison-cues
+python3 -m rule_crossing --learner spiking --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881
+python3 -m rule_crossing --learner spiking --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881 --balance-gates
+python3 -m rule_crossing --learner spiking --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881 --pair-practice 4096
+python3 -m rule_crossing --learner spiking --level 4 5 6 --episodes 8192 --seeds 829 839 853 857 859 863 877 881 --comparison-cues
 ```
 
 Each rule gets a fresh brain, 8,192 rewards and the same held-out pairs. The default 128-pair pool balances the four match patterns. At Levels 4 and 5 that gives one gate three times as many correct openings as the other. A policy that always chooses the majority gate scores 384/512 overall and 50% in gate-balanced accuracy, the mean of the two gates' individual recall rates. `--balance-gates` samples the correct gate uniformly during practice and leaves the held-out probes intact.
@@ -89,8 +91,8 @@ The percentages are gate-balanced accuracy. With 4,096 raw pairs, reversing trav
 ### Train the same brain through Levels 4, 5 and 6
 
 ```sh
-python3 -m rule_crossing --level 6 --episodes 32768 --pair-practice 4096 --seeds 1021 1031 1033 1039
-python3 -m rule_crossing --level 6 --episodes 32768 --pair-practice 4096 --seeds 1021 1031 1033 1039 --curriculum
+python3 -m rule_crossing --learner spiking --level 6 --episodes 32768 --pair-practice 4096 --seeds 1021 1031 1033 1039
+python3 -m rule_crossing --learner spiking --level 6 --episodes 32768 --pair-practice 4096 --seeds 1021 1031 1033 1039 --curriculum
 ```
 
 The curriculum spends 8,192 trials on AND, 8,192 on OR and 16,384 on XOR. The control spends all 32,768 trials on XOR. Both schedules use the same pair sequence, initial connections and held-out XOR pairs. The curriculum keeps its weights between levels. The simulator changes which outcomes earn reward and supplies no rule label or comparison features.
@@ -105,8 +107,8 @@ The curriculum helped on all four seeds. It measures transfer between rule types
 ### Learn by watching
 
 ```sh
-python3 -m rule_crossing --level 4 5 --pair-practice 4096 --episodes 8192 --seeds 1021 1031 1033 1039 --watch expert
-python3 -m rule_crossing --curriculum --pair-practice 4096 --episodes 32768 --seeds 1021 1031 1033 1039 --watch explorer
+python3 -m rule_crossing --learner spiking --level 4 5 --pair-practice 4096 --episodes 8192 --seeds 1021 1031 1033 1039 --watch expert
+python3 -m rule_crossing --learner spiking --curriculum --pair-practice 4096 --episodes 32768 --seeds 1021 1031 1033 1039 --watch explorer
 ```
 
 The observer sees raw traits and the gate the demonstrator tries. Its sensory layers fire, and the observed gate selects which motor pathway receives credit. The learner's motors stay silent during demonstrations. Frozen evaluation uses the learner's own gate choices with learning disabled and no demonstrator input. [Observational credit](../brain/spiking_choice.py)
@@ -125,8 +127,8 @@ The random-imitation control's gate-balanced accuracy was 49.5%, 48.4% and 49.6%
 #### Watch an expert who sometimes gets rejected
 
 ```sh
-python3 -m rule_crossing --level 4 5 --pair-practice 4096 --episodes 8192 --seeds 1021 1031 1033 1039 --watch fallible
-python3 -m rule_crossing --curriculum --pair-practice 4096 --episodes 32768 --seeds 1021 1031 1033 1039 --watch fallible
+python3 -m rule_crossing --learner spiking --level 4 5 --pair-practice 4096 --episodes 8192 --seeds 1021 1031 1033 1039 --watch fallible
+python3 -m rule_crossing --learner spiking --curriculum --pair-practice 4096 --episodes 32768 --seeds 1021 1031 1033 1039 --watch fallible
 ```
 
 The demonstrator flips its correct gate choice with 25% probability. With `--watch fallible`, the learner sees the acceptance or rejection. Replace it with `--watch fallible-imitation` to show the exact same actions and hide the outcomes. Both tests use the same budgets as above and the learner makes no training attempts.
@@ -141,8 +143,8 @@ Across these runs the expert made 8,221 mistakes in 32,768 demonstrations for ea
 #### Watch a demonstrator who always gets rejected
 
 ```sh
-python3 -m rule_crossing --level 4 5 --pair-practice 4096 --episodes 8192 --seeds 1021 1031 1033 1039 --watch dunce
-python3 -m rule_crossing --curriculum --pair-practice 4096 --episodes 32768 --seeds 1021 1031 1033 1039 --watch dunce
+python3 -m rule_crossing --learner spiking --level 4 5 --pair-practice 4096 --episodes 8192 --seeds 1021 1031 1033 1039 --watch dunce
+python3 -m rule_crossing --learner spiking --curriculum --pair-practice 4096 --episodes 32768 --seeds 1021 1031 1033 1039 --watch dunce
 ```
 
 With `--watch dunce`, the learner sees a rejection on every demonstration. With `--watch dunce-imitation`, it copies the identical choices without seeing the rejections. No learner gate attempts occur during practice.
@@ -157,9 +159,9 @@ Every watched attempt was rejected, including all 131,072 attempts in the four-s
 ### More varied raw pair experience
 
 ```sh
-python3 -m rule_crossing --level 6 --episodes 32768 --seeds 829 839 853 857
-python3 -m rule_crossing --level 6 --episodes 32768 --pair-practice 4096 --seeds 829 839 853 857
-python3 -m rule_crossing --level 6 --episodes 32768 --pair-practice 4096 --depth 2 --seeds 829 839 853 857
+python3 -m rule_crossing --learner spiking --level 6 --episodes 32768 --seeds 829 839 853 857
+python3 -m rule_crossing --learner spiking --level 6 --episodes 32768 --pair-practice 4096 --seeds 829 839 853 857
+python3 -m rule_crossing --learner spiking --level 6 --episodes 32768 --pair-practice 4096 --depth 2 --seeds 829 839 853 857
 ```
 
 All three conditions see raw traits, have the same reward budget, and face the same held-out pairs. The larger pool adds new practice pairs to the original pool without changing the probe set.

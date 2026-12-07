@@ -8,6 +8,42 @@ This Python 3.10+ experiment reads a text file, routes pulses through a 3D latti
 
 The reusable spiking model lives in `brain/`. The non-spiking routing model lives in `experiments/routing/`. Experimental non-neural orchestration, learned tables, and statistical controls live in `experiments/scaffolding/` or their respective experiments; they are not evidence of neural reasoning.
 
+## Shared-brain experiment
+
+`SpikingBrain` shares sensory receptors and relays across action groups on one
+spiking lattice. Rule Crossing reuses one brain across its selected levels and
+rules; relational games reuse one across selected games; the playground uses one
+brain **per agent**. These are separate runs unless explicitly combined in the
+lifetime experiment. Historical controllers remain available as controls:
+
+```sh
+python3 -m experiments.unified_brain --seeds 17 29 47 --trials 1000
+python3 -m experiments.unified_brain --seeds 17 29 47 --trials 1000 --order vault-first
+python3 -m experiments.unified_brain --seeds 17 29 47 --trials 1000 --plasticity aversive-competitive --trace
+python3 -m experiments.unified_temporal --seeds 17 29 47 --trials 2000
+python3 -m experiments.unified_lifetime --seeds 17 29 47 --relational-trials 1000
+python3 -m experiments.unified_lifetime --seeds 17 29 47 --relational-trials 1000 --relay-copies 2
+python3 -m experiments.context_fixed_budget --seeds 17 29 47 --trials 512
+python3 -m experiments.context_crosslink --seeds 17 29 47
+python3 -m experiments.games playground --seeds 17 29 --rounds 100 --sleep-every 0
+python3 -m experiments.games playground --seeds 17 29 --rounds 100 --sleep-every 0 --legacy-brain
+python3 -m rule_crossing --learner spiking
+python3 -m experiments.relational_games --learner spiking
+```
+
+The multi-environment experiment trains the same brain on Rule Crossing and the
+playground vault, then probes retention; an isolated-brain control receives the
+same task experience. The vault is directly observed in this experiment, not
+solved through communication. The encoder, available action groups, and reward
+are external experimental infrastructure. Historical task-specific circuits
+and their reported results have not been merged into this brain. Many older
+standalone tasks still use separate controllers and non-neural scaffolding;
+complete unification has not yet been achieved. See
+[protocol, results and remaining work](EXPERIMENTS.md#one-brain-across-environments).
+Experimental activity tags and local context modulation are opt-in and are not
+yet demonstrated to provide learned recurrent context; see the
+[fixed-budget protocol and limitations](EXPERIMENTS.md#experimental-activity-tags-and-local-context).
+
 1. Each input byte activates a node on the first face of a `4 × 16 × 16` lattice. The byte value picks the node and its file offset identifies the pulse.
 2. Each routing node starts with a forward link. At each layer, a pulse can move directly forward or visit one adjacent node before moving forward. The pulse usually follows the highest-weight existing link, breaking ties randomly. During training, each routing decision has a 20% chance of trying a random neighbour instead. The originating node creates the link if it hasn't used that neighbour before. The pulse records every coordinate it visits.
 3. A node on the final face emits a `0` or `1` according to its column. The effector writes the bits in input-file order.

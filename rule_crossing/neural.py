@@ -2,10 +2,12 @@
 
 import random
 from collections import Counter
+from copy import deepcopy
 from statistics import mean
 from typing import Literal, get_args
 
 from brain.spiking_choice import SpikingChoice
+from brain.spiking_brain import SpikingBrain
 from .simulator import Crossing, GATES, VARIATIONS
 from .types import Party
 
@@ -40,18 +42,30 @@ def play(
     pair_practice: int | None = None, depth: int = 1, trace: bool = False, ablate_growth: bool = False,
     balance_gates: bool = False, curriculum: tuple[Crossing, Crossing] | None = None,
     demonstrator: Demonstrator | None = None,
+    brain: SpikingBrain | None = None,
 ) -> list[str]:
     if curriculum and (world.level != 6 or episodes < 4 or episodes % 4):
         raise ValueError("the curriculum requires Level 6 and a positive reward budget divisible by four")
     practice, held_out = world.parties(pair_practice=pair_practice)
     travelers = len(practice[0])
     comparisons = comparisons and travelers == 2
-    brain = SpikingChoice(vocabulary(travelers, comparisons=comparisons), seed + 1000,
-                          hidden=hidden, depth=depth, plastic_features=plastic_features)
-    initial_strong_links = brain.strong_feature_links
+    shared = brain is not None
+    if shared and not plastic_features:
+        raise ValueError("freezing the legacy hidden feature layer requires the spiking control")
+    if brain is None:
+        learner = SpikingChoice(vocabulary(travelers, comparisons=comparisons), seed + 1000,
+                                hidden=hidden, depth=depth, plastic_features=plastic_features)
+    else:
+        brain.register_action_group(GATES)
+        learner = brain
+    initial_strong_links = learner.strong_feature_links if isinstance(learner, SpikingChoice) else None
     initial_targets = {}
-    if ablate_growth:
-        initial_targets = {source: frozenset(brain.lattice.nodes[source].links) for source in brain.feature_sources}
+    initial_receptors = set()
+    if ablate_growth and isinstance(learner, SpikingChoice):
+        initial_targets = {source: frozenset(learner.lattice.nodes[source].links)
+                           for source in learner.feature_sources}
+    elif ablate_growth:
+        initial_receptors = set(learner.receptors)
     schedule = random.Random(seed + 2000)
     actor = random.Random(seed + 3000) if demonstrator is not None else None
     unit = "demonstrations" if demonstrator is not None else "rewards"
@@ -74,11 +88,17 @@ def play(
             (sun if rule.attempt(party, GATES[0]) else moon).append(party)
         return sun, moon
 
-    def check(parties: list[Party]) -> Counter[tuple[bool, ...]]:
+    def check(parties: list[Party], *, ablate=False) -> Counter[tuple[bool, ...]]:
         hits: Counter[tuple[bool, ...]] = Counter()
+        probe = deepcopy(learner) if isinstance(learner, SpikingBrain) else learner
+        if ablate and isinstance(probe, SpikingBrain):
+            for index in probe.receptors.keys() - initial_receptors:
+                del probe.receptors[index]
         for party in parties:
-            gate = GATES[brain.act(channels(party, comparisons=comparisons), learning=False)]
-            hits[world.case(party)] += world.attempt(party, gate)
+            cues = channels(party, comparisons=comparisons)
+            gate = (probe.choose(frozenset(cues), GATES, learn=False) if isinstance(probe, SpikingBrain)
+                    else GATES[probe.act(cues, learning=False)])
+            hits[world.case(party)] += gate is not None and world.attempt(party, gate)
         return hits
 
     coverage = Counter(map(world.case, held_out))
@@ -105,17 +125,28 @@ def play(
             elif actor is not None:
                 action = actor.randrange(len(GATES))
             else:
-                action = brain.act(cues, learning=True)
-            gate = GATES[action]
-            accepted = training_world.attempt(party, gate)
+                if isinstance(learner, SpikingBrain):
+                    gate = learner.choose(frozenset(cues), GATES, learn=True)
+                    action = GATES.index(gate) if gate is not None else None
+                else:
+                    action = learner.act(cues, learning=True)
+            gate = GATES[action] if action is not None else None
+            accepted = gate is not None and training_world.attempt(party, gate)
             if demonstrator is not None:
                 demo_rejections += not accepted
-            if demonstrator in IMITATION:
-                brain.watch(cues, action, imitate=True)
+            if isinstance(learner, SpikingBrain):
+                reward = 1.0 if accepted else -1.0
+                if demonstrator is not None:
+                    learner.observe_move(frozenset(cues), GATES, gate, "accepted" if accepted else "rejected",
+                                         1.0 if demonstrator in IMITATION else reward, learn=True)
+                else:
+                    learner.feedback(reward, terminal=True)
+            elif demonstrator in IMITATION:
+                learner.watch(cues, action, imitate=True)
             else:
                 if demonstrator is not None:
-                    brain.watch(cues, action)
-                brain.feedback(1.0 if accepted else -1.0)
+                    learner.watch(cues, action)
+                learner.feedback(1.0 if accepted else -1.0)
             if trace and trial < 8:
                 source = "Watched: " if demonstrator is not None else ""
                 lines.append(f"    {source}{world.describe_party(party)} → {gate} → "
@@ -125,9 +156,13 @@ def play(
     cases = ", ".join(f"{''.join(str(int(bit)) for bit in row)} {hits[row]}/{count}"
                       for row, count in sorted(coverage.items()))
     lines.append(f"  Final held-out rows: {cases}")
-    lines.append(f"  Practice {check(practice).total()}/{len(practice)}; "
-                 f"feature links {brain.initial_feature_links} → {brain.feature_links}; "
-                 f"at |weight| ≥ 0.15: {initial_strong_links} → {brain.strong_feature_links}.")
+    if isinstance(learner, SpikingBrain):
+        lines.append(f"  Practice {check(practice).total()}/{len(practice)}; "
+                     f"shared sensory channels {len(set(learner.receptors.values()))}.")
+    else:
+        lines.append(f"  Practice {check(practice).total()}/{len(practice)}; "
+                     f"feature links {learner.initial_feature_links} → {learner.feature_links}; "
+                     f"at |weight| ≥ 0.15: {initial_strong_links} → {learner.strong_feature_links}.")
     if travelers == 2:
         sun_rows = {world.case(party) for party in held_out if world.attempt(party, GATES[0])}
         sun_hits = sum(hits[row] for row in sun_rows)
@@ -138,9 +173,14 @@ def play(
                      f"balanced accuracy {balanced:.1%}.")
         lines.append(f"  Reversed held-out pairs: {check([party[::-1] for party in held_out]).total()}/{len(held_out)}.")
     if ablate_growth:
-        for source, targets in initial_targets.items():
-            outgoing = brain.lattice.nodes[source].links
-            for target in outgoing.keys() - targets:
-                del outgoing[target]
-        lines.append(f"  Held-out openings after removing newly formed links: {check(held_out).total()}/{len(held_out)}.")
+        if isinstance(learner, SpikingBrain):
+            lines.append(f"  Held-out openings after suppressing newly grown channels: "
+                         f"{check(held_out, ablate=True).total()}/{len(held_out)}.")
+        else:
+            for source, targets in initial_targets.items():
+                outgoing = learner.lattice.nodes[source].links
+                for target in outgoing.keys() - targets:
+                    del outgoing[target]
+            lines.append(f"  Held-out openings after removing newly formed links: "
+                         f"{check(held_out).total()}/{len(held_out)}.")
     return lines

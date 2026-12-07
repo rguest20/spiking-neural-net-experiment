@@ -7,6 +7,22 @@ from math import isfinite
 
 Position = tuple[int, int]
 ROWS, COLUMNS = 4, 12
+CONTEXT_MODES = ("off", "tags", "transmission", "plasticity", "combined",
+                 "tags-transmission", "tags-plasticity", "full")
+CONTEXT_TAG_MODES = frozenset(("tags", "tags-transmission", "tags-plasticity", "full"))
+CONTEXT_TRANSMISSION_MODES = frozenset(("transmission", "combined", "tags-transmission", "full"))
+CONTEXT_PLASTICITY_MODES = frozenset(("plasticity", "combined", "tags-plasticity", "full"))
+
+
+@dataclass
+class SynapticContext:
+    tag_tick: int = -1
+    tag_generation: int = 0
+    sample: float = 0.0
+    sample_generation: int = 0
+    preference: float = 0.0
+    observations: int = 0
+    contradiction_evidence: float = 0.0
 
 
 @dataclass
@@ -15,6 +31,7 @@ class Synapse:
     plastic: bool = True
     reinforcements: int = 0
     protection: float = 0.0
+    context: SynapticContext | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +66,9 @@ class SpikingNode:
     synaptic_retention: float = field(default=0.95, kw_only=True)
     # Intrinsic settings on wired infrastructure stay fixed. Its synapses can still learn.
     fixed_infrastructure: bool = field(default=False, kw_only=True)
+    context_activity: float = field(default=0.0, init=False)
+    context_tick: int = field(default=0, init=False)
+    context_generation: int = field(default=0, init=False)
 
     def __post_init__(self):
         if not isfinite(self.adaptation_rate) or self.adaptation_rate < 0:
@@ -82,7 +102,8 @@ class SpikingNode:
         self.adaptation += self.adaptation_rate
         return True
 
-    def learn(self, spikes: set[Position], excitatory_spikes: set[Position], fired: bool, trace: float):
+    def learn(self, spikes: set[Position], excitatory_spikes: set[Position], fired: bool, trace: float,
+              *, modulation: Mapping[Position, float] | None = None):
         for target, synapse in list(self.links.items()):
             if synapse.plastic and (self.global_decay or fired) and target not in spikes:
                 decay = self.synaptic_retention
@@ -92,17 +113,21 @@ class SpikingNode:
                         synapse.protection *= self.protection_decay
                         protection = synapse.protection
                     decay = min(1.0, decay + min(0.049, protection * self.protection_rate))
-                synapse.weight = max(self.retention_floor, synapse.weight * decay)
+                factor = modulation.get(target, 1.0) if modulation is not None else 1.0
+                synapse.weight = max(self.retention_floor, synapse.weight * (1 - (1 - decay) * factor))
                 if self.retention_floor == 0 and synapse.weight < 0.05:
                     del self.links[target]
         if self.inhibitory or (not fired and trace < 0.25):
             return
         for target in self.neighbours:
             if target in excitatory_spikes:
+                factor = modulation.get(target, 1.0) if modulation is not None else 1.0
+                if not factor:
+                    continue
                 if fired:
-                    self.potentiate(target, self.potentiation_rate)
+                    self.potentiate(target, self.potentiation_rate * factor)
                 if trace >= 0.25:
-                    self.potentiate(target, self.potentiation_rate * trace)
+                    self.potentiate(target, self.potentiation_rate * trace * factor)
 
     def potentiate(self, target: Position, amount: float):
         self.forge_link(target, 0.0)
@@ -119,9 +144,16 @@ class SpikingLattice:
         self, retention_floor: float = 0.0, protect_used: bool = False,
         protection_rate: float = 0.01, global_decay: bool = False,
         *, nodes: dict[Position, SpikingNode] | None = None, sparse: bool = False,
+        context_mode: str = "off",
     ):
         if not 0 <= retention_floor < 0.65:
             raise ValueError("retention floor must be between 0 and 0.65")
+        if context_mode not in CONTEXT_MODES:
+            raise ValueError(f"unknown context mode {context_mode!r}")
+        self.context_mode = context_mode
+        self.context_clock = 0
+        self.context_generation = 0
+        self.tag_generation = 0
         self.spikes: set[Position] = set()
         self.last_drive: dict[Position, float] = {}
         self.eligibility: dict[Position, float] = {}
@@ -182,16 +214,93 @@ class SpikingLattice:
         if self.pending is not None:
             self.pending.intersection_update(preserve)
 
+    def reset_context(self):
+        """Ablate slowly decaying neuronal activity without changing synaptic knowledge."""
+        self.context_generation += 1
+
+    def reset_tags(self):
+        """Ablate recent synaptic activity without changing long-term preferences."""
+        self.tag_generation += 1
+
+    def _context_activity(self, position: Position) -> float:
+        node = self.nodes[position]
+        if node.context_generation != self.context_generation:
+            return 0.0
+        return node.context_activity * 0.9 ** (self.context_clock - node.context_tick)
+
+    def _context_sample(self, source: Position, target: Position) -> float:
+        return (self._context_activity(source) + self._context_activity(target)) / 2
+
+    def context_factor(self, source: Position, target: Position, *, tagged: bool = False) -> float:
+        synapse = self.nodes[source].links[target]
+        state = synapse.context
+        if state is None or not state.observations:
+            return 1.0
+        recent_sample = (tagged and state.tag_tick >= 0 and state.tag_generation == self.tag_generation
+                         and state.sample_generation == self.context_generation)
+        sample = state.sample if recent_sample else self._context_sample(source, target)
+        return 0.25 + 0.75 * max(0.0, 1.0 - abs(sample - state.preference))
+
+    def effective_weight(self, source: Position, target: Position) -> float:
+        synapse = self.nodes[source].links[target]
+        if self.context_mode in CONTEXT_TRANSMISSION_MODES and synapse.plastic:
+            return synapse.weight * self.context_factor(source, target)
+        return synapse.weight
+
+    def learning_factor(self, source: Position, target: Position) -> float:
+        if self.context_mode in CONTEXT_PLASTICITY_MODES:
+            return self.context_factor(source, target, tagged=True)
+        return 1.0
+
+    def tag_factor(self, source: Position, target: Position) -> float:
+        if self.context_mode not in CONTEXT_TAG_MODES:
+            return 1.0
+        state = self.nodes[source].links[target].context
+        if state is None or state.tag_tick < 0 or state.tag_generation != self.tag_generation:
+            return 0.0
+        return 0.82 ** (self.context_clock - state.tag_tick)
+
+    def contradiction_factor(self, source: Position, target: Position, modulation: float) -> float:
+        if not modulation or self.context_mode not in CONTEXT_PLASTICITY_MODES:
+            return modulation
+        state = self.nodes[source].links[target].context
+        if state is None or not state.observations:
+            return modulation
+        affinity = max(0.05, (self.context_factor(source, target, tagged=True) - 0.25) / 0.75)
+        state.contradiction_evidence = min(3.0, state.contradiction_evidence + affinity)
+        return modulation * affinity if state.contradiction_evidence >= 3 else 0.0
+
+    def reinforce_context(self, source: Position, target: Position):
+        if self.context_mode not in CONTEXT_TRANSMISSION_MODES | CONTEXT_PLASTICITY_MODES:
+            return
+        link = self.nodes[source].links[target]
+        if link.context is None:
+            link.context = SynapticContext()
+        state = link.context
+        recent_sample = (state.tag_tick >= 0 and state.tag_generation == self.tag_generation
+                         and state.sample_generation == self.context_generation)
+        sample = state.sample if recent_sample else self._context_sample(source, target)
+        state.preference += (sample - state.preference) * (1.0 if not state.observations else 0.05)
+        state.observations = min(255, state.observations + 1)
+        state.contradiction_evidence *= 0.5
+
     def tick(
         self, stimulus: set[Position] | None = None, *, learning: bool = False,
         competition: tuple[Position, ...] = (),
         currents: Mapping[Position, float] | None = None,
     ) -> set[Position]:
+        if self.context_mode != "off":
+            self.context_clock += 1
         drive = dict.fromkeys(stimulus or (), 1.25)
+        participating = []
         for source in sorted(self.spikes):
             node = self.nodes[source]
             for target, synapse in node.links.items():
-                drive[target] = drive.get(target, 0.0) + synapse.weight
+                weight = (self.effective_weight(source, target)
+                          if self.context_mode in CONTEXT_TRANSMISSION_MODES else synapse.weight)
+                drive[target] = drive.get(target, 0.0) + weight
+                if self.context_mode != "off" and synapse.plastic:
+                    participating.append((source, target, synapse, self._context_sample(source, target)))
             fanout = node.fanout
             if fanout is not None:
                 for target in fanout.targets:
@@ -220,6 +329,28 @@ class SpikingLattice:
             if self.pending is not None and (node.potential or node.refractory or node.adaptation):
                 next_pending.add(position)
         self.spikes = next_spikes
+        if self.context_mode != "off":
+            for source, target, synapse, sample in participating:
+                if synapse.context is None:
+                    synapse.context = SynapticContext()
+                synapse.context.tag_tick = self.context_clock
+                synapse.context.tag_generation = self.tag_generation
+                synapse.context.sample = sample
+                synapse.context.sample_generation = self.context_generation
+            for position in next_spikes:
+                node = self.nodes[position]
+                node.context_activity = self._context_activity(position) * 0.75 + 0.25
+                node.context_tick = self.context_clock
+                node.context_generation = self.context_generation
+            for source in next_spikes:
+                for target, synapse in self.nodes[source].links.items():
+                    if synapse.plastic and target in next_spikes:
+                        if synapse.context is None:
+                            synapse.context = SynapticContext()
+                        synapse.context.tag_tick = self.context_clock
+                        synapse.context.tag_generation = self.tag_generation
+                        synapse.context.sample = self._context_sample(source, target)
+                        synapse.context.sample_generation = self.context_generation
         if self.pending is not None:
             self.pending = next_pending
         if learning:
@@ -227,7 +358,17 @@ class SpikingLattice:
             learners = self.nodes if self.pending is None else self.spikes | self.eligibility.keys() | self.global_learners
             for position in learners:
                 node = self.nodes[position]
-                node.learn(self.spikes, excitatory_spikes, position in self.spikes, self.eligibility.get(position, 0.0))
+                modulation = None
+                if self.context_mode != "off":
+                    modulation = {target: self.learning_factor(position, target) * self.tag_factor(position, target)
+                                  for target, link in node.links.items() if link.plastic}
+                node.learn(self.spikes, excitatory_spikes, position in self.spikes,
+                           self.eligibility.get(position, 0.0), modulation=modulation)
+                if self.context_mode != "off":
+                    for target, link in node.links.items():
+                        if (link.plastic and target in excitatory_spikes and position in self.spikes
+                                and modulation is not None and modulation.get(target, 1.0)):
+                            self.reinforce_context(position, target)
         self.eligibility = {position: value * 0.6 for position, value in self.eligibility.items() if value * 0.6 >= 0.1}
         for position in self.spikes:
             self.eligibility[position] = 1.0
