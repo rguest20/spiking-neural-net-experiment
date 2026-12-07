@@ -1291,6 +1291,102 @@ dense, shared credit. Candidate next steps:
 
 Do not judge success without the savings test.
 
+### Seasonal savings: reliability-weighted credit and conjunction consolidation
+
+```sh
+python3 -m experiments.seasonal_foraging --seasons 15 --season-days 60 --cue-reliability 0.8 --conditions full-fast10-conjunctions-attention-consolidation
+python3 -m experiments.seasonal_foraging --seasons 15 --season-days 60 --conditions full-fast10-conjunctions-attention-consolidation
+```
+
+Three follow-ups to the conjunction result were tested separately and
+together.
+
+1. **Reliability-weighted credit** (`reward_attention=True`). Each actor
+   contact keeps slow running averages (rate 0.05) of the outcome and its
+   square, taken when it was used, and its share of credit is weighted by
+   `1 / (1 + 4 × variance)`. Contacts whose use always produced the same
+   outcome, such as a red × dim-light conjunction to "eat", take most of the
+   credit. Contacts with conflicting histories, such as red alone, the bias
+   channel or a clue alone, take less. This is local to each synapse and is
+   similar to reliability weighting in Kalman-filter learning models.
+
+   A first version compared each source's own critic weight with the
+   network's overall prediction, in the style of Mackintosh attention. It
+   stayed inert, with associability 0.90–1.00 for every source, and was
+   replaced.
+
+2. **Fast-to-slow consolidation for conjunction cells**
+   (`conjunction_fast_consolidation=0.1`). After each outcome, 10% of a
+   conjunction cell's fast component moves into its slow labile weight.
+   Context-specific cells keep what they recently learned, while
+   single-feature contacts stay fast and forgetful.
+
+3. **Longer runs:** 15 seasons, giving five cycles of the three rules.
+
+**Results** over 15 × 60-day seasons, six seeds. All conditions include
+fast-memory gain 10. The random policy scores -150.
+
+| Condition | Total net | Net per cycle | Early-third net per cycle (savings) |
+| --- | --- | --- | --- |
+| default (no fast memory), clues | -20.8 | -17.0, -4.2, -0.8, 0.5, 0.7 | -6.3, -1.7, -0.3, 0.0, 0.2 (by eating nothing) |
+| fast memory only, clues | +4.7 | 2.0, -3.3, 0.3, 2.2, 3.5 | -2.2, -2.8, -2.3, -1.7, 0.0 |
+| + conjunctions, clues | +28.3 | 6.3, 2.2, 3.0, 7.7, 9.2 | -0.2, -1.8, -1.3, 2.0, 2.7 |
+| + conjunctions + reliability, clues | +42.5 | 4.3, 6.2, 8.0, 10.2, 13.8 | -1.0, -0.2, -0.7, -1.2, 3.8 |
+| + conjunctions + consolidation, clues | +45.3 | 6.7, 3.7, 11.3, 11.8, 11.8 | -0.3, -0.2, 2.2, 2.3, 3.2 |
+| **+ all three, clean clues** | **+48.5** | 3.2, 6.3, 12.7, 12.7, 13.7 | **-2.0, -0.7, +1.0, +2.3, +3.5** |
+| **+ all three, noisy clues (0.8)** | **+72.0 (6/6 positive)** | 3.5, 12.5, 18.0, 17.7, 20.3 | **-4.8, +0.5, +4.5, +4.7, +6.2** |
+| + all three, **no clues** | -16.8 | 3.8, -4.7, -10.7, -2.3, -3.0 | -6.7, -5.2, -6.8, -3.2, -2.5 |
+
+Seed totals for all three mechanisms were 57, 78, -19, 61, 67 and 47 with
+clean clues, and 72, 125, 15, 69, 78 and 73 with noisy clues. The noisy-clue
+advantage was observed, not predicted; it is not yet explained.
+
+**The savings depend on the clues.** The same brain without clues showed no
+early-season improvement and was net-negative.
+
+**Causal check.** Brains were trained for 12 seasons with noisy clues (0.8),
+over six seeds. Frozen clones were then probed with season-0 clues just
+before the returning season, when the brain's recent experience still said
+violet was safe:
+
+| Frozen probe | Safe (red) eaten | Toxic eaten |
+| --- | --- | --- |
+| intact | 3.33 / 4 | 1.17 / 8 |
+| conjunction readout lesioned | 0.33 / 4 | 0.83 / 8 |
+| transient context cleared | 3.17 / 4 | 1.83 / 8 |
+
+Before receiving any outcome in the new season, the brain switches to the
+right species from the clues alone. Lesioning the conjunction cells' motor
+readout removes this, while clearing transient activity does not. The season
+knowledge is therefore a learned, stored clue-and-species association carried
+by experience-grown conjunction cells, not persistent activity. One seed (59)
+had not learned it.
+
+**Side effects** (six seeds) with all three mechanisms:
+
+- *Overlapping-mask report:* 27.8/32, against 25.5 for the default and 18.0
+  for fast memory alone. Four seeds scored 30/32.
+- *Simple task:* acquisition, relearning and retention stayed at 46.8–48.0.
+- *128-trial curriculum* (`full-seasonal-bundle`, three seeds): the simple
+  skill scored 8/8/8 post and final, and the other panels matched `full`.
+
+**What this is and is not.** Under unannounced, cycling rule changes, the
+brain learns which observable context signals which rule. It stores that
+mapping in conjunction cells it grew itself, and it applies the mapping when
+the context returns, before any new outcome. This is a measurable
+learning-to-learn signature: early-season performance rose cycle after
+cycle.
+
+The supplied parts are numerical learning and growth rules: the pair-error
+growth statistic, the reliability weighting and the consolidation fraction.
+No season label, feature meaning, answer table or reset is used. The
+mechanisms remain opt-in. Limitations:
+
+- only pairwise conjunctions;
+- a fixed growth threshold;
+- one task family;
+- six seeds.
+
 ### CPU scaling and GPU decision
 
 ```sh

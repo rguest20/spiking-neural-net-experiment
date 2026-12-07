@@ -495,3 +495,34 @@ correct preference, but slowly: margins of about 0.02–0.09 per cell, with
 credit shared across about 15 co-active sources. The bias channel's ignore
 prior and the clue features' single-feature "ignore" preferences outweigh
 them. A stored, reusable idea of the season is therefore not yet demonstrated.
+
+## Follow-up: seasonal savings achieved
+
+See the [results](EXPERIMENTS.md#seasonal-savings-reliability-weighted-credit-and-conjunction-consolidation).
+
+Three opt-in mechanisms together produced clue-dependent savings across five
+cycles of unannounced seasonal rule changes:
+
+- error-driven conjunction cells;
+- reliability-weighted credit;
+- fast-to-slow consolidation in conjunction cells.
+
+**Results.** Net utility was +48.5 with clean clues and +72.0 with noisy
+clues (6/6 seeds positive). Early-season performance rose every cycle. The
+same brain without clues scored -16.8 and showed no savings.
+
+**Causal check.** A frozen probe just before a returning season chose the
+right food from the clues alone: 3.33 of 4 safe cues eaten intact, versus
+0.33 of 4 after the conjunction readout was lesioned. Clearing transient
+context did not remove it.
+
+**Side effects.** Overlapping-mask discrimination improved to 27.8/32. The
+simple task was unchanged.
+
+**Still open.**
+
+- Seed 59 did not learn the mapping.
+- Conjunctions are only pairwise.
+- The mechanisms are opt-in and have been tested on one task family.
+- The delayed bell report, detour, dungeon and tone prediction remain
+  unsolved.

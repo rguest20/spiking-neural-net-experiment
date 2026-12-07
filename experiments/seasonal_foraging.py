@@ -41,6 +41,13 @@ CONDITIONS = {
     "full-fast10-leaky-homeostatic": (FULL, {"reward_fast_gain": 10.0, "exploration": "leaky-homeostatic"}),
     "full-conjunctions": (FULL, {"conjunctions": True}),
     "full-fast10-conjunctions": (FULL, {"reward_fast_gain": 10.0, "conjunctions": True}),
+    "full-fast10-conjunctions-attention": (FULL, {"reward_fast_gain": 10.0, "conjunctions": True,
+                                                   "reward_attention": True}),
+    "full-fast10-conjunctions-consolidation": (FULL, {"reward_fast_gain": 10.0, "conjunctions": True,
+                                                       "conjunction_fast_consolidation": 0.1}),
+    "full-fast10-conjunctions-attention-consolidation": (FULL, {
+        "reward_fast_gain": 10.0, "conjunctions": True, "reward_attention": True,
+        "conjunction_fast_consolidation": 0.1}),
     "full-volatile-fast10": (FULL, {"reward_fast_gain": 10.0, "reward_fast_volatility": True}),
     "full-volatile-fast10-leaky-homeostatic": (FULL, {"reward_fast_gain": 10.0, "reward_fast_volatility": True,
                                                        "exploration": "leaky-homeostatic"}),

@@ -17,7 +17,8 @@ class DevelopingLattice(AssociativeLattice):
     def __init__(self, *, nodes, systems: tuple[str, ...], seed: int, context_mode="off",
                  reward_pairing_decay: float | None = None, reward_tag_capture: float = 0.0,
                  reward_reconsolidation: bool = False, reward_alarm_gain: float = 0.0,
-                 reward_fast_gain: float = 0.0, reward_fast_volatility: bool = False):
+                 reward_fast_gain: float = 0.0, reward_fast_volatility: bool = False,
+                 reward_attention: bool = False, reward_fast_consolidation: float = 0.0):
         super().__init__(nodes=nodes, context_mode=context_mode)
         self.systems = systems
         self.rng = Random(seed)
@@ -28,7 +29,8 @@ class DevelopingLattice(AssociativeLattice):
             NeuralRewardSystem(self, dirty=self.reward_dirty, decay=0.99, critic_decay=0.9,
                                pairing_decay=reward_pairing_decay, tag_capture=reward_tag_capture,
                                reconsolidate=reward_reconsolidation, alarm_gain=reward_alarm_gain,
-                               fast_gain=reward_fast_gain, fast_volatility=reward_fast_volatility)
+                               fast_gain=reward_fast_gain, fast_volatility=reward_fast_volatility,
+                               attention=reward_attention, fast_consolidation=reward_fast_consolidation)
             if "reward" in systems else None
         )
         self.prediction = (PredictionCircuit(self, seed ^ 0xFA57, replay="replay" in systems,

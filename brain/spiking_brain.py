@@ -45,7 +45,8 @@ class SpikingBrain(CooperativeBrain):
                  bias_credit: bool = True, reward_alarm_gain: float = 0.0,
                  surprise_exploration: float = 0.0, surprise_mode: str = "volatility",
                  reward_fast_gain: float = 0.0, reward_fast_volatility: bool = False,
-                 conjunctions: bool = False, **options):
+                 conjunctions: bool = False, reward_attention: bool = False,
+                 conjunction_fast_consolidation: float = 0.0, **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -123,6 +124,14 @@ class SpikingBrain(CooperativeBrain):
             raise ValueError("conjunction growth is driven by neural prediction errors")
         self._conjunction_growth = ConjunctionGrowth() if conjunctions else None
         self._conjunction_cells: list[Position] = []
+        if not isinstance(reward_attention, bool):
+            raise ValueError("reward_attention must be a boolean")
+        if (isinstance(conjunction_fast_consolidation, bool)
+                or not isinstance(conjunction_fast_consolidation, Real)
+                or not isfinite(conjunction_fast_consolidation) or not 0 <= conjunction_fast_consolidation <= 1):
+            raise ValueError("conjunction_fast_consolidation must be finite and in [0, 1]")
+        self.reward_attention = reward_attention
+        self.conjunction_fast_consolidation = float(conjunction_fast_consolidation)
         associative = associative or bool(systems)
         if associative and recurrent_context:
             raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
@@ -161,7 +170,9 @@ class SpikingBrain(CooperativeBrain):
                                      reward_reconsolidation=self.reward_reconsolidation,
                                      reward_alarm_gain=self.reward_alarm_gain,
                                      reward_fast_gain=self.reward_fast_gain,
-                                     reward_fast_volatility=self.reward_fast_volatility)
+                                     reward_fast_volatility=self.reward_fast_volatility,
+                                     reward_attention=self.reward_attention,
+                                     reward_fast_consolidation=self.conjunction_fast_consolidation)
         if self.associative:
             return AssociativeLattice(nodes={}, context_mode=context_mode)
         return super()._make_lattice(context_mode)
@@ -450,6 +461,7 @@ class SpikingBrain(CooperativeBrain):
             sensor.neighbours += (position,)
             sensor.forge_link(position, 0.6, plastic=False)
         self.lattice.reward_system.register_source(position)
+        self.lattice.reward_system.consolidating_sources.add(position)
         self._conjunction_growth.grown[pair] = position
         self._conjunction_cells.append(position)
 

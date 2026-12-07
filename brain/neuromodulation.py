@@ -52,6 +52,13 @@ class NeuralRewardSystem:
     The scientific context lesion clears it. Zero disables it.
     With ``fast_volatility`` the gain is scaled by ``min(1, 3 * volatility)``,
     so fast memory engages only while recent errors exceed their usual level.
+    ``attention`` weights each actor contact's share of credit by its
+    reliability, ``1 / (1 + 4 * variance)``, where the variance is that of
+    the outcomes observed when the contact was used (slow running averages,
+    rate 0.05). A contact whose use always produced the same outcome
+    dominates credit over one whose outcomes conflict. ``fast_consolidation``
+    moves that fraction of the fast component into the labile weight after
+    each outcome, only for registered consolidating sources.
     ``alarm_gain`` scales actor learning from worse-than-predicted outcomes by
     ``1 + alarm_gain * alarm``, where ``alarm`` is a running average of recent
     unexpected badness. Predicted punishment and positive surprise are not
@@ -66,6 +73,7 @@ class NeuralRewardSystem:
         pairing_decay: float | None = None, tag_capture: float = 0.0,
         reconsolidate: bool = False, alarm_gain: float = 0.0,
         fast_gain: float = 0.0, fast_decay: float = 0.99, fast_volatility: bool = False,
+        attention: bool = False, fast_consolidation: float = 0.0,
     ) -> None:
         for name, value in (("rate", rate), ("critic_rate", critic_rate)):
             if not isinstance(value, Real) or not isfinite(value) or value <= 0:
@@ -114,6 +122,15 @@ class NeuralRewardSystem:
         if not isinstance(fast_volatility, bool):
             raise ValueError("fast_volatility must be a boolean")
         self.fast_volatility = fast_volatility
+        if not isinstance(attention, bool):
+            raise ValueError("attention must be a boolean")
+        if (isinstance(fast_consolidation, bool) or not isinstance(fast_consolidation, Real)
+                or not isfinite(fast_consolidation) or not 0 <= fast_consolidation <= 1):
+            raise ValueError("fast_consolidation must be finite and in [0, 1]")
+        self.attention = attention
+        self.outcome_stats: dict[Edge, tuple[float, float]] = {}
+        self.fast_consolidation = float(fast_consolidation)
+        self.consolidating_sources: set[Position] = set()
         self.fast_links: dict[Edge, int] = {}
         # Fast and slow running averages of unsigned prediction error.
         self.surprise_fast = 0.0
@@ -294,6 +311,24 @@ class NeuralRewardSystem:
         for source in fired & self.sources:
             self._pre[source] = tick
 
+    def _reliability(self, edge: Edge) -> float:
+        mean, square = self.outcome_stats.get(edge, (0.0, 0.0))
+        return 1.0 / (1.0 + 4.0 * max(0.0, square - mean * mean))
+
+    def _consolidate_fast(self) -> None:
+        for edge in tuple(self.fast_links):
+            source, target = edge
+            if source not in self.consolidating_sources:
+                continue
+            link = self.lattice.nodes[source].links.get(target)
+            if not isinstance(link, CreditSynapse) or not link.fast:
+                continue
+            moved = self.fast_consolidation * link.fast
+            link.labile = min(LABILE_LIMIT, max(0.0, link.labile + moved))
+            link.fast -= moved
+            link.refresh_weight()
+            self.dirty.add(edge)
+
     def _decay_fast(self, tick: int) -> None:
         for edge, last in tuple(self.fast_links.items()):
             source, target = edge
@@ -378,13 +413,25 @@ class NeuralRewardSystem:
                     self.discard_removed_contacts((edge,))
                 continue
             active[edge] = value
-            totals[edge[1]] = totals.get(edge[1], 0.0) + value
+        weighted = {edge: value * (self._reliability(edge)
+                                   if self.attention and edge[1] in self.motors else 1.0)
+                    for edge, value in active.items()}
+        for (_, target), value in weighted.items():
+            totals[target] = totals.get(target, 0.0) + value
         updates = 0
-        for (source, target), value in active.items():
+        for (source, target), value in weighted.items():
             polarity = -1.0 if target == NEGATIVE_REWARD else 1.0
             gain = 1.0 if target in (POSITIVE_REWARD, NEGATIVE_REWARD) else actor_gain
             change = gain * self.rate * self.last_prediction_error * polarity * value / max(1.0, totals[target])
             updates += self._change(source, target, change)
+        if self.attention:
+            for edge in active:
+                if edge[1] in self.motors:
+                    mean, square = self.outcome_stats.get(edge, (0.0, 0.0))
+                    self.outcome_stats[edge] = (mean + 0.05 * (reward - mean),
+                                                square + 0.05 * (reward * reward - square))
+        if self.fast_consolidation and self.consolidating_sources:
+            self._consolidate_fast()
         remaining = 1.0 - self.tag_capture * min(1.0, abs(float(reward)))
         if remaining < 1.0:
             # Synaptic tag capture: converting a tag into plasticity uses it up.

@@ -373,6 +373,36 @@ class NeuralRewardSystemTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.circuit(fast_volatility=1)
 
+    def test_attention_favours_contacts_with_consistent_outcomes(self):
+        lattice, system, _ = self.circuit(attention=True)
+        steady, conflicting = (SOURCE, MOTOR), (PEER, MOTOR)
+        for index in range(40):
+            mean, square = system.outcome_stats.get(steady, (0.0, 0.0))
+            system.outcome_stats[steady] = mean + 0.05 * (1 - mean), square + 0.05 * (1 - square)
+            outcome = 1.0 if index % 2 else -1.0
+            mean, square = system.outcome_stats.get(conflicting, (0.0, 0.0))
+            system.outcome_stats[conflicting] = (mean + 0.05 * (outcome - mean),
+                                                 square + 0.05 * (1 - square))
+        self.assertGreater(system._reliability(steady), 2 * system._reliability(conflicting))
+        self.assertLess(system._reliability(conflicting), 0.3)
+        self.assertEqual(system._reliability((OTHER_MOTOR, MOTOR)), 1.0)
+        with self.assertRaises(ValueError):
+            self.circuit(attention=1)
+
+    def test_fast_consolidation_moves_fast_memory_only_for_registered_sources(self):
+        lattice, system, _ = self.circuit(decay=0.99, critic_decay=0.9, pairing_decay=0.5,
+                                          fast_gain=10.0, fast_consolidation=0.5)
+        system.consolidating_sources.add(SOURCE)
+        link = lattice.nodes[SOURCE].links[MOTOR]
+        labile_before = link.labile
+        self.pair(lattice, system)
+        system.feedback(1, lattice.context_clock)
+        self.assertGreater(link.fast, 0)
+        self.assertGreater(link.labile - labile_before, system.rate * 0.1)
+        for value in (-0.1, 1.5, True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.circuit(fast_consolidation=value)
+
     def test_pairing_decay_validation_and_default(self):
         _, system, _ = self.circuit(decay=0.99)
         self.assertEqual(system.pairing_decay, system.decay)

@@ -162,7 +162,13 @@ unannounced seasonal rule changes but costs stationary discrimination; see
 Opt-in `conjunctions=True` grows coincidence-detecting cells for feature pairs
 that keep arriving with consistent prediction errors. Seasonal clues (light,
 flowering, day length) are available in that experiment; see
-[seasonal clues](EXPERIMENTS.md#seasonal-clues-and-error-driven-conjunction-cells). Pass
+[seasonal clues](EXPERIMENTS.md#seasonal-clues-and-error-driven-conjunction-cells).
+Combined with reliability-weighted credit (`reward_attention=True`) and
+fast-to-slow consolidation in conjunction cells
+(`conjunction_fast_consolidation=0.1`), the brain learns to use the clues. It
+switches to the right food when a season returns, before any new outcome,
+and a conjunction lesion removes this; see
+[seasonal savings](EXPERIMENTS.md#seasonal-savings-reliability-weighted-credit-and-conjunction-consolidation). Pass
 `reward_pairing_decay=None, reward_tag_capture=0.0,
 reward_reconsolidation=False, predictive_associations=False,
 bias_credit=False` to reproduce the earlier rules. See the
