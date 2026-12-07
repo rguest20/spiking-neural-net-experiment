@@ -81,6 +81,88 @@ not yet demonstrated to improve general shared-brain learning; see the
 [fixed-budget protocol and limitations](EXPERIMENTS.md#experimental-activity-tags-and-local-context)
 and [failure modes](FAILURE_MODES.md).
 
+### Experimental associative recurrence
+
+`SpikingBrain(menus, seed, associative=True)` enables generic learned
+cross-relay connections, local inhibitory plasticity, recurrent synaptic
+scaling and internally scheduled intrinsic regulation and consolidation. Receptors and
+connectivity grow inside the brain when it receives raw observations through
+`sense()` or `choose()`; experiments do not preallocate its sensory vocabulary.
+Observations and terminal feedback do not reset associative neural activity.
+Regulation runs on the brain's own learning clock without clearing activity.
+This is separate from `recurrent_context=True`, and neither the default brain
+nor existing game defaults are changed. Sensory retirement with
+`sleep(compact=True)` is not supported in this mode.
+
+```sh
+python3 -m experiments.associative_memory --seeds 17 29 47 --repeats 16
+python3 -m experiments.associative_memory --seeds 17 29 47 --repeats 16 --game-trials 256
+```
+
+The first command probes association recall and interference; the second also
+compares current detour performance. These are controlled experiments, not
+claims of recovered working memory or planning. Associative mode encodes only
+raw single features: it does not supply
+precomputed feature-pair conjunctions. The older singleton/pair encoder remains
+unchanged in other modes. See [mechanisms and limitations](EXPERIMENTS.md#experimental-associative-recurrence).
+
+### Experimental developing neural systems
+
+The remaining proposed mechanisms are available together or separately:
+
+```python
+brain = SpikingBrain(
+    menus, seed, systems=("short-term", "reward", "replay", "prediction"),
+)
+```
+
+These options enable associative mode internally. They add heterogeneous
+synaptic facilitation/depression, spike-based reward prediction with
+elapsed-time neural eligibility, a fast temporal population coupled to slower
+sensory plasticity, internally initiated spontaneous replay and actual-motor
+efference copies. They do not supply plans, rules, feature combinations or
+episode memories. Episode labels never clear neural credit or thought.
+The empty `systems=()` default preserves previous behavior.
+
+With `"reward"` enabled, actor credit uses three local mechanisms:
+
+- A short spike-timing window (`reward_pairing_decay=0.5`) decides which
+  contacts a postsynaptic spike tags, while each tag still lasts about 100
+  ticks.
+- Tag capture (`reward_tag_capture=1.0`) consumes tags in proportion to
+  `|reward|` when an outcome converts them into plasticity.
+- Reconsolidation (`reward_reconsolidation=True`) lets a negative error
+  revise a reactivated contact's consolidated component.
+
+Together they made simple acquisition, relearning and lifetime retention
+reliable.
+
+Associative brains also gate recurrent association by sensory evidence
+(`predictive_associations=True`). A contact strengthens only when its target
+has recent input of its own, and weakens when it drives an unsupported target
+during an observation. This made A→B→C partial-cue recall reliable and
+reduced pattern completion between overlapping patterns. Opt-in slow
+readout currents (`readout_decay=0.5`) let recently active relays keep
+driving motor decisions for a few ticks. Pass
+`reward_pairing_decay=None, reward_tag_capture=0.0,
+reward_reconsolidation=False, predictive_associations=False` to reproduce
+the earlier rules. See the
+[credit-assignment investigation](EXPERIMENTS.md#simple-acquisition-credit-assignment-investigation)
+[foraging reversal](EXPERIMENTS.md#foraging-reversal-and-reconsolidation)
+and [pattern completion](EXPERIMENTS.md#16-action-report-pattern-completion-and-evidence-gated-association).
+
+```sh
+python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 128 --conditions baseline full full-legacy-credit full-no-reconsolidation full-no-predictive no-short-term no-reward no-replay no-prediction
+python3 -m experiments.simple_learning --seeds 17 29 47 59 61 67 --intervals 4 32 --conditions associative reward reward-legacy-credit reward-pairing-only reward-capture-only full full-legacy-credit
+python3 -m experiments.neural_scaling --features 32 128 512 2048 --ticks 256
+```
+
+The curriculum provides increasingly demanding environments and quiet elapsed
+time, not neural construction, resets or forced sleep. Frozen probes and
+deliberate lesions are separate scientific controls. These are experimental
+mechanisms, **not a demonstrated world model or planner**. See
+[protocol, limitations and CPU/GPU measurements](EXPERIMENTS.md#experimental-developing-neural-systems).
+
 ## Recall an association through shared connections
 
 ```sh

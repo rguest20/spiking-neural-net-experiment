@@ -6,6 +6,911 @@ Give the lattice examples such as a picture paired with the word `horse`. After 
 
 An unused connection should gradually lose influence while remaining available for relearning. Measure three outcomes independently: how quickly the lattice learns new associations, how long it recalls old ones, and how quickly it recovers an old association after a refresher.
 
+## Experimental associative recurrence
+
+`SpikingBrain(..., associative=True)` is an opt-in, continuously active
+association experiment. It is not the old self-recurrence mode and cannot be
+combined with `recurrent_context=True`. Existing defaults remain unchanged.
+
+### Neural mechanisms and environment boundary
+
+- The brain allocates receptors only when it encounters raw features during
+  learning. This mode encodes single features, not externally calculated
+  feature-pair conjunctions. The experiment does not allocate a vocabulary,
+  call `_add_receptor()` or select neural representations.
+- Each new non-bias relay forms initially zero-weight recurrent candidates
+  with up to eight randomly sampled existing relays, in both directions.
+  The wiring generator is independent of action exploration and does not
+  inspect feature meanings, rewards, game rules or desired answers. Incoming
+  degree is not capped; the small probe graphs are relatively dense.
+- Local coactivity and recent presynaptic firing strengthen these contacts;
+  non-coactive firing weakens their labile components. Ordinary observation
+  learning does not update the relay-to-motor contacts. Those still learn from
+  the brain's own actions and scalar feedback.
+- One inhibitory cell per eight allocated associative relays receives fixed
+  excitatory input and learns negative output efficacy from its local
+  targets' spike averages. This is a simplified homeostatic inhibitory rule,
+  not a full implementation of biological inhibitory STDP. Allocation-order
+  inhibitory groups are supplied architecture, not emergent specialization.
+- Each relay scales its recurrent outgoing efficacy to a bounded total.
+  Scaling can change both labile and stable components: stable memory is not
+  exempt from homeostatic forgetting.
+- Every 64 learning ticks, the brain internally regulates intrinsic thresholds
+  from local driven activity and consolidates changed recurrent contacts.
+  This process does not reset spikes, membrane activity or context, and is
+  independent of environmental episode boundaries. It is not trajectory
+  replay or a demonstrated neural sleep mechanism.
+
+Normal association training uses only `sense()` and `advance()`. The detour
+environment uses observations, `choose()` and scalar outcome feedback.
+Neither ordinary path calls `start_episode()`, `ablate_context()`, `sleep()`
+or private neural construction methods. In associative mode, `sense()` and
+`choose()` preserve transient activity internally. Terminal feedback clears
+pending motor reward eligibility but not neuronal activity, lattice firing
+traces or contextual activity; continuous credit across outcomes is still a
+future architectural question.
+
+Scientific instrumentation is separate: read-only activity/weight reports,
+cloned frozen evaluation and an explicitly labelled recurrent anatomical
+lesion. `ablate_associations()` removes all recurrent associative candidates
+and contacts on an evaluation clone, not on the learner during training.
+Natural-state probes preserve the copied transient state. Context-cleared
+probes call `ablate_context()` only on their evaluation clone. No probe feeds
+its result back into the trained brain.
+
+### Continuous-state protocol
+
+```sh
+python3 -m experiments.associative_memory --seeds 17 29 47 --repeats 16 --gap-ticks 3 --game-trials 256
+python3 -m experiments.associative_memory --seeds 17 29 47 --repeats 16 --gap-ticks 12
+python3 -m experiments.associative_memory --seeds 17 29 47 --repeats 16 --gap-ticks 32
+```
+
+The environment presents A, B, C and unrelated D once each as three raw
+features, through ordinary sensory experience. All conditions then clone this
+familiarized state; it is not an untrained baseline. E and F remain unseen.
+The paired schedule presents AB, BC and two blank slots; the non-simultaneous
+schedule presents A, B, B and C. AB-only presents AB and three blank slots.
+At 16 repeats each condition has 64 slots, with two sensory ticks plus the
+configured gap per slot: 320, 896 or 2,176 training ticks. Familiarization uses
+20, 56 or 136 ticks respectively. Paired and non-simultaneous conditions
+match each raw feature's exposure count and elapsed time, not total firing.
+Blank observations activate only the existing bias channel.
+
+Unpaired means non-simultaneous, not independent or incapable of learning.
+Sequential events can legitimately associate through continuing activity.
+Increasing the gap is environmental timing, not enforced forgetting.
+
+Frozen evaluation presents two of a pattern's three features and observes six
+further ticks. It reports each target feature's actual firing, missing sensory
+channels and off-cue activity rather than turning absent inputs into successful
+silence. Both natural-state and context-cleared panels are reported. The
+interference phase introduces E+F through new sensory experience; it does not
+preallocate their representations.
+
+### Verified results and negative findings
+
+> These results used the original association rule, which is reproducible with
+> `predictive_associations=False`. The current evidence-gated rule fixes the
+> compositional failure below; see
+> [the report-task investigation](#16-action-report-pattern-completion-and-evidence-gated-association).
+
+On Python 3.14.7, seeds 17, 29 and 47 gave the following identical
+feature-count results in both natural-state and context-cleared panels.
+Entries are B / C / D features firing under the partial A cue, each out of
+three:
+
+| Gap | Familiarized | Non-simultaneous | AB-only | Paired AB/BC | Recurrent lesion |
+| --- | --- | --- | --- | --- | --- |
+| 3 | 0 / 0 / 0 | 0 / 3 / 0 | 3 / 0 / 0 | 3 / 1 / 0 | 0 / 0 / 0 |
+| 12 | 0 / 0 / 0 | 0 / 3 / 0 | 3 / 0 / 0 | 3 / 1 / 0 | 0 / 0 / 0 |
+| 32 | 0 / 0 / 0 | 0 / 0 / 0 | 3 / 0 / 0 | 0 / 3 / 0 | 0 / 0 / 0 |
+
+This establishes a limited learned AB association dependent on recurrent
+contacts. It does **not** establish robust compositional recall: adding BC
+changes which features A reactivates, and the long-gap paired condition loses
+B activation. The short-gap non-simultaneous condition also associates A
+with C. The gap sweep therefore matters; a three-tick control is not a null.
+No A/B/C features fired under the unrelated D cue in these final runs.
+
+After 64 further E+F slots, the reported A-to-B/C counts were retained at
+each gap, without D/E/F activation under A. The brain grew from four initial
+nodes to 30 after A-D familiarization, then to 43 after E/F experience.
+All conditions had zero pair channels. This small interference probe is
+not evidence against catastrophic forgetting in large shared lifetimes.
+
+An earlier development run capped each inhibitory contact at magnitude 0.65
+while recurrent outgoing drive could total 3.0. Natural-state probes then
+reported A/B/C activity even under unrelated D, while context clearing removed
+much of the apparent recall. Expanding the inhibitory range to 4.0 permitted
+local regulation to suppress that contamination in matched reruns. This
+negative result motivated a neural regulation correction, not an external
+reset or adjusted scoring criterion. There is not yet a no-inhibition or
+threshold-regulation-off factorial comparison.
+
+The optional current detour comparison trained 256 episodes and evaluated
+256 held-out signal cases per mode and seed. Both the baseline and associative
+mode scored 0/256 before and after on all three seeds. Baseline brains ended
+at 136 nodes; associative brains ended at 40, 38 and 40. The encoder and
+activity policies differ, so these are not isolated neuron-count or recurrent
+connectivity comparisons. No navigation, selective working memory,
+observation-to-action transfer, world model or planning capability is claimed.
+Next experiments should investigate assembly competition and cue-dependent
+reactivation, longer retention/reversal, and learned action-conditioned
+prediction without external memory gates or route search.
+
+## Experimental developing neural systems
+
+`SpikingBrain(..., systems=("short-term", "reward", "replay", "prediction"))`
+composes the remaining proposed neural mechanisms on the associative lattice.
+An empty tuple preserves the existing default; unknown or repeated names are
+rejected. Nonempty systems enable singleton sensory encoding and continuous
+associative activity. They cannot be combined with the separate legacy
+`recurrent_context=True` experiment or sensory retirement.
+
+### Mechanisms, not supplied cognitive solutions
+
+- **Short-term transmission:** each enrolled recurrent, fast-readout and
+  cortical/fast mirror contact has local facilitation and vesicle resources.
+  Facilitation time constants are sampled from 8/32/128 ticks and recovery
+  constants from 12/48/192, with baseline utilization 0.2. One presynaptic
+  release is consumed per contact per tick; repeated readout does not deplete
+  it twice. The heterogeneous assignment is task-neutral. These transient
+  dynamics continue in frozen inference; they are not persistent learned
+  weights or an externally selected memory.
+- **Reward and broader credit:** positive/negative reward-predicting cells
+  learn from experience. Their actual spikes supply the predicted valence;
+  reward-teacher spikes are excluded. Scalar outcome minus neural prediction
+  modulates eligible plastic contacts, including recurrent and fast contacts,
+  not just the selected motor readout. Eligibility decays by 0.99 per neural
+  tick in this composition, with approximately a 100-tick time constant.
+  Critic-source traces use a separate 0.9 decay, approximately ten ticks:
+  lengthening delayed actor credit must not equally smear reward-predictor
+  credit across unrelated preceding cues.
+  Through `SpikingBrain`, actor tags are set within a short spike-timing
+  pairing window (0.5 per tick) and are consumed in proportion to `|reward|`
+  when an outcome converts them into plasticity (tag capture). A negative
+  error on a reactivated contact also revises its consolidated component
+  (reconsolidation). The earlier rule, in which the 0.99 clock was also the
+  pairing window, tags were never consumed and consolidated contacts were
+  nearly immune to punishment, tagged nearly every recent relay. See
+  [the credit-assignment investigation](#simple-acquisition-credit-assignment-investigation).
+  Episode labels never clear credit; the `terminal` flag has no effect on
+  tags. This replaces the old per-decision
+  reward rule when enabled; the two are not applied together. It is **not
+  bootstrapped temporal-difference learning**.
+- **Fast/slow pathways:** each experienced raw sensory relay grows a fast
+  cell coupled to its slower relay. Task-neutral, initially zero recurrent
+  candidates between fast cells learn directional associations from local
+  pre/post firing. Fast temporal updates use 0.05 potentiation and 0.008
+  noncoincident depression; the slow associative rate is 0.01 when either
+  fast-population option is enabled, versus the prior prototype's 0.08.
+  Local inhibition and bounded outgoing recurrent efficacy remain in place.
+  Fast sequence contacts are not promoted to stable components on the same
+  clock as slower cortex. This is a simplified complementary-timescale
+  hypothesis, not a biological hippocampus/cortex model.
+- **Internal replay:** after at least 16 quiet input ticks, the circuit can
+  initiate six ticks of weak spontaneous excitation, with opportunities
+  separated by 128 ticks. Bias comes from each cell's own slowly decaying
+  firing activity, plus seeded noise; there is no stored episode list, reward
+  ranking or trajectory sampler. Existing connectivity influences ensuing
+  activity. Slow plasticity and the existing 64-learning-tick consolidation
+  clock can learn during that activity. Actual motors are inhibited during
+  replay. New sensory input interrupts the excitation, not neural state.
+  Frozen inference cannot initiate new learning replay. Spontaneous
+  coactivation can also invent associations: a replay counter is not proof
+  of faithful sequence replay or improved memory.
+- **Action-conditioned temporal learning:** physical motor spikes drive
+  efference-copy cells, with initially zero temporal candidates to fast
+  sensory cells. Witnessed-action tokens have no privileged motor connection.
+  The circuit can learn action/outcome coactivity; it does not search routes,
+  evaluate hypothetical actions or construct symbolic transition tables.
+  Each new fast cell samples at most eight existing peers. This does not
+  guarantee a direct contact for a particular action/outcome; no additional
+  activity-driven structural rewiring is implemented.
+
+Consolidation and regulation occur internally without an episode reset.
+Reward-modified associative contacts are consolidated once by their existing
+clock, not a second time by the readout/critic consolidation path.
+Developing modes share the same readout-consolidation clock even when neural
+reward is omitted and the legacy credit rule is used.
+The implementation still supplies numerical neural learning and wiring rules,
+fixed population organization, motor access gating and the existing generic
+motor exploration/competition. These are not emergent learned regulation or
+reasoning. Bigger networks and extra mechanisms alone are not evidence of a
+viable world view.
+
+### Scientific boundary and validation
+
+Ordinary interactions are raw `sense()`/`choose()` or `motor_step()`, scalar
+observed feedback and elapsed `advance()` time. Growth remains internal.
+There is no external vocabulary allocation, representation write, context
+clear, forced consolidation or supplied answer sequence. Deliberate
+`ablate_context()`, `ablate_associations()` and `ablate_sequences()` are
+scientific controls, not normal environment actions.
+
+The explicit context lesion now also clears fast firing traces, replay
+excitability, short-term resource/facilitation state, neural reward eligibility
+and queued reward-teacher activity. Learned weights remain unchanged. This
+matters: clearing only the original lattice would leave hidden physiological
+memory in new components. Natural-state evaluation preserves these states.
+Deleting contacts also removes their associated physiological/credit records.
+
+Focused tests verify continuous thought across sensory/action calls and
+terminal feedback, real motor efference versus witnessed tokens, directional
+temporal plasticity, internal replay, cortical consolidation, complete
+scientific context lesions, single consolidation of rewarded associations,
+experience-driven growth and frozen persistent-weight safety. Frozen
+physiology is allowed to evolve. These are software/mechanism tests, not
+cognitive benchmark assertions.
+
+An alternating-valence conditioning probe exposed that clock coupling.
+With the original shared 0.99 clock, both positive and negative critic cells
+learned both cues and their predicted valences cancelled to zero. At reward
+arrival eight ticks after the cue, the preceding cue's source trace still
+measured 0.605 against the current cue's 0.923. Separating the critic clock
+from actor eligibility corrected this specific interference without an
+episode reset. In 128 alternating cue exposures with eight-tick outcome
+delay and 32 quiet ticks, seeds 17/29/47 subsequently produced positive-cue
+signed peaks about +1 and negative-cue peaks -1; after eight probe ticks they
+were approximately +0.210/-0.210. Pre-exposed, reward-untrained clones
+predicted zero. Critic threshold is 0.1 with no membrane carry-over or
+refractory ticks, so one learned input can evoke a spike.
+
+This establishes small cue-specific neural valence conditioning, not
+calibrated long-horizon value prediction, TD learning or improved actions.
+The signed response decays, and long-delayed critic learning still needs
+investigation. The independent actor eligibility clock remains unchanged.
+
+### Environment-only curriculum
+
+```sh
+python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 128 --rest-ticks 256 --conditions baseline full no-short-term no-reward no-replay no-prediction
+python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 512 --rest-ticks 256 --conditions baseline full
+```
+
+One persistent, growing learner progresses through:
+
+1. Two light symbols and two available report actions, with nuisance input.
+2. Four-light mask reporting with 16 available actions.
+3. The same mask report after a brief cue and environmental delay.
+4. Actions changing an observed tone through hidden environmental transitions.
+5. Foraging with observed energy/sickness outcomes and changing circumstances.
+6. Delayed detours with raw signals.
+7. Dungeon actions, initially easier starting situations, then original
+   full-task frozen evaluation.
+8. Reversal of the mask-report outcome rule.
+
+The first stage is intentionally simpler; the 16-action task is not quietly
+replaced by binary scoring. Training masks remain 0/5/10/15, and masks
+1/2/4/8/7/11 are held out. Delay 8, foraging sites 16-19 and dungeon probe
+clutter are excluded from training. Available action menus are environmental
+affordances, not allocated sensory representations. Rewards grade actual
+outcomes; they do not tell the learner which action to choose.
+
+After each stage the environment advances 256 quiet learning ticks, without
+calling sleep, resetting activity or selecting what to replay. All conditions
+receive the same quiet schedule. Frozen reports before and after rest and
+retention of every preceding stage are taken on independent natural-state
+clones, never fed back into training. Eight stages give 2,048 explicit quiet
+ticks, reported separately from active training. Trial budgets are matched,
+but successful/silent actions and early dungeon endings can change actual
+action counts and elapsed active time.
+
+The full condition uses all four systems. Omission conditions remove one
+mechanism, not a task-specific controller. `no-replay` retains the fast
+population and its slow cortical rate, but does not initiate replay.
+`no-prediction` removes actual-motor efference copies while retaining the
+fast sequence population required for replay. Different physical
+architectures, neural growth histories and chosen actions mean these are
+mechanism comparisons, not perfectly matched anatomical lesions.
+
+Independent random-action controls act only in their environments; they never
+write to a learner or credit externally selected actions. Tone prediction is
+scored by read-only raw-neuron firing before the observed next tone is supplied:
+pre-action versus a six-tick post-action window, expected target, off-target
+activity, missing channels and exact selective coverage. Both sensory-relay
+and fast-cell populations are reported. No external classifier, argmax,
+transition lookup or policy uses this measurement. An explicit sequence
+lesion is applied only to frozen clones; intact and lesioned brains can choose
+different actions, so their subsequent tone trajectories are not matched.
+Silent choices reduce the number of actual transitions.
+
+The curriculum reuses environment definitions, not older shared-game training
+orchestration. Some historical runners still use privileged resets or forced
+sleep; they are not used here and have not all been migrated by this work.
+Their behavior and results must not be presented as this private, continuous
+learner's capabilities.
+
+Limitations matter:
+
+- The two-action panels have only eight cases each. Apparent gains are
+  preliminary, not evidence of a general learning-to-learn capability.
+- Unknown nuisance/clutter channels do not grow during frozen evaluation;
+  they can be absent from the neural input. Success with these probes is not
+  evidence that the brain learned to attend away from represented novel noise.
+- Untrained mask/action combinations test more than perceptual generalization.
+  They do not establish that unseen output mappings are identifiable from
+  sparse scalar rewards, or that a supplied action label is understood.
+- Reversed and original mask rules require incompatible actions for identical
+  cues. Paired old/new/silent counts are reported; both rules cannot be
+  simultaneously satisfied in an unlabelled frozen interaction.
+- The curriculum's main panels preserve natural state. Full context lesions
+  are separately validated, and the earlier association protocol reports both
+  states; there is not a full context-state factorial curriculum here.
+
+### Final curriculum findings
+
+> These results used the earlier reward credit rule, which is now reproducible
+> as `full-legacy-credit`. Current `full` results with paired, captured credit
+> are in
+> [the credit-assignment investigation](#simple-acquisition-credit-assignment-investigation).
+
+Python 3.14.7 completed all 18 seed/condition runs at 128 trials per stage,
+then baseline/full runs for the same three seeds at 512. Both budgets include
+2,048 explicit quiet ticks. Stage retention panels, trial budgets and
+active-plus-rest tick accounting were checked in the generated outputs.
+The final software regression suite passed **305 tests**; cognitive failures
+below are not converted into software-test failures.
+
+The following are held-out-nuisance two-action scores immediately after its
+training/rest phase and again after the entire lifetime, each out of eight.
+Constructor-state scores were 4/8 for both architectures on every seed.
+
+| Trials/stage | Seed | Baseline post | Full post | Baseline final | Full final |
+| --- | --- | --- | --- | --- | --- |
+| 128 | 17 | 8 | 6 | 4 | 7 |
+| 128 | 29 | 8 | 0 | 4 | 0 |
+| 128 | 47 | 8 | 8 | 4 | 8 |
+| 512 | 17 | 8 | 6 | 4 | 6 |
+| 512 | 29 | 8 | 1 | 4 | 0 |
+| 512 | 47 | 8 | 6 | 4 | 8 |
+
+The random controls gave 4/8, 5/8 and 3/8 for seeds 17/29/47. These small
+panels show simple baseline acquisition and subsequent functional retention
+loss, but not whether that loss erased weights or arose from natural-state
+interference. The full stack is inconsistent, and more training did not
+reliably fix it. It must not be presented as uniformly stronger than the
+previous learner. At 128 trials, omitting neural reward gave post scores
+6/8, 8/8, 8/8 and final scores 8/8 on all three seeds; critic/actor credit,
+representation interference and their interactions need further isolation.
+All developing conditions retain the common readout-consolidation clock.
+
+Further negative findings:
+
+- Full 16-action trained-mask scores were 0/4, 1/4, 1/4 at 128 trials and
+  0/4 on all seeds at 512. There was no reliable unfamiliar-mask
+  generalization or successful reversal of a well-learned mask rule.
+- Some delayed-report answers were correct, but a constant report can
+  succeed on one mask at every delay. These panels do not establish
+  selective, distractor-resistant working memory.
+- Full brains recorded **96 internally initiated replay ticks per seed** at
+  both budgets; `no-replay` recorded zero. The earlier no-downtime development
+  schedule had made full/no-replay indistinguishable because replay was never
+  initiated. Quiet environmental time corrected that control, not the
+  learner's answers. Thousands of replay-time contact updates did not produce
+  demonstrated tone prediction or a consistent retention advantage.
+- Full fast-cell expected-next-tone firing and exact selective coverage were
+  zero in every final run. The target channels were present. Clone-only
+  sequence lesions did not uncover a successful predictor. This is a
+  negative action-conditioned prediction result, despite implemented
+  temporal plasticity and efference copy.
+- Full detour wins were 0/12 and dungeon wins 0/30 on every seed at both
+  budgets. All 128-trial omission conditions also failed these tasks.
+  At 512, baseline seed 47 reached 6/12 detours, while its other seeds stayed
+  at zero. A blind route can account for half the balanced goals; this is
+  not evidence of cue-dependent navigation or planning.
+- Full foraging net utility was -5/-10/-7 at 128 and -11/-15/-17 at 512.
+  Near-zero baseline utility can reflect ignoring food rather than learning
+  safe consumption. Longer training did not reliably improve adaptation.
+
+At 128 trials baseline brains ended at 213 neurons and full brains at
+350/347/347; full 512-trial brains ended at 347 each. Growth is real, but
+these numbers do not establish useful representation capacity.
+There is no demonstrated learned world model, general reasoning, planning
+or positive cross-environment transfer. The small signed-valence
+conditioning result and earlier AB recall remain narrower positive evidence.
+
+Next experiments should isolate assembly competition/pattern separation,
+sensory dwell time and population coding, experience-driven structural
+contacts, actor-credit timescales and genuinely neural temporal value
+bootstrapping. Use matched activity/constant-policy controls before
+interpreting delayed or detour scores. None requires an external task solver,
+important-memory selector or route-search controller.
+
+### Simple acquisition: credit-assignment investigation
+
+```sh
+python3 -m experiments.simple_learning --seeds 17 29 47 59 61 67 --intervals 4 32 --conditions associative reward reward-legacy-credit reward-pairing-only reward-capture-only full full-legacy-credit full-pairing-only full-capture-only
+python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 128 --rest-ticks 256 --conditions baseline full full-legacy-credit no-short-term no-reward no-replay no-prediction
+python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 512 --rest-ticks 256 --conditions baseline full full-legacy-credit
+```
+
+**Question.** Why did the full stack fail simple two-action acquisition
+and retention, when the associative baseline learned it? Three
+explanations were tested: overlapping sensory assemblies, misassigned actor
+credit, and absent or ineffective contacts and timing.
+
+**Protocol.** `experiments.simple_learning` uses one learner with two
+actions. Two lamps each appear with four backgrounds; six combinations are
+practised 24 times each, in one shuffled schedule of 144 trials. Two
+combinations are held out. In each, the lamp conflicts with a background
+that was perfectly predictive during practice. A second phase uses new lamps
+with the reversed mapping and the same backgrounds. Phase-0 retention is then
+measured.
+
+The environment supplies only observations, a menu, a ±1 outcome and elapsed
+time. Two timing variables are swept: an outcome delay of 0 or 4 ticks, and a
+choice-to-choice interval of 4 or 32 ticks. Frozen clones are evaluated in
+natural, context-cleared and recurrence-lesioned states. Six seeds were used
+(17/29/47/59/61/67). Read-only instrumentation records spikes, effective
+transmission and the actor tags present at each outcome.
+
+**Verified cause 1: the pairing window was the tag lifetime.** The
+reward system tagged a contact whenever its target spiked after *any* earlier
+presynaptic spike, weighted by `0.99^gap`. That is the same clock as the
+tag's roughly 100-tick lifetime.
+
+At each outcome, every recently active relay was tagged to the chosen motor
+at the 1.0 cap: both lamps and all backgrounds. All of these received an
+identical weight change. The unchosen motor's leftover tags received a
+same-signed change. The credit therefore carried no discriminative
+information.
+
+Isolated control: only the environment's interval was changed, with the
+neural rule unchanged. The reward-only learner went from chance (25–26/48 on
+seeds 17/29/47) at 4 ticks to 48/48 at 512 ticks.
+
+**Verified cause 2: residual tags from earlier decisions.** A shortened
+pairing window still leaves the previous decision's tag at about 0.93
+seven ticks later. Each outcome was therefore applied to roughly the previous
+14 decisions.
+
+A diagnostic-only intervention, monkeypatched in scratch runs and never part
+of the learner, cleared tags after each outcome. With the short pairing
+window, it restored 48/48 acquisition, relearning and retention on every seed
+and regime for the reward-only learner.
+
+**Excluded or rejected.**
+
+- *Overlapping assemblies.* The other lamp's relay was active on 0–4% of
+  decision ticks in every system combination. Context-cleared panels equalled
+  natural ones.
+- *Absent contacts or depression.* Relay-to-motor contacts are all-to-all,
+  and reward-only has no depression.
+- *Fast-cell motor credit.* Excluding fast cells from actor credit made no
+  difference.
+- *Reward modulation of recurrent contacts.* Restricting modulation to motor
+  and critic targets produced small, mixed changes.
+- *Critic readout timing.* An earlier hypothesis blamed the reward-predictor
+  readout decaying before a delayed outcome. Holding the readout undecayed
+  did not help (mean retention 26.7 → 26.7). Clearing residual tags did
+  (26.7 → 48). That hypothesis is rejected.
+
+**Mechanisms.** Two local, task-neutral changes were each chosen a priori
+and tested separately and together:
+
+- *Spike-timing pairing window* (`reward_pairing_decay=0.5`). A
+  postsynaptic spike tags a contact by `0.5^gap` presynaptic recency, about
+  one transmission tick. The tag still decays at 0.99 per tick while awaiting
+  an outcome. This is the standard three-factor separation of a coincidence
+  window from an eligibility trace.
+- *Synaptic tag capture* (`reward_tag_capture=1.0`). When an outcome's
+  neuromodulatory signal converts a tag into plasticity, that tag is consumed
+  in proportion to `|reward|`. A zero outcome consumes nothing, and a
+  0.5-magnitude outcome consumes half. Capture is keyed to outcome signals,
+  not episode boundaries or the `terminal` flag, and it never resets
+  activity. Without an outcome, a tag keeps its full lifetime.
+
+A two-decision probe measured the earlier cue's tag on a later, different
+action. Pairing reduced it from 0.97/0.86/0.60 to 0.125/0/0 at gaps of
+0/12/48 ticks. The earlier decision's own tag remained (1.0/0.86/0.60) until
+capture consumed it at its outcome. A 0.8 pairing sensitivity run failed at
+4-tick intervals.
+
+Mean frozen phase-0 practised-case scores, out of 48, over six seeds
+(acquired / relearned after reversal / retained after interference):
+
+| Credit rule | 4 / 0 | 4 / 4 | 32 / 0 | 32 / 4 |
+| --- | --- | --- | --- | --- |
+| reward, legacy | 28.0 / 21.8 / 36.3 | 37.5 / 27.0 / 34.2 | 40.2 / 28.2 / 36.5 | 34.5 / 34.3 / 26.0 |
+| reward, pairing only | 48.0 / 45.3 / 46.7 | 37.0 / 31.3 / **26.7** | 48 / 48 / 48 | 48.0 / 48.0 / 46.7 |
+| reward, capture only | 31.7 / 27.0 / 25.7 | 45.0 / 31.5 / 38.0 | 43.5 / 31.2 / 36.8 | 46.2 / 36.8 / 31.5 |
+| **reward, pairing + capture** | **48 / 48 / 48** | **48 / 48 / 48** | **48 / 48 / 48** | **48 / 48 / 48** |
+| full, legacy | 36.7 / 22.7 / 37.8 | 38.7 / 24.7 / 35.8 | 40.3 / 27.0 / 36.5 | 35.3 / 26.5 / 34.5 |
+| full, pairing only | 42.5 / 31.7 / 43.5 | 44.8 / 33.5 / 45.3 | 47.3 / 43.2 / 45.5 | 46.8 / 44.5 / 44.3 |
+| full, capture only | 45.2 / 35.7 / 41.5 | 42.8 / 34.8 / 39.3 | 45.3 / 32.8 / 43.3 | 44.8 / 36.3 / 40.5 |
+| **full, pairing + capture** | 47.7 / 45.7 / 47.3 | 47.7 / 47.3 / 47.5 | 46.7 / 45.8 / 45.5 | 46.7 / 45.5 / 45.0 |
+| associative (no neural reward) | 48 / 48 / 48 | 48 / 48 / 48 | 48 / 48 / 48 | 48 / 48 / 48 |
+
+Each column is interval / outcome delay, in ticks. Reward with pairing and
+capture scored 48/48 on every seed in every cell. Neither component suffices
+alone.
+
+Pairing alone was a real regression at 4/4: retention fell below legacy,
+and lamp-versus-background held-out probes fell to 0–4/16. Capture resolved
+both. Those probes now scored 16/16 on all seeds at 4/0, and 8–16/16
+elsewhere; the associative baseline scored 9–16/16. They remain ambiguous,
+because a background was also perfectly predictive during practice.
+
+Constant left or right policies score 24/48. Context-cleared clones were
+equal to natural-state clones, or within a few trials.
+
+**Adopted as the default.** Legacy credit is demonstrably non-selective, and
+the combined rule was equal or better in every regime. `SpikingBrain`
+therefore now uses `reward_pairing_decay=0.5, reward_tag_capture=1.0`
+whenever `"reward"` is enabled, together with the reconsolidation rule below.
+Passing `reward_pairing_decay=None, reward_tag_capture=0.0,
+reward_reconsolidation=False` restores the earlier rule for historical
+comparison; the curriculum's `full-legacy-credit` condition does this. The
+standalone `NeuralRewardSystem` class keeps neutral defaults. All earlier
+`full` and omission results in this document used the legacy rule. Brains
+without `"reward"` are unaffected.
+
+**Remaining full-stack cost (pairing + capture only).** Adding any other
+system to reward cost a few trials. For example, at interval 32 the means
+were: reward + short-term 47.2 / 44.3 / 42.5; reward + prediction
+43.3 / 45.0 / 39.0; full 46.7 / 45.8 / 45.5. Two candidate explanations were
+tested:
+
+- *Assembly overlap* was excluded: the other lamp was active on at most 4% of
+  decision ticks in every combination.
+- *Reward modulation of recurrent contacts* produced small, mixed changes in
+  a diagnostic that restricted modulation to motor and critic targets.
+
+The cost was not attributed to a single cause. Reconsolidation, below,
+removed most of it at interval 4.
+
+### Foraging reversal and reconsolidation
+
+```sh
+python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 512 --rest-ticks 256 --conditions baseline full full-legacy-credit full-no-reconsolidation
+```
+
+**The frozen foraging panel cannot measure discrimination.** The safe species
+depends on an unannounced season. The curriculum's frozen panel probes
+seasons 0 and 1 with identical cues and no intervening experience. Species 0
+is safe in one of those seasons and toxic in the other, species 1 the
+reverse, and species 2 is toxic in both. A stationary policy's best net
+utility is therefore **0**, which ignoring everything achieves. An earlier
+statement in this document, that paired, captured credit "forgoes safe
+meals", was a misreading of this panel. The panel is unchanged. Utility
+during ordinary training, and a separate seasonal probe, are reported
+alongside it.
+
+**Seasonal probe (scratch harness).** One learner forages through six
+seasons of 30 or 90 days on two actions, eat or ignore. Rewards are +1 for
+eating the safe species, −1 for a toxic one and 0 for ignoring. At the end of
+each season a natural-state frozen clone is tested on held-out sites: four
+safe-species cues and eight toxic cues. Six seeds were used.
+
+- *First-season acquisition works.* With paired, captured credit the full
+  stack ate 24/24 safe and 0/48 toxic cues at both season lengths. Legacy
+  credit ate indiscriminately. Reward-only and the associative baseline
+  rarely learned the first season.
+- *The reversal at the season change fails.* Traces of the eat contacts
+  showed two causes.
+  - **R2, verified: consolidated contacts were almost immune to
+    punishment.** Effective weight is `max(labile, stable)`. Negative
+    errors lowered only the labile component. The stable component shrank
+    only after three consecutive contradictions, and then by at most 4%.
+    After the reversal, species-0 → eat labile fell to 0.00–0.16 while its
+    stable component stayed at 0.15–0.24. One seed still ate the now-toxic
+    species on 27 of 34 encounters.
+  - **R1, verified: the newly safe species was almost never sampled.** The
+    controller's exploration temperature scales with the drive range, which
+    leaves a losing action roughly a 1% chance. Ignoring also earned relief
+    errors of +0.15 to +0.39. Each sampled success moved the species' eat
+    drive by only about 0.04, because credit is normalised across roughly
+    eight co-active sources.
+  - The existing broad exploration mode, used only as a diagnostic, nearly
+    doubled safe-species sampling but also raised toxic eating. Frozen
+    probes still failed, so exploration noise alone is insufficient.
+
+**Mechanism: reconsolidation of reactivated contacts**
+(`reward_reconsolidation=True`). When a tagged contact (one reactivated by its
+own use) receives a negative modulated change while its stable component
+dominates, the stable component is revised by the same amount. Contacts that
+were not reactivated keep the legacy protection.
+
+This is a local, synapse-level form of destabilization on reactivation. It is
+not a task boundary, a reset or a selected memory. In the seasonal probe it
+cut frozen toxic eating after the reversal from 17 to 3/48 (90-day seasons),
+but it did **not** produce eating of the newly safe species. That species
+scored 5/24 without reconsolidation and 4/24 with it.
+
+The trade-off: when the season cycles back to an earlier safe species, the
+unrevised memory recovered slightly better without reconsolidation (16/24
+vs 13/24 frozen safe eating, 30-day seasons).
+
+Simple-task results, six seeds (acquired / relearned / retained, and
+held-out conflict probes out of 16):
+
+| Interval / delay | full, pairing + capture | full, + reconsolidation (default) |
+| --- | --- | --- |
+| 4 / 0 | 47.7 / 45.7 / 47.3; held-out 13–16 | **48.0 / 47.7 / 48.0; 16 ×6** |
+| 4 / 4 | 47.7 / 47.3 / 47.5; 12–16 | **48.0 / 47.8 / 48.0; 16 ×6** |
+| 32 / 0 | 46.7 / 45.8 / 45.5; 14–16 | 47.3 / 45.3 / 45.0; 14–16 |
+| 32 / 4 | 46.7 / 45.5 / 45.0; 8–16 | 47.7 / 45.2 / 46.0; 15–16 |
+
+Reward-only scored 48/48/48 on every seed in every regime, with and without
+reconsolidation.
+
+**Curriculum with the defaults at that point** (seeds 17/29/47). These rows
+predate evidence-gated association; they are now reproduced by
+`full-no-predictive`. The later section on pattern completion reports
+current `full` results.
+`full-legacy-credit` again reproduced the earlier `full` exactly.
+
+| Trials | Condition | Simple post /8 | Simple final /8 | Foraging training: safe / toxic meals (net) |
+| --- | --- | --- | --- | --- |
+| 128 | baseline | 8, 8, 8 | 4, 4, 4 | 18/26 (-8), 4/11 (-7), 7/14 (-7) |
+| 128 | full, legacy credit | 6, 0, 8 | 7, 0, 8 | 21/38 (-17), 15/44 (-29), 21/49 (-28) |
+| 128 | full, no reconsolidation | 8, 8, 8 | 8, 8, 8 | 17/17 (0), 3/15 (-12), 15/37 (-22) |
+| 128 | **full** | **8, 8, 8** | **8, 8, 8** | 16/17 (-1), 11/23 (-12), 13/30 (-17) |
+| 512 | baseline | 8, 8, 8 | 4, 4, 4 | 13/26 (-13), 111/123 (-12), 6/17 (-11) |
+| 512 | full, legacy credit | 6, 1, 6 | 6, 0, 8 | 75/159 (-84), 106/229 (-123), 61/148 (-87) |
+| 512 | full, no reconsolidation | 6, 8, 8 | 7, 8, 8 | 12/22 (-10), 4/12 (-8), 1/4 (-3) |
+| 512 | **full** | **8, 8, 7** | **8, 8, 8** | **97/58 (+39)**, 5/15 (-10), **87/54 (+33)** |
+
+The final full learner retains the simple skill through the whole lifetime on
+every seed at both budgets. The baseline falls to 4/8.
+
+At 512 trials, `full` is the only condition with positive foraging utility
+during training. On seeds 17 and 47 it ate safe food about 1.6 times as often
+as toxic food, despite a 1/3 safe base rate. Seed 29 settled into avoidance.
+On the ambiguous frozen panel these learners scored -13 and -7, close to the
+random policy's -13; seed 29 scored 0.
+
+At 128 trials (short seasons) no condition forages profitably. Frozen-panel
+utilities for `full` were -2, 0 and 1.
+
+At 128 trials the reversal panel shifts slightly from the old rule toward the
+new one: old-rule correct 1/1/1 vs 2/3/2, new-rule correct 1/1/1 vs 0/1/1.
+Correspondingly, the original 16-action report retention after explicit
+reversal training falls (1/1/1 vs 2/3/2). That is reconsolidation revising
+contradicted contacts. There was no difference at 512.
+
+The omission conditions at 128 trials (new credit) scored simple post 5–8 and
+final 4–8.
+
+Unchanged:
+
+- 16-action reports reached at most 2/4 trained masks, with 0 unseen.
+- Delayed-report panels remain confounded by constant reports.
+- There were no fast-cell expected-tone spikes and no exact selective
+  transitions.
+- Reversal panels stayed at 0–3/4, and dungeon wins remained zero. There was
+  one detour win (1/12), at chance level for a blind route.
+- Replay still ran 96 ticks per lifetime.
+
+**Interpretation.** Three local credit mechanisms inside the brain's own
+plasticity made simple acquisition, relearning and lifetime retention
+reliable: a spike-timing pairing window, tag capture and reconsolidation of
+reactivated contacts. They also produced the first positive, discriminative
+foraging utility in this curriculum, on two of three seeds at 512 trials.
+
+These are credit-assignment results. They are not improved reasoning,
+prediction, planning, rapid reversal or transfer. Hidden-season reversal
+remains slow: the brain has no learned context inferred from recent outcomes,
+and sparse successes move a learned preference only slowly.
+
+Capture trades credit across intermediate outcomes, because a full-magnitude
+intermediate reward consumes tags that a later outcome would also credit. The
+curriculum delivers one outcome per episode, so this trade-off is not yet
+tested by a cognitive benchmark.
+
+Next experiments:
+
+- Neural context inferred from recent outcomes, needed for rapid reversal
+  under unannounced rule changes.
+- Credit for the 16-action report under sparse success.
+- The residual full-stack cost at long intervals.
+- Multi-outcome episodes under capture.
+
+### 16-action report: pattern completion and evidence-gated association
+
+```sh
+python3 -m experiments.associative_memory --seeds 17 29 47 --repeats 16 --gap-ticks 3
+python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 128 --rest-ticks 256 --conditions baseline full baseline-no-predictive full-no-predictive
+```
+
+**Question.** Why does the brain fail to report which of the four trained
+light masks (0000/0101/1010/1111) it saw, out of 16 available reports? The
+lights are observed first. `choose()` then presents a separate `bell:report`
+observation, and the motor decision is made two ticks later.
+
+**Protocol (scratch harness).** A fresh learner sees only this stage for 512
+trials. Frozen clones are then probed on each trained mask eight times
+(scored out of 32) and on the six unseen masks twice. Read-only
+instrumentation records which lit relays are active when the decision is
+computed, and how often lights that were *not* presented fire during 0101 or
+1010 trials. Six seeds were used.
+
+**Verified causes.**
+
+1. **The cue was often not represented when the decision was made.** The
+   motor decision reads spikes at a single tick. Lit relays were active at
+   that tick in only about 50% of trials in the associative baseline and the
+   reward-only learner, and 1–25% in the full stack. Adding short-term
+   dynamics alone reduced this to 3–12%. Relays that fire every few ticks
+   deplete the resources of their recurrent contacts, removing the brief
+   reverberation that kept the lights available.
+2. **Pattern completion merged the masks (hypothesis 1).** The superset mask
+   1111 teaches associations among all four lights, so 0101 and 1010
+   reactivated the absent lights. Absent lights fired in **94–98%** of
+   0101/1010 trials in the baseline and reward-only learners, almost as often
+   as the presented ones, and in 16–74% in the full stack, growing with
+   training. The completed lights then received credit. In one seed light 2,
+   which belongs only to 0101, ended with a 0.58 contact to `report:1010`.
+   This is overlapping-assembly interference. It was absent from the two-lamp
+   task, whose cues never co-occur.
+
+**Mechanism 1: evidence-gated (predictive) association**
+(`predictive_associations`, now the default for associative brains). Each
+relay records the recency of its *own* feedforward sensory input; support
+decays by 0.5 per tick. A recurrent contact is potentiated only when its
+target is coactive *and* has recent input (support of at least 0.25).
+
+If the contact drives an unsupported target to fire while an observation is
+ongoing (any sensory input within two ticks), the prediction exceeded the
+evidence. Its labile and consolidated components are then reduced by the
+same amount. During quiet time there is no evidence, so recurrent contacts
+are not potentiated; the existing mild noncoincident decay still applies.
+
+This is a local delta rule in the spirit of dendritic prediction models. It
+uses no task identity, pattern labels or resets, and the scientific context
+lesion also clears the evidence record.
+
+In a unit probe, a two-feature cue completed a trained third feature on
+12/12 presentations under the legacy rule. With evidence gating the contacts
+fell from 1.30 to 0.72, and completion stopped after three presentations.
+
+**Partial-cue recall improved.** In `experiments.associative_memory`, the A
+cue evoked these B/C/D features (out of three each), seeds 17/29/47, identical
+across seeds:
+
+| Gap | Paired AB/BC, legacy | Paired AB/BC, evidence-gated | Non-simultaneous, legacy | Non-simultaneous, evidence-gated |
+| --- | --- | --- | --- | --- |
+| 3 | 3 / 1 / 0 | **3 / 3 / 0** | 0 / 3 / 0 | 3 / 3 / 0 |
+| 12 | 3 / 1 / 0 | **3 / 3 / 0** | 0 / 3 / 0 | **0 / 0 / 0** |
+| 32 | 0 / 3 / 0 | **3 / 3 / 0** | 0 / 0 / 0 | 0 / 0 / 0 |
+
+AB-only stayed at 3/0/0, and the recurrent lesion still removed all recall.
+After E/F interference the paired result was retained at 3/3/0.
+
+This resolves the documented failure of compositional A→B→C recall. It also
+removes the spurious A→C link from non-simultaneous exposure at gaps of 12
+ticks. At a 3-tick gap, continuing activity still links consecutive events,
+which is legitimate temporal association.
+
+**Report task**, frozen trained masks out of 32 (mean of six seeds):
+
+| Learner | legacy association | evidence-gated | evidence-gated + slow readout |
+| --- | --- | --- | --- |
+| associative baseline | 4.7 | **15.0** (two seeds 24/32, 3–4 actions used) | 5.0 |
+| reward only | 8.7 | 13.5 | **16.8** |
+| full | 11.5 | 10.8 | 13.5 (slow readout alone: 15.0) |
+| full without short-term | — | 14.3 | 15.0 |
+
+Evidence gating reduced absent-light firing to 82–88% in the baseline and
+2–59% in the full stack. Completion is reduced, not eliminated: 1111 trials
+supply several supported reverberation ticks of potentiation, while each
+subset trial supplies roughly one depression. Every unseen-mask probe scored
+0/12.
+
+**Mechanism 2, kept opt-in: slow readout currents** (`readout_decay=0.5`).
+A sensory relay that spiked `age` ticks ago still drives its readout targets
+by `0.5 ** age`, like a slow synaptic current. It helped the reward-based
+learners: full 11.5 → 15.0, and reward with evidence gating 13.5 → 16.8.
+
+It collapsed the legacy-credit baseline (15.0 → 5.0). The legacy
+per-decision eligibility tags every contributing relay at full strength
+rather than in proportion to its weaker, lingering contribution. With slow
+readout, learners used only two distinct reports. The constant bell is
+present at full strength at every decision and is tagged at full strength,
+while the lights arrive at a quarter strength. The uninformative cue
+dominates readout and credit (bell contacts reached 0.56–0.65).
+
+Excitatory-only readout also leaves small margins for separating a superset
+(1111) from its subsets. Learned inhibitory readout, or competition among
+sensory assemblies, is the evidence-backed next mechanism here; it is not
+implemented.
+
+**Simple task** (six seeds, acquired / relearned / retained). Evidence gating
+left the associative and reward-only learners exactly unchanged. In the full
+stack it removed most of the remaining cost at long intervals:
+
+| Interval / delay | full, legacy association | full, evidence-gated |
+| --- | --- | --- |
+| 32 / 0 | 47.3 / 45.3 / 45.0 | 47.8 / 47.3 / 47.3 |
+| 32 / 4 | 47.7 / 45.2 / 46.0 | 47.7 / 47.5 / 47.5 |
+
+At 4-tick intervals the differences stayed within one trial.
+
+**Curriculum with all current defaults** (seeds 17/29/47). The
+`full-no-predictive` and `baseline-no-predictive` comparisons exactly
+reproduced the previous `full` and `baseline` results, and
+`full-legacy-credit` still reproduced the original results.
+
+- *Simple skill.* `full` scored 8/8/8 post and 8/8/8 final at both 128 and
+  512 trials. `baseline` scored 6/8/8 post and 8/8/4 final at 128, and
+  8/8/8 post and 8/6/6 final at 512; the legacy-association baseline decays
+  to 4/4/4.
+- *Reports.* 16-action trained-mask scores were 1, 1, 3 and 1, 2, 2 out of
+  4, with 0 unseen.
+- *Tone prediction.* At 512 trials seed 29 produced the **first exact
+  selective next-tone transition** recorded in this curriculum (1 of its
+  transitions). This is anecdotal.
+- *Foraging.* At 512 trials, the positive training utility seen with legacy
+  association (+39 and +33) was not reproduced: -11, -10 and -19. The
+  controlled seasonal probe showed no systematic deficit; 90-day seasons were
+  slightly better and 30-day seasons slightly worse. The earlier two-seed
+  gain was a fragile trajectory and is not a robust capability.
+- *Still failing.* Detour, dungeon and reversal are unchanged.
+
+**Diagnostic: is the remaining failure credit or representation?** An
+environment variant made the decision *with the lights present* (`choose`
+on the lights; no bell and no delay), training 512 trials on six seeds.
+
+- *Four disjoint single-light masks* (0001/0010/0100/1000): **32/32 frozen on
+  every seed** for the associative baseline, reward-only and full learners.
+  Sparse-success credit among 16 actions is therefore not the limit.
+- *The overlapping trained masks* (0000/0101/1010/1111): baseline 9.8,
+  reward 12.2 and full 19.7 out of 32 (mean). No learner fully separated all
+  four; the full learners fully separated two or three masks.
+
+The remaining report failure is discrimination of **overlapping patterns**: a
+superset, its subsets and the empty pattern, read out through excitatory
+contacts from single-feature relays. Candidate general mechanisms are
+experience-driven conjunctive or pattern-separated representations, and
+learned inhibitory readout. Both are architectural additions requiring a
+deliberate design; neither is implemented.
+
+**Limitations.** Under evidence gating, quiet-time replay can no longer
+potentiate recurrent associations, because replay activity has no sensory
+support. Replay had shown no measurable benefit. Evidence support and the
+observation window are fixed numerical choices, not learned. Gating depends
+on each relay having a dedicated sensor, which is true of the current
+singleton encoder.
+
+### CPU scaling and GPU decision
+
+```sh
+python3 -m experiments.neural_scaling --features 32 128 512 2048 --ticks 256
+```
+
+One seed-17 Python 3.14.7 run on the current CPU gave the following full-system
+sizes and approximate throughput. Growth presents raw observations in batches
+of 16; the timed workload interleaves observations and quiet ticks, followed
+by 256 quiet learning ticks. Memory is traced Python allocation immediately
+after growth, not process RSS, GPU allocation or the later lifetime peak.
+These small single-run timings are workload-dependent, not scaling guarantees.
+
+| Raw features | Neurons | Synapses | Allocated Python MiB | Active ticks/s | Quiet ticks/s |
+| --- | --- | --- | --- | --- | --- |
+| 32 | 113 | 1,405 | 1.0 | 19,100 | 16,400 |
+| 128 | 425 | 5,917 | 4.0 | 6,400 | 3,900 |
+| 512 | 1,673 | 23,965 | 16.6 | 1,760 | 890 |
+| 2,048 | 6,665 | 96,157 | 67.0 | 244 | 183 |
+
+Each full run recorded 14 internal replay ticks across the timed workloads.
+At 2,048 features the associative-only comparison had 4,356 neurons and
+42,939 synapses, approximately 20.7 MiB and 19,400 active ticks/s. These are
+different architectures and activity loads, not a controlled neuron-count
+effect. A separate 512-feature/1,024-quiet-tick `cProfile` run identified
+propagation, temporal plasticity and neural reward eligibility as major
+Python hotspots.
+
+**Keep CPU as the reference for now.** A larger network is affordable for
+research, but the full model's Python object/dictionary operations already
+limit throughput. A GPU is not a drop-in acceleration: first establish an
+array-backed sparse/event implementation and equivalent spike/learning
+behavior on matched controls. Then benchmark larger populations and parallel
+seeds before choosing CPU vectorization, GPU or both. No GPU backend or new
+dependency has been added, and size alone does not remedy the observed
+learning/credit/assembly limitations.
+
 ## Experimental activity tags and local context
 
 The optional `context_mode` on `SpikingLattice` and `SpikingBrain` defaults to

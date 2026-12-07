@@ -1,0 +1,319 @@
+"""Sparse spike-timed reward modulation and neural outcome prediction.
+
+This is a reward predictor, not a bootstrapped TD critic.  Its two innate
+cells encode positive and negative outcomes; predictions are filtered spikes,
+never a table of feature or action values.  Teacher pulses represent observed
+outcomes and are excluded from the prediction readout.
+"""
+
+from collections.abc import Iterable
+from math import isfinite
+from numbers import Real
+
+from .cooperative import CreditRelay
+from .lattice import Position, SpikingLattice, SpikingNode
+from .sleep_replay import LABILE_LIMIT, ReplaySynapse
+
+
+Edge = tuple[Position, Position]
+POSITIVE_REWARD: Position = (-3, 0)
+NEGATIVE_REWARD: Position = (-3, 1)
+
+
+class NeuralRewardSystem:
+    """Track only active relay traces and their locally paired contacts.
+
+    The owner supplies motor positions and may share its consolidation dirty
+    set. Call pending_currents before each tick, observe_tick immediately after
+    it, and feedback after an observed outcome. Ticks are monotonic neural
+    time, including during frozen evaluation; no episode reset is performed.
+    ``critic_decay`` controls outcome-predictor source traces independently;
+    None retains the same clock as actor contact eligibility.
+    ``pairing_decay`` sets the presynaptic spike-timing window in which a
+    postsynaptic spike tags a contact; ``decay`` remains the tag's lifetime
+    while it awaits an outcome. None retains the legacy behaviour, in which
+    one clock sets both, so a postsynaptic spike pairs with any source that
+    fired within roughly the whole tag lifetime.
+    ``tag_capture`` is the fraction of each actor tag consumed when an outcome
+    of unit magnitude converts it into plasticity (scaled by ``|reward|``).
+    Zero retains the legacy behaviour, in which a tag can be credited again
+    by every later outcome until it decays. Outcomes, not episode
+    boundaries, consume tags; without an outcome a tag keeps its lifetime.
+    ``reconsolidate`` lets a negative modulated change on a tagged contact
+    revise its consolidated component by the same amount (destabilization on
+    reactivation). False retains the legacy rule, in which the stable
+    component shrinks by at most 4% after three consecutive contradictions.
+    Unreactivated contacts are untouched either way.
+    """
+
+    def __init__(
+        self, lattice: SpikingLattice, *, motors: set[Position] | None = None,
+        dirty: set[Edge] | None = None, rate: float = 0.1,
+        critic_rate: float = 0.16, decay: float = 0.9,
+        prediction_decay: float = 0.8, critic_decay: float | None = None,
+        pairing_decay: float | None = None, tag_capture: float = 0.0,
+        reconsolidate: bool = False,
+    ) -> None:
+        for name, value in (("rate", rate), ("critic_rate", critic_rate)):
+            if not isinstance(value, Real) or not isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+        for name, value in (("decay", decay), ("prediction_decay", prediction_decay)):
+            if not isinstance(value, Real) or not isfinite(value) or not 0 < value < 1:
+                raise ValueError(f"{name} must be finite and in (0, 1)")
+        if (critic_decay is not None and
+                (not isinstance(critic_decay, Real) or not isfinite(critic_decay)
+                 or not 0 <= critic_decay <= 1)):
+            raise ValueError("critic_decay must be finite and in [0, 1]")
+        if (pairing_decay is not None and
+                (not isinstance(pairing_decay, Real) or not isfinite(pairing_decay)
+                 or not 0 <= pairing_decay <= 1)):
+            raise ValueError("pairing_decay must be finite and in [0, 1]")
+        if (isinstance(tag_capture, bool) or not isinstance(tag_capture, Real)
+                or not isfinite(tag_capture) or not 0 <= tag_capture <= 1):
+            raise ValueError("tag_capture must be finite and in [0, 1]")
+        if POSITIVE_REWARD in lattice.nodes or NEGATIVE_REWARD in lattice.nodes:
+            raise ValueError("reward cell positions are already occupied")
+        self.lattice = lattice
+        self.motors = motors if motors is not None else set()
+        self.dirty = dirty if dirty is not None else set()
+        self.rate = float(rate)
+        self.critic_rate = float(critic_rate)
+        self.decay = float(decay)
+        self.critic_decay = float(decay if critic_decay is None else critic_decay)
+        self.pairing_decay = float(decay if pairing_decay is None else pairing_decay)
+        self.tag_capture = float(tag_capture)
+        if not isinstance(reconsolidate, bool):
+            raise ValueError("reconsolidate must be a boolean")
+        self.reconsolidate = reconsolidate
+        self.prediction_decay = float(prediction_decay)
+        self.sources: set[Position] = set()
+        self._pre: dict[Position, int] = {}
+        self.eligibility: dict[Edge, tuple[float, int]] = {}
+        self._prediction = [0.0, 0.0]
+        self._tick = 0
+        self._learning = False
+        self._teacher: dict[int, dict[Position, float]] = {}
+        self._teacher_delivered: set[int] = set()
+        self.last_prediction_error = 0.0
+        self.feedback_count = 0
+        self.reward_updates = 0
+        self.critic_updates = 0
+        for position in (POSITIVE_REWARD, NEGATIVE_REWARD):
+            lattice.add_node(position, SpikingNode(
+                (), threshold=0.1, refractory_ticks=0, fixed_infrastructure=True,
+                membrane_retention=0.0,
+            ))
+
+    @property
+    def predicted_reward(self) -> float:
+        """Signed, bounded activity of the two reward cells at the last tick."""
+        return self._prediction[0] - self._prediction[1]
+
+    def register_motor(self, position: Position) -> None:
+        if position not in self.lattice.nodes:
+            raise ValueError("motor must exist in the lattice")
+        self.motors.add(position)
+
+    def reset_activity(self) -> None:
+        """Lesion transient reward state between ticks, without changing learning."""
+        self._pre.clear()
+        self.eligibility.clear()
+        self._prediction = [0.0, 0.0]
+        self._teacher.clear()
+        self._teacher_delivered.clear()
+
+    def register_source(self, source: Position) -> None:
+        node = self.lattice.nodes.get(source)
+        if not isinstance(node, CreditRelay) or node.inhibitory or node.fixed_infrastructure:
+            raise ValueError("reward sources must be excitatory plastic credit relays")
+        if source in self.sources:
+            return
+        if any(position in node.links or position in node.neighbours
+               for position in (POSITIVE_REWARD, NEGATIVE_REWARD)):
+            raise ValueError("reward contacts already exist")
+        for position in (POSITIVE_REWARD, NEGATIVE_REWARD):
+            node.neighbours += (position,)
+            node.forge_link(position, 0.0)
+        self.sources.add(source)
+
+    def discard_removed_contacts(self, edges: Iterable[Edge]) -> None:
+        """Forget explicitly ablated contacts before a shared dirty set is consumed."""
+        removed = set(edges)
+        if any(source in self.lattice.nodes and target in self.lattice.nodes[source].links
+               for source, target in removed):
+            raise ValueError("contacts must be removed from the lattice first")
+        for source, target in removed:
+            self.eligibility.pop((source, target), None)
+            self.dirty.discard((source, target))
+            node = self.lattice.nodes.get(source)
+            association_dirty = getattr(node, "association_dirty", None)
+            if association_dirty is not None:
+                association_dirty.discard(target)
+
+    @staticmethod
+    def _valid_tick(tick: int) -> bool:
+        return isinstance(tick, int) and not isinstance(tick, bool) and tick >= 0
+
+    def pending_currents(self, tick: int) -> dict[Position, float]:
+        """Consume any raw-outcome teacher impulses scheduled for this tick."""
+        if not self._valid_tick(tick) or tick <= self._tick:
+            raise ValueError("pending currents require a future neural tick")
+        for old in tuple(self._teacher):
+            if old < tick:
+                del self._teacher[old]
+        currents = self._teacher.pop(tick, {})
+        if currents:
+            self._teacher_delivered.add(tick)
+        return currents
+
+    def _eligible_link(self, source: Position, target: Position) -> ReplaySynapse | None:
+        node = self.lattice.nodes.get(source)
+        target_node = self.lattice.nodes.get(target)
+        if (not isinstance(node, CreditRelay) or node.inhibitory or node.fixed_infrastructure
+                or target_node is None or target_node.inhibitory):
+            return None
+        if (target not in self.motors and target not in (POSITIVE_REWARD, NEGATIVE_REWARD)
+                and (not isinstance(target_node, CreditRelay) or target_node.fixed_infrastructure)):
+            return None
+        link = node.links.get(target)
+        if (not isinstance(link, ReplaySynapse) or not link.plastic
+                or not all(isfinite(value) and value >= 0
+                           for value in (link.weight, link.labile, link.stable))):
+            return None
+        return link
+
+    def observe_tick(self, previous: set[Position], fired: set[Position],
+                     tick: int, learning: bool) -> None:
+        if not self._valid_tick(tick) or tick <= self._tick:
+            raise ValueError("observed ticks must strictly increase")
+        if not isinstance(learning, bool):
+            raise ValueError("learning must be boolean")
+        elapsed = tick - self._tick
+        teacher = tick in self._teacher_delivered
+        self._teacher_delivered = {t for t in self._teacher_delivered if t > tick}
+        for index, position in enumerate((POSITIVE_REWARD, NEGATIVE_REWARD)):
+            self._prediction[index] *= self.prediction_decay ** elapsed
+            if position in fired and not teacher:
+                self._prediction[index] = 1.0
+        self._tick = tick
+        self._learning = learning
+        if not learning:
+            return
+
+        for source in previous & self.sources:
+            self._pre[source] = tick - 1
+        if fired:
+            for source, pre_tick in tuple(self._pre.items()):
+                strength = self.pairing_decay ** max(0, tick - pre_tick - 1)
+                if strength < 1e-6:
+                    if self.critic_decay ** max(0, tick - pre_tick - 1) < 1e-6:
+                        del self._pre[source]
+                    continue
+                node = self.lattice.nodes.get(source)
+                if node is None:
+                    continue
+                for target in node.links.keys() & fired:
+                    if teacher and target in (POSITIVE_REWARD, NEGATIVE_REWARD):
+                        continue
+                    if self._eligible_link(source, target) is None:
+                        continue
+                    edge = source, target
+                    old, old_tick = self.eligibility.get(edge, (0.0, tick))
+                    value = min(1.0, old * self.decay ** (tick - old_tick) + strength)
+                    self.eligibility[edge] = value, tick
+        for source in fired & self.sources:
+            self._pre[source] = tick
+
+    def _change(self, source: Position, target: Position, change: float) -> bool:
+        link = self._eligible_link(source, target)
+        if link is None or not change:
+            return False
+        before = (link.labile, link.stable, link.contradictions, link.weight)
+        link.labile = min(LABILE_LIMIT, max(0.0, link.labile + change))
+        if change < 0 and link.stable > link.labile and self.reconsolidate:
+            # A reactivated, contradicted memory becomes labile: the
+            # consolidated component is revised by the same error.
+            link.stable = max(link.labile, link.stable + change)
+        elif change < 0 and link.stable > link.labile:
+            link.contradict(min(0.04, abs(change)))
+        elif change > 0:
+            link.contradictions = max(0, link.contradictions - 1)
+        link.refresh_weight()
+        if before == (link.labile, link.stable, link.contradictions, link.weight):
+            return False
+        self.dirty.add((source, target))
+        node = self.lattice.nodes[source]
+        association_dirty = getattr(node, "association_dirty", None)
+        if association_dirty is not None and target in getattr(node, "association_targets", ()):
+            association_dirty.add(target)
+        return True
+
+    def feedback(self, reward: float, tick: int) -> int:
+        """Apply signed prediction error and train reward cells from an outcome."""
+        if (not isinstance(reward, Real) or not isfinite(reward)
+                or not -1 <= reward <= 1):
+            raise ValueError("reward must be finite and in [-1, 1]")
+        if not self._valid_tick(tick) or tick < self._tick:
+            raise ValueError("feedback cannot precede the last neural tick")
+        # A caller may advance time without observations, but cannot create
+        # reward-cell spikes during those unobserved ticks.
+        elapsed = tick - self._tick
+        if elapsed:
+            self._prediction = [value * self.prediction_decay ** elapsed for value in self._prediction]
+            self._tick = tick
+        self.feedback_count += 1
+        self.last_prediction_error = float(reward) - self.predicted_reward
+        if not self._learning:
+            return 0
+
+        active: dict[Edge, float] = {}
+        totals: dict[Position, float] = {}
+        for edge, (value, tagged_tick) in tuple(self.eligibility.items()):
+            value *= self.decay ** (tick - tagged_tick)
+            if value < 1e-6 or self._eligible_link(*edge) is None:
+                del self.eligibility[edge]
+                source, target = edge
+                if source not in self.lattice.nodes or target not in self.lattice.nodes[source].links:
+                    self.discard_removed_contacts((edge,))
+                continue
+            active[edge] = value
+            totals[edge[1]] = totals.get(edge[1], 0.0) + value
+        updates = 0
+        for (source, target), value in active.items():
+            polarity = -1.0 if target == NEGATIVE_REWARD else 1.0
+            change = self.rate * self.last_prediction_error * polarity * value / max(1.0, totals[target])
+            updates += self._change(source, target, change)
+        remaining = 1.0 - self.tag_capture * min(1.0, abs(float(reward)))
+        if remaining < 1.0:
+            # Synaptic tag capture: converting a tag into plasticity uses it up.
+            for edge, value in active.items():
+                if remaining * value < 1e-6:
+                    del self.eligibility[edge]
+                else:
+                    self.eligibility[edge] = remaining * value, tick
+
+        traces: dict[Position, float] = {}
+        for source, pre_tick in tuple(self._pre.items()):
+            elapsed = tick - pre_tick
+            value = self.critic_decay ** elapsed
+            if source not in self.lattice.nodes or (
+                    value < 1e-6 and self.pairing_decay ** elapsed < 1e-6):
+                del self._pre[source]
+            elif value >= 1e-6:
+                traces[source] = value
+        total = max(1.0, sum(traces.values()))
+        critic_updates = 0
+        for source, trace in traces.items():
+            for index, target in enumerate((POSITIVE_REWARD, NEGATIVE_REWARD)):
+                desired = max(0.0, float(reward) if index == 0 else -float(reward))
+                error = desired - self._prediction[index]
+                change = self.critic_rate * error * trace / total
+                critic_updates += self._change(source, target, change)
+        self.critic_updates += critic_updates
+        updates += critic_updates
+        self.reward_updates += updates
+        if reward:
+            target = POSITIVE_REWARD if reward > 0 else NEGATIVE_REWARD
+            currents = self._teacher.setdefault(tick + 1, {})
+            currents[target] = max(currents.get(target, 0.0), abs(float(reward)) + 0.1)
+        return updates

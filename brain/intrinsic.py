@@ -18,9 +18,9 @@ class IntrinsicLattice(SpikingLattice):
 
     def __init__(
         self, nodes: dict[Position, SpikingNode], *, regulate_thresholds: bool = False, sparse: bool = True,
-        include_fixed_infrastructure: bool = False,
+        include_fixed_infrastructure: bool = False, context_mode: str = "off",
     ):
-        super().__init__(nodes=nodes, sparse=sparse)
+        super().__init__(nodes=nodes, sparse=sparse, context_mode=context_mode)
         self.include_fixed_infrastructure = include_fixed_infrastructure
         self.regulate_thresholds = regulate_thresholds
         self.intrinsic_positions = {

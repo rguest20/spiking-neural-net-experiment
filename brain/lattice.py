@@ -300,8 +300,7 @@ class SpikingLattice:
         for source in sorted(self.spikes):
             node = self.nodes[source]
             for target, synapse in node.links.items():
-                weight = (self.effective_weight(source, target)
-                          if self.context_mode in CONTEXT_TRANSMISSION_MODES else synapse.weight)
+                weight = self.effective_weight(source, target)
                 drive[target] = drive.get(target, 0.0) + weight
                 if self.context_mode != "off" and synapse.plastic:
                     participating.append((source, target, synapse, self._context_sample(source, target)))

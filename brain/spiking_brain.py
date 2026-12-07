@@ -3,8 +3,11 @@
 from dataclasses import dataclass, field
 from math import isfinite
 from numbers import Real
+from random import Random
 
+from .associative import AssociativeLattice, AssociativeRelay, InhibitoryRelay, SensoryEvidence
 from .cooperative import CooperativeBrain, CreditRelay
+from .developing import DevelopingLattice, SYSTEMS
 from .lattice import Position, SpikingLattice, SpikingNode
 from .motor import MotorController
 
@@ -28,9 +31,15 @@ class SpikingBrain(CooperativeBrain):
 
     Menus describe the effectors available at a particular interaction, not
     separate brains. Every sensory relay projects to every effector group.
+    Optional associative recurrence grows from observations, without supplied
+    pattern identities, task-specific wiring or direct demonstration credit.
     """
 
-    def __init__(self, menus, seed, *, relay_copies: int = 1, recurrent_context: bool = False, **options):
+    def __init__(self, menus, seed, *, relay_copies: int = 1, recurrent_context: bool = False,
+                 associative: bool = False, systems: tuple[str, ...] = (),
+                 reward_pairing_decay: float | None = 0.5, reward_tag_capture: float = 1.0,
+                 reward_reconsolidation: bool = True, readout_decay: float | None = None,
+                 predictive_associations: bool = True, **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -39,17 +48,80 @@ class SpikingBrain(CooperativeBrain):
             raise ValueError("relay_copies must be a positive integer")
         if not isinstance(recurrent_context, bool):
             raise ValueError("recurrent_context must be a boolean")
+        if not isinstance(associative, bool):
+            raise ValueError("associative must be a boolean")
+        if (not isinstance(systems, tuple) or any(system not in SYSTEMS for system in systems)
+                or len(set(systems)) != len(systems)):
+            raise ValueError(f"systems must be a tuple of distinct names from {SYSTEMS}")
+        # Neural reward credit: a short spike-timing pairing window tags a
+        # contact, an outcome consumes the tags it converts into plasticity,
+        # and a negative error revises a reactivated consolidated contact.
+        # None/0.0/False reproduce the earlier rule.
+        if reward_pairing_decay is not None and (
+                isinstance(reward_pairing_decay, bool) or not isinstance(reward_pairing_decay, Real)
+                or not isfinite(reward_pairing_decay) or not 0 <= reward_pairing_decay <= 1):
+            raise ValueError("reward_pairing_decay must be None or finite and in [0, 1]")
+        if (isinstance(reward_tag_capture, bool) or not isinstance(reward_tag_capture, Real)
+                or not isfinite(reward_tag_capture) or not 0 <= reward_tag_capture <= 1):
+            raise ValueError("reward_tag_capture must be finite and in [0, 1]")
+        self.reward_pairing_decay = reward_pairing_decay
+        self.reward_tag_capture = float(reward_tag_capture)
+        if not isinstance(reward_reconsolidation, bool):
+            raise ValueError("reward_reconsolidation must be a boolean")
+        self.reward_reconsolidation = reward_reconsolidation
+        if readout_decay is not None and (
+                isinstance(readout_decay, bool) or not isinstance(readout_decay, Real)
+                or not isfinite(readout_decay) or not 0 < readout_decay < 1):
+            raise ValueError("readout_decay must be None or finite and in (0, 1)")
+        if readout_decay is not None and not (associative or systems):
+            raise ValueError("slow readout currents require associative recurrence")
+        self.readout_decay = readout_decay
+        if not isinstance(predictive_associations, bool):
+            raise ValueError("predictive_associations must be a boolean")
+        # Evidence-gated recurrent association applies only to associative relays.
+        self.predictive_associations = predictive_associations and (associative or bool(systems))
+        associative = associative or bool(systems)
+        if associative and recurrent_context:
+            raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
         self.relay_copies = relay_copies
         self.recurrent_context = recurrent_context
+        self.associative = associative
+        self.systems = systems
+        self._system_seed = seed ^ 0x5E175
+        self._motor_learning = associative
+        self._association_rng = Random(seed ^ 0xA550C)
+        self._association_relays: list[Position] = []
         self._shared_receptors: dict[tuple[str, ...], Position] = {}
         self._receptor_copies: dict[Position, tuple[Position, ...]] = {}
         self._next_receptor_column = 0
         super().__init__(menus, seed, **options)
+        if isinstance(self.lattice, DevelopingLattice):
+            self.dirty = self.lattice.reward_dirty
         for controller in self.controllers.values():
             self._configure_controller(controller)
+            if isinstance(self.lattice, DevelopingLattice):
+                for motor in controller.motors:
+                    self.lattice.register_motor(motor)
+
+    def _make_lattice(self, context_mode):
+        lattice = self._make_associative_lattice(context_mode)
+        if self.predictive_associations and isinstance(lattice, AssociativeLattice):
+            lattice.evidence = SensoryEvidence()
+        return lattice
+
+    def _make_associative_lattice(self, context_mode):
+        if self.systems:
+            return DevelopingLattice(nodes={}, systems=self.systems, seed=self._system_seed,
+                                     context_mode=context_mode,
+                                     reward_pairing_decay=self.reward_pairing_decay,
+                                     reward_tag_capture=self.reward_tag_capture,
+                                     reward_reconsolidation=self.reward_reconsolidation)
+        if self.associative:
+            return AssociativeLattice(nodes={}, context_mode=context_mode)
+        return super()._make_lattice(context_mode)
 
     def _configure_controller(self, controller):
-        if self.recurrent_context:
+        if self.recurrent_context or self.associative:
             controller.continuous = True
             controller.sensory_learning = True
             controller.sensory_currents = self._sensory_motor_gate
@@ -78,9 +150,32 @@ class SpikingBrain(CooperativeBrain):
                     relay.forge_link(motor, 0.12 + self.initialization.choice((-0.002, 0.0, 0.002)))
                     relay.links[motor].prediction.activity_average = 1 / len(motors)
             self.receptors[menu, key] = receptor
+        if isinstance(self.lattice, DevelopingLattice):
+            for motor in motors:
+                self.lattice.register_motor(motor)
+
+    def feedback(self, reward: float, *, terminal: bool):
+        if isinstance(self.lattice, DevelopingLattice) and self.lattice.reward_system is not None:
+            self.reward_updates += self.lattice.reward_system.feedback(reward, self.lattice.context_clock)
+        else:
+            super().feedback(reward, terminal=terminal)
+
+    def _remember(self, controller, sources, action):
+        if "reward" in self.systems:
+            return {}
+        return super()._remember(controller, sources, action)
+
+    def ablate_sequences(self):
+        """An explicit frozen-evaluation intervention, not an environment action."""
+        if not isinstance(self.lattice, DevelopingLattice) or self.lattice.prediction is None:
+            raise ValueError("sequence ablation requires prediction or replay circuitry")
+        edges = {(source, target) for source, node in self.lattice.prediction.nodes.items()
+                 for target in node.sequence_targets}
+        self.lattice.prediction.ablate_sequences()
+        self.lattice.discard_removed_contacts(edges)
 
     def start_episode(self) -> None:
-        """Clear transient recurrent activity at an episode boundary."""
+        """Legacy self-recurrence reset; associative state has no episode reset."""
         if self.recurrent_context:
             self.lattice.reset_activity()
 
@@ -89,12 +184,34 @@ class SpikingBrain(CooperativeBrain):
         if isinstance(ticks, bool) or not isinstance(ticks, int) or ticks < 0:
             raise ValueError("ticks must be a nonnegative integer")
         for _ in range(ticks):
-            self.lattice.tick(learning=learn and self.recurrent_context, currents=self._context_motor_gate(menu))
+            self.lattice.tick(learning=learn and (self.recurrent_context or self.associative),
+                              currents=self._context_motor_gate(menu))
 
     def ablate_context(self) -> None:
         """Remove transient and contextual activity without changing learned synapses."""
         self.lattice.reset_activity()
         self.lattice.reset_context()
+
+    def ablate_associations(self) -> None:
+        """Lesion all recurrent associative contacts for an explicit experimental control."""
+        if not self.associative:
+            raise ValueError("association ablation requires associative recurrence")
+        removed = set()
+        for position in self._association_relays:
+            node = self.lattice.nodes[position]
+            if not isinstance(node, AssociativeRelay):
+                raise TypeError(f"associative relay {position} has been replaced")
+            targets = set(node.association_targets)
+            removed.update((position, target) for target in targets)
+            for target in targets:
+                del node.links[target]
+            node.neighbours = tuple(target for target in node.neighbours if target not in targets)
+            node.association_targets = ()
+            node.association_dirty.clear()
+        if isinstance(self.lattice, DevelopingLattice):
+            self.lattice.discard_removed_contacts(removed)
+        self.cancel_pending_credit()
+        self.ablate_context()
 
     def sleep(self, *, compact: bool = False, min_idle_ticks: int = 1000,
               max_weight: float = 0.04, max_channels: int = 8):
@@ -111,6 +228,8 @@ class SpikingBrain(CooperativeBrain):
         """
         if not isinstance(compact, bool):
             raise ValueError("compact must be a boolean")
+        if compact and self.associative:
+            raise ValueError("sensory retirement is not supported with associative recurrent connections")
         if compact and (type(self)._encode is not SpikingBrain._encode
                         or type(self)._add_receptor is not SpikingBrain._add_receptor):
             raise ValueError("retirement requires the regrowing shared sensory encoder")
@@ -121,6 +240,15 @@ class SpikingBrain(CooperativeBrain):
                 or not 0 <= max_weight <= 0.65 or not isfinite(max_weight)):
             raise ValueError("max_weight must be finite and in [0, 0.65]")
         super().sleep()
+        if self.associative:
+            if not isinstance(self.lattice, AssociativeLattice):
+                raise TypeError("associative learning requires its regulated lattice")
+            for position in self._association_relays:
+                node = self.lattice.nodes[position]
+                if not isinstance(node, AssociativeRelay):
+                    raise TypeError(f"associative relay {position} has been replaced")
+                self.consolidations += node.consolidate_associations()
+            self.lattice.intrinsic_sleep()
         retired = 0
         removed = set()
         if compact:
@@ -184,6 +312,11 @@ class SpikingBrain(CooperativeBrain):
         sensory = super()._encode(features, menu, grow=grow)
         return {copy for receptor in sensory for copy in self._receptor_positions(receptor)}
 
+    def _sensory_keys(self, features):
+        if self.associative:
+            return [(), *((feature,) for feature in sorted(features))]
+        return super()._sensory_keys(features)
+
     def _receptor_positions(self, receptor):
         return self._receptor_copies[receptor]
 
@@ -200,22 +333,85 @@ class SpikingBrain(CooperativeBrain):
             relay_position = (-1, copy[1])
             sensor = SpikingNode((relay_position,), fixed_infrastructure=True)
             sensor.forge_link(relay_position, 1.1, plastic=False)
-            relay = (ActivityRelay((*motors, relay_position), threshold=0.5, refractory_ticks=0,
-                                 adaptation_rate=0.05, potentiation_rate=0.1, synaptic_retention=1.0,
-                                 self_recurrence=relay_position, activity_lattice=self.lattice,
-                                 last_spike_tick=self.lattice.context_clock)
-                     if self.recurrent_context else ActivityRelay(
-                         motors, activity_lattice=self.lattice, last_spike_tick=self.lattice.context_clock))
+            if self.associative:
+                relay = AssociativeRelay(
+                    motors, refractory_ticks=0, adaptation_rate=0.05,
+                    association_rate=0.01 if ("replay" in self.systems
+                                              or "prediction" in self.systems) else 0.08,
+                )
+            elif self.recurrent_context:
+                relay = ActivityRelay(
+                    (*motors, relay_position), threshold=0.5, refractory_ticks=0,
+                    adaptation_rate=0.05, potentiation_rate=0.1, synaptic_retention=1.0,
+                    self_recurrence=relay_position, activity_lattice=self.lattice,
+                    last_spike_tick=self.lattice.context_clock,
+                )
+            else:
+                relay = ActivityRelay(motors, activity_lattice=self.lattice,
+                                      last_spike_tick=self.lattice.context_clock)
             for controller in self.controllers.values():
                 for target in controller.motors:
                     relay.forge_link(target, 0.12 + self.initialization.choice((-0.002, 0.0, 0.002)))
                     relay.links[target].prediction.activity_average = 1 / len(controller.motors)
             self.lattice.add_node(copy, sensor)
             self.lattice.add_node(relay_position, relay)
+            if self.associative and key:
+                if isinstance(self.lattice, AssociativeLattice) and self.lattice.evidence is not None:
+                    relay.evidence = self.lattice.evidence
+                    self.lattice.sensory_inputs[copy] = relay_position
+                self._connect_associative_relay(relay_position)
+                if isinstance(self.lattice, DevelopingLattice):
+                    self.lattice.register_relay(relay_position)
         self._shared_receptors[key] = position
         self._receptor_copies[position] = positions
         for available_menu in self.controllers:
             self.receptors[available_menu, key] = position
+
+    def _connect_associative_relay(self, position):
+        relay = self.lattice.nodes[position]
+        if not isinstance(relay, AssociativeRelay):
+            raise TypeError(f"associative relay {position} has been replaced")
+        peers = self._association_rng.sample(self._association_relays, min(8, len(self._association_relays)))
+        for peer in peers:
+            other = self.lattice.nodes[peer]
+            if not isinstance(other, AssociativeRelay):
+                raise TypeError(f"associative relay {peer} has been replaced")
+            for source, target in ((relay, peer), (other, position)):
+                source.neighbours += (target,)
+                source.association_targets += (target,)
+                source.forge_link(target, 0.0)
+        inhibitor_position = (-2, len(self._association_relays) // 8)
+        if inhibitor_position not in self.lattice.nodes:
+            self.lattice.add_node(inhibitor_position, InhibitoryRelay(
+                (), inhibitory=True, refractory_ticks=0, adaptation_rate=0.05,
+            ))
+        inhibitor = self.lattice.nodes[inhibitor_position]
+        if not isinstance(inhibitor, InhibitoryRelay):
+            raise TypeError(f"inhibitory relay {inhibitor_position} has been replaced")
+        relay.neighbours += (inhibitor_position,)
+        relay.forge_link(inhibitor_position, 0.35, plastic=False)
+        inhibitor.neighbours += (position,)
+        inhibitor.forge_link(position, -0.15)
+        self._association_relays.append(position)
+
+    def _readout_sources(self):
+        """Include a decaying slow synaptic current from recently fired sensory relays.
+
+        A relay that spiked ``age`` ticks ago still drives its readout targets
+        by ``readout_decay ** age``. It is a synaptic time constant, not a
+        memory selected by the task; contacts and learning are unchanged.
+        """
+        sources = super()._readout_sources()
+        if self.readout_decay is None or not isinstance(self.lattice, AssociativeLattice):
+            return sources
+        clock = self.lattice.context_clock
+        for position, tick in self.lattice.last_spike_ticks.items():
+            if position in sources or not isinstance(self.lattice.nodes.get(position), AssociativeRelay):
+                continue
+            factor = self.readout_decay ** (clock - tick)
+            if factor >= 0.01:
+                sources[position] = factor
+        return sources
 
     def _alternatives(self, node, target):
         for controller in self.controllers.values():

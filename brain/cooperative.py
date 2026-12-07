@@ -78,6 +78,8 @@ class CooperativeBrain:
     to be labelled as significant or as a memory cue.
     """
 
+    _motor_learning = False
+
     def __init__(self, menus: tuple[tuple[str, ...], ...], seed: int, *, plasticity: str = "baseline",
                  curiosity: str = "none", credit: str = "relay", exploration: str = "standard",
                  context_mode: str = "off"):
@@ -118,7 +120,7 @@ class CooperativeBrain:
         self.competitive = plasticity in ("competitive", "aversive-competitive")
         self.rng = Random(seed)
         self.initialization = Random(seed ^ 0x5A17)
-        self.lattice = SpikingLattice(nodes={}, sparse=True, context_mode=context_mode)
+        self.lattice = self._make_lattice(context_mode)
         self.controllers = {}
         self.receptors: dict[tuple[tuple[str, ...], tuple[str, ...]], Position] = {}
         for row, menu in enumerate(menus, 1):
@@ -138,16 +140,16 @@ class CooperativeBrain:
         for menu in menus:
             self._add_receptor((menu, ()), menu)
 
+    def _make_lattice(self, context_mode):
+        return SpikingLattice(nodes={}, sparse=True, context_mode=context_mode)
+
     def sense(self, features: frozenset[str], menu: tuple[str, ...], *, learn: bool) -> None:
         """Present an observation without selecting an action."""
         controller = self.controllers[menu]
         controller._sense(self._encode(features, menu, grow=learn), learning=learn)
 
     def _encode(self, features, menu, *, grow):
-        # Uniform first- and second-order sensory channels. No pair is picked
-        # by outcomes, and cross-item equality is never computed here.
-        features = sorted(features)
-        keys = [(), *((feature,) for feature in features), *combinations(features, 2)]
+        keys = self._sensory_keys(features)
         active = set()
         for key in keys:
             index = menu, key
@@ -156,6 +158,11 @@ class CooperativeBrain:
             if index in self.receptors:
                 active.add(self.receptors[index])
         return active
+
+    def _sensory_keys(self, features):
+        # Uniform channels, never selected by outcomes or cross-item equality.
+        features = sorted(features)
+        return [(), *((feature,) for feature in features), *combinations(features, 2)]
 
     def _receptor_positions(self, receptor):
         return (receptor,)
@@ -206,14 +213,18 @@ class CooperativeBrain:
         sources = set()
         drives = dict.fromkeys(controller.motors, 0.0)
         local_bias = dict.fromkeys(controller.motors, 0.0) if self.local_homeostasis else None
-        for source in sorted(self.lattice.spikes):
+        lingering = dict.fromkeys(controller.motors, 0.0)
+        for source, factor in sorted(self._readout_sources().items()):
             node = self.lattice.nodes[source]
             if not isinstance(node, CreditRelay):
                 continue
             for target, link in node.links.items():
                 if target in drives:
                     sources.add(source)
-                    drives[target] += self.lattice.effective_weight(source, target)
+                    drive = factor * self.lattice.effective_weight(source, target)
+                    drives[target] += drive
+                    if source not in self.lattice.spikes:
+                        lingering[target] += drive
                     if local_bias is not None:
                         local_bias[target] += link.motor_inhibition
         best = max(drives.values())
@@ -243,10 +254,15 @@ class CooperativeBrain:
                 for motor in order
             }
             self.decisions += 1
+        if any(lingering.values()):
+            currents = dict(currents or {})
+            for motor, current in lingering.items():
+                currents[motor] = currents.get(motor, 0.0) + current
         suppressed = self._inactive_motor_currents(menu)
         if suppressed:
             currents = {**(currents or {}), **suppressed}
-        fired = self.lattice.tick(competition=tuple(order), currents=currents)
+        fired = self.lattice.tick(competition=tuple(order), currents=currents,
+                                 learning=learn and self._motor_learning)
         winner = next((motor for motor in order if motor in fired), None)
         self.last_quiet = winner is None
         self.expectation = 0.0 if winner is None else max(
@@ -270,6 +286,10 @@ class CooperativeBrain:
                     self.lattice.nodes[source].hits += 1
             self._accumulate_eligibility(self._remember(controller, sources, winner))
         return None if winner is None else menu[controller.motors.index(winner)]
+
+    def _readout_sources(self):
+        """Presynaptic cells driving the motor readout, with their current factor."""
+        return dict.fromkeys(self.lattice.spikes, 1.0)
 
     def _inactive_motor_currents(self, menu):
         return {}

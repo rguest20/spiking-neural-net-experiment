@@ -73,3 +73,322 @@ evaluation, without restoring task-specific reasoning.
   are local plasticity mechanisms on the brain, not that removed external
   bonus. These protocols still do not establish autonomous planning or
   imitation.
+
+## Architectural investigation: 7 December 2026
+
+Code inspection and small current-runtime probes identify constraints, not a
+complete causal explanation of the historical scores. No learning architecture
+was changed in this investigation. Python 3.14.7 passed 84 focused software
+tests covering the shared brain, motors, selective memory, sleep, reward
+plasticity, temporal plasticity and neural context.
+
+- **Growth is predominantly sensory expansion.** The normal shared encoder
+  allocates a receptor and relay for the bias, each raw feature and each
+  unordered feature pair. With `k` simultaneous features, it activates
+  `1 + k + k(k-1)/2` channels, each with `relay_copies` receptor/relay pairs.
+  Each relay projects to all motor groups. There are no relay-to-other-relay
+  candidate connections in the normal constructor; recurrence adds only a
+  self-link candidate. More copies therefore do not by themselves add an
+  associative processing hierarchy. Growing encoding avoids fixed-hash
+  collisions but does not establish learned representations.
+- **Observation learning lacks an associative pathway.** In a seed-17
+  two-action brain, four co-present features allocated 24 nodes. After an
+  initial presentation, 32 repetitions of `start_episode()`, `sense(...,
+  learn=True)` and four blank `advance(..., learn=True)` ticks changed no
+  existing links without recurrence. With recurrence, only the 11 relay
+  self-links changed. Both conditions had zero inhibitory neurons, zero
+  cross-relay candidate connections and no motor reward eligibility. This
+  verifies a limitation of that protocol, not that all observation protocols
+  leave all state unchanged.
+- **Persistence is not selective working memory.** After the recurrent
+  exposure above, a frozen single-cue relay remained active for six blank
+  ticks and was quiet on ticks seven and eight. The non-recurrent relay was
+  quiet on the first blank tick. This one-cue probe is not a learned
+  write/overwrite gate, distractor-resistance test or general delay bound.
+- **Default regulation is not an inhibitory neural circuit.** The normal
+  shared constructor uses `SpikingLattice`, not `IntrinsicLattice`; the
+  threshold-regulation mechanism in `brain/intrinsic.py` is not automatically
+  installed. Motor winner selection and optional homeostatic currents are
+  controller rules. The generic lattice's default inhibitory grid is bypassed
+  by the shared brain's empty-node constructor.
+- **Credit and consolidation have limited scope.** Shared reward eligibility
+  tags contributing relay-to-motor contacts and decays by 0.82 per decision,
+  not per elapsed neural tick. An unrevisited contact retains approximately
+  0.00213 after 31 further decisions and 0.00000372 after 63. The shared
+  `sleep()` consolidates dirty labile weights into stable components and
+  resets activity; it does not generate replayed neural trajectories.
+  `max(labile, stable)` also keeps a weakened labile component from reducing
+  effective strength until the stable component is revised. These are
+  plausible delayed-credit and reversal constraints, not proven causes of
+  each benchmark failure.
+
+A current short rerun of `experiments.shared_detour.run(seed, 256)` produced:
+
+| Seed | Baseline before / after / context reset | Recurrent before / after / context reset | Random |
+| --- | --- | --- | --- |
+| 17 | 0 / 50 / 50 | 0 / 0 / 0 | 0 |
+| 29 | 0 / 0 / 0 | 0 / 0 / 0 | 1 |
+| 47 | 0 / 0 / 0 | 0 / 0 / 0 | 0 |
+
+All scores are out of 100 frozen detours. Brains grew from six nodes to
+24-26 nodes. This is the current growing protocol with a much smaller budget
+than the historical 6,000-episode fixed-lattice run; do not pool the results.
+The seed-17 gain survives context removal and therefore does not establish
+cue-memory use. The other seeds and all recurrent conditions failed.
+
+The first proposed architectural experiment is a general sparse associative
+population with excitatory/inhibitory recurrence and local regulation,
+independent of feature meanings and game rules. It should first be evaluated
+on paired versus unpaired sensory exposure, partial-cue recall, unrelated
+patterns and recurrent-edge ablation before claiming working memory,
+observation transfer or planning. This is a proposal requiring architectural
+approval, not an implemented or demonstrated capability.
+
+## Follow-up: continuous associative prototype
+
+The first proposal is now an opt-in `associative=True` mechanism, not the
+default learner. Sensory allocation and recurrent connectivity grow inside
+the brain from raw single-feature observations; no feature-pair vocabulary is
+preallocated. Ordinary training carries activity across observations and
+episodes. Local inhibition, intrinsic regulation and recurrent consolidation
+operate inside the brain; regulation does not reset activity. See the full
+[protocol and results](EXPERIMENTS.md#experimental-associative-recurrence).
+
+- Simple AB exposure learned partial-cue B reactivation across seeds 17, 29
+  and 47; a recurrent anatomical lesion on frozen clones removed it.
+- Adding BC did not produce reliable compositional recall. At gaps of three
+  or 12 ticks, A evoked all three B features but only one C feature. At 32
+  ticks, A evoked C but not B. These are not robust A-to-B-to-C chains.
+- Non-simultaneous A/B/B/C exposure evoked C under A at short gaps but not
+  at 32 ticks. Continuing neural activity can teach sequential associations;
+  "unpaired" is not a no-learning control.
+- An initially inadequate inhibitory range allowed ongoing A/B/C activity
+  even under unrelated D. Correcting that range suppressed this contamination
+  in the final runs without external activity resets. Both natural-state and
+  explicitly context-cleared cloned probes are now reported.
+- The small E/F interference phase retained the measured A responses, but
+  does not establish general retention or revision. New E/F experience grew
+  the network from 30 to 43 nodes.
+- The current 256-episode detour comparison still scored 0/256 held-out cases
+  before and after in both modes on all three seeds. Memory/action transfer,
+  a learned world model and planning remain unestablished.
+
+That first prototype still supplies neural wiring rules and local plasticity
+in Python. It did not provide learned feature abstraction, neural reward
+prediction or internally generated trajectory replay. Existing legacy
+self-recurrence/reset protocols remain separate comparison mechanisms; their
+historical scores must not be pooled with this continuous-state experiment.
+
+## Follow-up: remaining general neural mechanisms
+
+The optional `systems` composition now adds heterogeneous short-term synaptic
+transmission, elapsed-time credit across plastic pathways, spike-based reward
+prediction, fast/slow temporal circuitry, spontaneous neural replay and
+actual-motor efference copy. See
+[mechanisms and scientific controls](EXPERIMENTS.md#experimental-developing-neural-systems).
+These are general neural mechanisms, not external solvers. Ordinary
+environments cannot allocate their vocabulary, write representations, clear
+context or force memory consolidation. The default learner is unchanged.
+
+Important implementation findings:
+
+- The fast temporal trace alone had decayed before quiet replay opportunities,
+  and the initial replay test produced no reinforced transitions. Adding a
+  slower, cell-local activity trace made previously active cells excitable
+  during internally initiated bursts. This is not a saved episode or selected
+  important memory; broad spontaneous coactivation remains a confound.
+- Short-term transmission can differ from persistent weights. Motor inhibition
+  now accounts for the actual per-tick release gain rather than assuming
+  raw weights always equal transmitted drive.
+- Reward-modified recurrent contacts must not be consolidated twice by the
+  original associative clock and the new readout/critic clock.
+- Context-cleared scientific clones must also clear new physiological traces,
+  synaptic resources and neural credit; otherwise they do not isolate learned
+  connectivity. No such clearing occurs during ordinary episodes.
+- The long credit trace is broader, not automatically more selective.
+  Overlapping experiences and global valence can still misassign credit.
+  An alternating-valence probe initially saturated both critic channels for
+  both cues: shared 100-tick source credit outlasted the predictor's response.
+  A separate ten-tick critic-source trace restored signed cue conditioning
+  across three seeds while preserving long actor credit. That correction
+  does not establish improved action learning.
+  There is no neural TD bootstrap, learned task boundary, selective working
+  memory gate, learned abstraction hierarchy or counterfactual planner.
+- Fast temporal candidates still sample only eight existing peers per new
+  cell. Particular action/outcome contacts are not guaranteed, and indirect
+  association is not the same as a reliable predictive circuit. Increasing
+  vocabulary size alone can make that coverage problem worse.
+
+CPU measurements reached 6,665 neurons/96,157 synapses at about 67 MiB of
+traced post-growth Python allocation, but only about 244 active and 183 quiet
+learning ticks/second in the full stack. This supports a future array-backed
+simulation investigation, not an immediate GPU migration or an assumption
+that more neurons solve the cognitive failures.
+
+The final environment-only curriculum ran all six conditions across seeds
+17/29/47 at 128 trials per stage, then baseline/full at 512. All 305 software
+tests passed. The cognitive results remain mixed or negative:
+
+- Simple two-action baseline acquisition reached 8/8 held-out-nuisance
+  probes on every seed, but fell to 4/8 by the lifetime's end. Full post
+  scores were 6/8, 0/8, 8/8 at 128 and 6/8, 1/8, 6/8 at 512.
+  Larger training budgets did not remove seed sensitivity or reliably retain
+  the skill. Unknown frozen nuisance channels can be absent, so these small
+  panels are not evidence of learned novel-noise filtering.
+- All full runs had 96 internal replay ticks, yet no expected-next-tone
+  fast-cell firing, no detour wins and no dungeon wins. Replay and efference
+  circuitry exist; effective action-conditioned prediction and planning are
+  not demonstrated.
+- Full foraging utility stayed negative and mask/reversal performance stayed
+  poor. Omitting neural reward improved simple-stage acquisition on seed 29,
+  so the new reward/credit system cannot be claimed to improve every task.
+  Its fast critic-clock correction restored cue valence discrimination, not
+  robust actor learning.
+- Baseline seed 47 reached 6/12 detours at 512 trials. A constant route can
+  achieve half the balanced goals; this is not established working memory.
+
+See the [complete results and confounds](EXPERIMENTS.md#final-curriculum-findings).
+The next useful investigations are neural assembly separation, population
+coding, structural contact growth and more selective temporal credit—not
+external resets, computed answers or a larger vocabulary alone.
+
+## Follow-up: simple acquisition credit assignment
+
+The simple-acquisition failure is now explained and resolved. The remaining
+failures are not. See the
+[protocol, tables and controls](EXPERIMENTS.md#simple-acquisition-credit-assignment-investigation).
+
+**Verified causes**, each established with isolated controls across six
+seeds:
+
+1. **The pairing window equalled the tag lifetime.** The neural reward system
+   paired a motor spike with every presynaptic spike in roughly the last 100
+   ticks. Both lamps, every background and the unchosen motor received
+   identical weight changes. Changing only the environment's
+   inter-trial interval, with the neural rule unchanged, moved the learner
+   from chance to 48/48.
+2. **Residual tags from earlier decisions.** Each outcome was credited to
+   roughly 14 previous decisions. A diagnostic-only tag clear restored
+   learning.
+
+**Excluded for this task:** overlapping lamp assemblies (the other lamp was
+active on at most 4% of decision ticks), absent contacts, short-term
+depression and fast-cell motor credit. The earlier critic-readout timing
+hypothesis was **rejected**: holding the readout constant did not help.
+
+**What changed in the brain.** Two general, local mechanisms are now the
+`SpikingBrain` default whenever `"reward"` is enabled. A third,
+reconsolidation, was added afterwards (see the follow-up below):
+
+- A 0.5-per-tick spike-timing pairing window for tagging, while tags keep
+  their 0.99-per-tick lifetime.
+- Synaptic tag capture, in which outcomes consume the tags they convert, in
+  proportion to `|reward|`.
+
+Pairing alone was tested first. It regressed retention with delayed outcomes
+at short intervals; capture resolved that. Neither mechanism suffices alone.
+The legacy rule remains available as an explicit comparison
+(`full-legacy-credit`), and the earlier `full` results reproduce exactly.
+
+**Results.**
+
+- Reward-only learners now score 48/48 acquisition, reversal relearning and
+  retention on every seed, at intervals of 4 or 32 ticks with outcome delays
+  of 0 or 4.
+- The full stack averages 45–48/48.
+- In the curriculum, the full learner's held-out-nuisance simple skill is
+  8/8 post and 8/8 at lifetime end on all seeds at 128 trials. At 512 it
+  scored 6, 8, 8 post and 7, 8, 8 final before reconsolidation, and
+  8, 8, 7 / 8, 8, 8 with it. Legacy credit scored 6, 0, 8 / 7, 0, 8 and
+  6, 1, 6 / 6, 0, 8; the baseline decays to 4/8.
+
+**Reconsolidation follow-up.** The foraging failure was partly a
+measurement problem. The frozen panel mixes two seasons with opposite rules,
+so a stationary policy's optimum there is 0, and "avoidance" was not a lost
+skill.
+
+A seasonal probe showed that first-season discrimination works: 24/24 safe
+and 0/48 toxic cues eaten across six seeds. The reversal after an unannounced
+season change fails for two verified reasons:
+
+- Consolidated eat contacts were almost immune to punishment. The stable
+  component stayed at 0.15–0.24 while the labile component fell to about 0.
+- The newly safe species was almost never sampled (the losing action has
+  about a 1% chance, and ignoring earns relief).
+
+Reconsolidation of reactivated contacts (now the default) cut persistent
+toxic eating after the reversal from 17/48 to 3/48 in frozen probes. It also
+made the full stack near-perfect on the simple task at 4-tick intervals
+(48 / 47.7–47.8 / 48), and at 512 trials gave the first positive foraging
+training utility (+39 and +33 on two of three seeds). It did not make the
+newly safe species attractive. Broad exploration noise, tried only as a
+diagnostic, also did not.
+
+**Still failing, or newly exposed:**
+
+- *Foraging reversal.* Under an unannounced rule change, reversal remains
+  slow. One seed of three still settles into avoidance. A neural context
+  inferred from recent outcomes is a likely missing capability; it has not
+  been tested.
+- *Reversal trade-off.* With reconsolidation, explicitly reversed rules
+  overwrite the contradicted contacts. At 128 trials the original 16-action
+  report rule was retained less often after the reversal stage (1/1/1 vs
+  2/3/2), and a season that cycles back recovers slightly less of its
+  unrevised memory.
+- *16-action reports, delayed reports, tone prediction, reversal, detour and
+  dungeon* show no meaningful change; detour and dungeon wins remain zero.
+- *Remaining full-stack cost.* Each added system (short-term dynamics, replay
+  or prediction circuitry) costs a few trials relative to reward alone. This
+  is measured but not attributed to a single cause.
+- *Lamp-versus-background held-out probes* improved, but remain statistically
+  ambiguous.
+- *Untested capture trade-off.* Capture means a full-magnitude intermediate
+  outcome consumes credit that a later outcome would also need. Current
+  curriculum episodes deliver a single outcome, so this trade-off is untested.
+
+## Follow-up: 16-action report and pattern completion
+
+See the
+[investigation](EXPERIMENTS.md#16-action-report-pattern-completion-and-evidence-gated-association).
+
+**Verified causes.**
+
+- *Cue unavailable at the decision.* Lit relays were active at the decision
+  tick in only about 50% of trials in the baseline, and 1–25% in the full
+  stack, because short-term depression removed the reverberation.
+- *Pattern completion, confirming hypothesis 1 for overlapping patterns.*
+  Absent lights fired in 94–98% of subset-mask trials, merging 0101, 1010
+  and 1111 and misdirecting credit.
+
+**Evidence-gated association (now the default for associative brains).**
+
+- It fixed the documented compositional-recall failure: A evoked both B and
+  C at every gap.
+- It removed spurious non-simultaneous association at gaps of 12 ticks or
+  more.
+- It tripled the baseline's frozen report score (4.7 → 15.0/32) and raised
+  reward-only from 8.7 to 13.5/32.
+- It removed most of the full stack's simple-task cost at long intervals.
+- With it, the curriculum's simple skill is retained 8/8 on all seeds at both
+  budgets.
+
+**Still failing.**
+
+- The full stack's report score did not improve with evidence gating
+  (11.5 → 10.8/32). Opt-in slow readout currents helped it (15.0/32), but
+  every learner remains at roughly two report classes. Unseen masks score 0.
+- The constant bell cue dominates readout and credit, completion is only
+  partly reduced, and excitatory-only readout struggles to separate a
+  superset from its subsets.
+- A diagnostic located the core limit. With the lights present at the
+  decision, four disjoint single-light masks were learned 32/32 on every seed
+  by every learner. The four overlapping trained masks reached only
+  9.8–19.7/32. Overlapping-pattern discrimination, not sparse-success
+  credit, is the missing capability. Learned inhibitory readout or assembly
+  competition is the proposed next mechanism; it is not implemented.
+- Slow readout collapses the legacy-credit baseline (15.0 → 5.0/32), because
+  that credit rule does not scale tags by each relay's contribution.
+- The +39/+33 foraging training utility at 512 trials was not reproduced
+  with evidence gating (-11/-10/-19). The seasonal probe shows no systematic
+  deficit, so that earlier gain is fragile rather than established.
+- Quiet-time replay can no longer potentiate recurrent associations.
