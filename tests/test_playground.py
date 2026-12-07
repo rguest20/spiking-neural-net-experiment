@@ -68,7 +68,7 @@ class PlaygroundEnvironmentTests(unittest.TestCase):
                              for mark in bench.observation), 2)
         self.assertEqual(self.world.resolve(bench, "gate:moon").event, "sorted_ok")
         self.assertEqual(self.world.resolve(bench, "gate:sun").event, "sorted_wrong")
-        for trial, prefix in zip((grove, vault, bench), ("species:", "rune:", "pair:")):
+        for trial, prefix in zip((grove, vault, bench), ("species:", "rune:", "traveler:")):
             self.assertTrue(any(cue.startswith(prefix) for cue in trial.observation))
             self.assertFalse(any(cue.startswith(prefix) for cue in trial.receiver_base))
         with self.assertRaises(ValueError):
@@ -126,7 +126,7 @@ class PlaygroundEnvironmentTests(unittest.TestCase):
             Config(depletion_turns=0)
 
     def test_raw_travelers_have_no_comparison_cue(self):
-        world = World(17, self.rules, raw_traits=True)
+        world = World(17, self.rules)
         for state in ("same", "diff"):
             trial = world.trial("bench", state)
             marks = [mark for mark in trial.observation if mark.startswith("traveler:")]
@@ -150,9 +150,9 @@ class PlaygroundEnvironmentTests(unittest.TestCase):
         self.assertGreater(len(set(draws)), 1)
         self.assertIsNone(shuffled.deliver("silent", 0))
         simulator = game(17, Config(rounds=20, sleep_every=0), condition="random")
-        previous = (None, None)
         observed_senders = set()
         for turn in simulator.run(100):
+            previous = (None, None)
             for frame in turn.conversation:
                 for i in range(2):
                     old = {previous[i]} if previous[i] else set()
@@ -199,7 +199,7 @@ class PrisonersChoiceTests(unittest.TestCase):
             self.simulator().world.trial(PRISONERS_STATION)
 
     def test_simultaneous_declarations_choices_and_individual_credit(self):
-        simulator = self.simulator(signal_ticks=7, spotlight=True, intrinsic=True)
+        simulator = self.simulator(signal_ticks=7, spotlight=True)
         a, b = simulator.agents
         simulator.world.commit((f"enter:{PRISONERS_STATION}",) * 2, (False, False),
                                spotlight=Spotlight(PRISONERS_STATION, 0))
@@ -212,7 +212,8 @@ class PrisonersChoiceTests(unittest.TestCase):
         with patch.object(simulator, "_choose", side_effect=choose), \
                 patch.object(a, "feedback", wraps=a.feedback) as a_credit, \
                 patch.object(b, "feedback", wraps=b.feedback) as b_credit, \
-                patch.object(a, "observe_move") as a_witness, patch.object(b, "observe_move") as b_witness:
+                patch.object(a, "sense", wraps=a.sense) as a_sense, \
+                patch.object(b, "sense", wraps=b.sense) as b_sense:
             turn = simulator.step()
         self.assertEqual([item[:2] for item in seen],
                          [(0, SIGNALS), (1, SIGNALS), (0, PRISONERS_ACTIONS), (1, PRISONERS_ACTIONS)])
@@ -224,10 +225,8 @@ class PrisonersChoiceTests(unittest.TestCase):
         self.assertEqual(turn.credit, (0, 3))
         a_credit.assert_called_once_with(0.0, terminal=True)
         b_credit.assert_called_once_with(3.0, terminal=True)
-        a_witness.assert_not_called()
-        b_witness.assert_not_called()
-        self.assertIn("previous:other:betray", a.environment_cues)
-        self.assertIn("previous:points:self:3", b.environment_cues)
+        self.assertIn("previous:other:betray", a_sense.call_args.args[0])
+        self.assertIn("previous:points:self:3", b_sense.call_args.args[0])
         self.assertEqual(simulator.world.station, PRISONERS_STATION)
 
     def test_longer_conversation_allows_replies_and_records_the_final_declaration(self):
@@ -417,15 +416,11 @@ class PrisonersChoiceTests(unittest.TestCase):
         for number in range(3):
             simulator._activity(PRISONERS_STATION, number, (False, False), (False, False), persistent=False)
         self.assertEqual(before, [synapses(brain) for brain in simulator.agents])
-        states = [(synapses(brain), brain.rng.getstate(), brain.environment_cues, brain.reward_updates)
+        states = [(synapses(brain), brain.rng.getstate(), brain.reward_updates)
                   for brain in simulator.agents]
         prisoners_probe(47, config, simulator.world.rules, simulator.agents, "disconnected")
-        self.assertEqual(states, [(synapses(brain), brain.rng.getstate(), brain.environment_cues, brain.reward_updates)
+        self.assertEqual(states, [(synapses(brain), brain.rng.getstate(), brain.reward_updates)
                                   for brain in simulator.agents])
-        for player, brain in enumerate(pair(17, shared_brain=False)):
-            legacy = CooperativeBrain(MENUS, 17 * 1009 + player)
-            self.assertEqual(synapses(brain), synapses(legacy))
-            self.assertEqual(brain.rng.getstate(), legacy.rng.getstate())
 
     def test_reports_keep_competitive_points_separate_and_include_connected_control(self):
         config = Config(prisoners_choice=True, basic_training_rounds=1, rounds=3, sleep_every=0)
@@ -469,10 +464,10 @@ class PlaygroundLearningTests(unittest.TestCase):
         simulator = game(17, Config(rounds=1, basic_training_rounds=2, sleep_every=0))
         for turn in simulator.basic_training():
             if turn.practice_level.startswith("public:"):
-                prefix = {"grove": "species:", "vault": "rune:", "bench": "pair:"}[turn.station]
+                prefix = {"grove": "species:", "vault": "rune:", "bench": "traveler:"}[turn.station]
                 self.assertTrue(all(any(mark.startswith(prefix) for mark in cue)
                                     for cue in turn.signal_observations))
-            elif turn.practice_level == "raw-private:bench":
+            elif turn.practice_level == "private:bench":
                 self.assertFalse(any(mark.startswith("pair:") for cue in turn.signal_observations for mark in cue))
                 self.assertEqual(sum(mark.startswith("traveler:") for mark in turn.signal_observations[0]), 8)
                 self.assertFalse(any(mark.startswith("traveler:") for mark in turn.signal_observations[1]))
@@ -481,7 +476,6 @@ class PlaygroundLearningTests(unittest.TestCase):
                                     for mark in turn.signal_observations[turn.spotlight.informed]))
                 self.assertFalse(any(mark.startswith("spotlight:")
                                      for mark in turn.signal_observations[1 - turn.spotlight.informed]))
-        self.assertFalse(simulator.world.raw_traits)
         self.assertEqual([turn.spotlight.informed for turn in simulator.warmup_history
                           if turn.station == "introduction"], [0, 1])
 
@@ -499,11 +493,10 @@ class PlaygroundLearningTests(unittest.TestCase):
         self.assertFalse(resumed.warmup_history)
 
     def test_basic_training_reports_impossible_sleep_schedule_and_restores_inputs(self):
-        simulator = game(17, Config(rounds=1, basic_training_rounds=2, raw_traits=True,
+        simulator = game(17, Config(rounds=1, basic_training_rounds=2,
                                    sleep_every=1, sleep_offsets=(0, 0)))
         with self.assertRaisesRegex(ValueError, "no shared awake time"):
             simulator.basic_training()
-        self.assertTrue(simulator.world.raw_traits)
         with self.assertRaises(ValueError):
             Config(basic_training_rounds=-1)
         with self.assertRaises(ValueError):
@@ -602,7 +595,9 @@ class PlaygroundLearningTests(unittest.TestCase):
         self.assertIn("spotlight:vault", lobby.signal_observations[1])
         self.assertNotIn("spotlight:vault", lobby.observations[0])
         self.assertEqual(lobby.credit, (0.0, 0.0))
-        self.assertEqual([synapses(brain) for brain in simulator.agents], weights)
+        for brain, before, edges in zip(simulator.agents, weights, traced):
+            after = synapses(brain)
+            self.assertTrue(all(after[edge] == before[edge] for edge in edges))
         self.assertEqual([brain.eligibility for brain in simulator.agents], traced)
         trial = simulator.world.trial("vault", "alpha")
         with (patch.object(simulator.world, "trial", return_value=trial),
@@ -624,25 +619,20 @@ class PlaygroundLearningTests(unittest.TestCase):
         self.assertIsNot(a.rng, b.rng)
         self.assertIsNot(a.lattice.nodes, b.lattice.nodes)
         self.assertIsNot(a.eligibility, b.eligibility)
-        self.assertIsNot(a.incoming_activity, b.incoming_activity)
         self.assertIsNot(a.dirty, b.dirty)
         self.assertTrue(set(map(id, a.lattice.nodes.values())).isdisjoint(map(id, b.lattice.nodes.values())))
         self.assertEqual(synapses(a), synapses(second.agents[0]))
 
-    def test_temporal_channel_traces_fade_and_distinguish_order(self):
+    def test_signal_observations_enter_shared_recurrent_lattice(self):
         a, b = pair(17)
-        for pulse in ("0", "1", "2"):
-            a.receive_signal(pulse)
-        for pulse in ("1", "0", "2"):
-            b.receive_signal(pulse)
-        cue = frozenset({"rune:alpha"})
-        self.assertEqual(a.sensed(cue), cue | {"fading:0", "recent:1", "heard:2"})
-        self.assertEqual(b.sensed(cue), cue | {"fading:1", "recent:0", "heard:2"})
-        a.receive_signal(None)
-        self.assertEqual(a.sensed(cue), cue | {"fading:1", "recent:2"})
+        a.sense(frozenset({"heard:2"}), SIGNALS, learn=True)
+        receptor = a.receptors[SIGNALS, ("heard:2",)]
+        relay, = a.lattice.nodes[receptor].neighbours
+        self.assertIn(relay, a.lattice.spikes)
+        self.assertNotIn(("heard:2",), b._shared_receptors)
+        self.assertFalse(hasattr(a, "incoming_activity"))
         a.sleep()
-        self.assertEqual(a.sensed(cue), cue)
-        self.assertIn("heard:2", b.sensed(cue))
+        self.assertFalse(a.lattice.spikes)
 
     def test_agents_can_reply_in_both_directions_before_task_action(self):
         config = Config(rounds=20, sleep_every=0, signal_ticks=3)
@@ -652,7 +642,7 @@ class PlaygroundLearningTests(unittest.TestCase):
         def choose(i, cue, menu):
             if menu == VAULT_ACTIONS:
                 self.assertEqual(i, 0)
-                self.assertIn("recent:1", cue)
+                self.assertNotIn("recent:1", cue)
                 self.assertIn("heard:3", cue)
                 return "use:red", False, False
             if i == 0:
@@ -674,7 +664,7 @@ class PlaygroundLearningTests(unittest.TestCase):
         simulator = game(17, config)
         simulator.world.station = "vault"
         for brain in simulator.agents:
-            brain.receive_signal("0")
+            brain.sense(frozenset({"heard:0"}), SIGNALS, learn=True)
         with patch.object(simulator, "_choose", side_effect=[
             ("emit:3", False, False), ("use:red", False, False),
         ]) as choose:
@@ -982,7 +972,7 @@ class PlaygroundLearningTests(unittest.TestCase):
     def test_reward_homeostasis_does_not_adapt_from_witnessing_or_frozen_play(self):
         menu = ("first", "second")
         brain = CooperativeBrain((menu,), 17, exploration="reward-homeostatic")
-        brain.observe_move(frozenset(), menu, "first", "failed", -1, learn=True)
+        brain.sense(frozenset({"saw:first", "result:failed"}), menu, learn=True)
         self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
         config = Config(rounds=20, exploration="reward-homeostatic", plasticity="aversive")
         simulator = game(17, config)
@@ -1103,9 +1093,6 @@ class PlaygroundLearningTests(unittest.TestCase):
                                    for node in brain.lattice.nodes.values() if hasattr(node, "curiosity_prediction")])
                  for brain in agents]
         self.assertEqual(after, before)
-        with self.assertRaises(ValueError):
-            Config(intrinsic=True, curiosity="progress")
-
     def test_curiosity_control_outcomes_and_frozen_holdout(self):
         world = CuriosityWorld(17)
         twin = deepcopy(world)
@@ -1218,19 +1205,14 @@ class PlaygroundLearningTests(unittest.TestCase):
                 game(19, config, agents=agents, frozen=True).run()
                 self.assertEqual([synapses(brain) for brain in agents], before)
 
-    def test_witnessed_failure_changes_only_own_matching_effector(self):
+    def test_witnessed_failure_does_not_directly_credit_an_effector(self):
         a, b = pair(19)
         b_before = synapses(b)
         sample = frozenset({"public:cue"})
-        a.observe_move(sample, GROVE_ACTIONS, "eat", "sick", -1, learn=True)
-        self.assertEqual(a.observed_updates, 1)
+        a.sense(sample | {"saw:eat", "result:sick"}, GROVE_ACTIONS, learn=True)
         self.assertFalse(a.eligibility)
         self.assertEqual(synapses(b), b_before)
-        eat, ignore = a.controllers[GROVE_ACTIONS].motors
-        receptor = a.receptors[GROVE_ACTIONS, ("public:cue",)]
-        relay, = a.lattice.nodes[receptor].neighbours
-        baseline = a.lattice.nodes[relay]
-        self.assertLess(baseline.links[eat].weight, baseline.links[ignore].weight)
+        self.assertEqual(a.reward_updates, 0)
 
     def test_witnessed_station_action_reaches_next_decision_without_private_inputs(self):
         config = Config(rounds=20, sleep_every=0, signal_ticks=1)
@@ -1240,33 +1222,29 @@ class PlaygroundLearningTests(unittest.TestCase):
                 simulator.world.station = "vault"
                 with patch.object(simulator, "_choose", side_effect=[
                     ("silent", False, False), ("emit:3", False, False), ("use:red", False, False),
-                ]):
+                ]), patch.object(simulator.agents[1], "sense", wraps=simulator.agents[1].sense) as sensed:
                     turn = simulator.step(reversal=False)
                 observed = frozenset() if condition == "no-observation" else frozenset({
                     "saw:use:red", f"result:{turn.outcome.event}",
                 })
                 self.assertEqual(turn.witnessed, (frozenset(), observed))
-                self.assertEqual(turn.witnessed_credit, (False, bool(observed)))
-                self.assertEqual(simulator.agents[1].observed_updates, int(bool(observed)))
                 self.assertEqual(turn.heard[0], None if condition == "disconnected" else "heard:3")
+                presented = [call.args[0] for call in sensed.call_args_list]
+                self.assertIn(frozenset({f"result:{turn.outcome.event}"}), presented)
+                if observed:
+                    self.assertIn(observed, presented)
                 next_turn = simulator.step(reversal=False)
                 for i, cue in enumerate(next_turn.signal_observations):
-                    seen = {mark for mark in cue if mark.startswith("saw:")}
-                    self.assertEqual(seen, {"saw:use:red"} if i == 1 and observed else set())
-                    self.assertIn(f"result:{turn.outcome.event}", cue)
+                    self.assertFalse(any(mark.startswith(("saw:", "result:")) for mark in cue))
 
     def test_witnessing_success_preserves_own_eligibility(self):
         brain = CooperativeBrain(MENUS, 17)
         sample = frozenset({"public:cue"})
         brain.choose(sample, SIGNALS, learn=True)
         own_trace = brain.eligibility.copy()
-        brain.observe_move(sample, VAULT_ACTIONS, "use:red", "door_open", 1, learn=True)
+        brain.sense(sample | {"saw:use:red", "result:door_open"}, VAULT_ACTIONS, learn=True)
         self.assertEqual(brain.eligibility, own_trace)
-        receptor = brain.receptors[VAULT_ACTIONS, ("public:cue",)]
-        relay, = brain.lattice.nodes[receptor].neighbours
-        red, blue, _ = brain.controllers[VAULT_ACTIONS].motors
-        node = brain.lattice.nodes[relay]
-        self.assertGreater(node.links[red].weight, node.links[blue].weight)
+        self.assertEqual(brain.reward_updates, 0)
 
     def test_sleep_has_offsets_and_leaves_partner_active(self):
         config = Config(rounds=30, sleep_every=10, sleep_offsets=(0, 5), sleep_turns=2)

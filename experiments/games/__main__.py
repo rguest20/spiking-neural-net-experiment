@@ -10,26 +10,28 @@ from .playground import CONDITIONS, REWARD_SCHEMES, Config
 
 
 GAMES = {
-    "foraging": foraging.run,
+    "foraging": foraging.run_shared,
     "foraging-shared": foraging.run_shared,
-    "dungeon": dungeon.run,
+    "dungeon": dungeon.run_shared,
     "dungeon-shared": dungeon.run_shared,
-    "adaptive-dungeon": dungeon.run_adaptive,
+    "adaptive-dungeon": dungeon.run_adaptive_shared,
     "adaptive-dungeon-shared": dungeon.run_adaptive_shared,
-    "context-doors": context_doors.run,
+    "context-doors": context_doors.run_shared,
     "context-doors-shared": context_doors.run_shared,
-    "distractors": distractors.run,
+    "distractors": distractors.run_shared,
     "distractors-shared": distractors.run_shared,
-    "inspection": inspection.run,
+    "inspection": inspection.run_shared,
     "inspection-shared": inspection.run_shared,
-    "inspection-transfer": inspection_transfer.run,
+    "inspection-transfer": inspection_transfer.run_shared,
     "inspection-transfer-shared": inspection_transfer.run_shared,
-    "signaling": signaling.run,
+    "signaling": signaling.run_shared,
     "signaling-shared": signaling.run_shared,
-    "shells": shells.run,
+    "shells": shells.run_shared,
     "shells-shared": shells.run_shared,
     "playground": playground_report.run_cli,
 }
+
+PRIMARY_GAMES = tuple(name for name in GAMES if not name.endswith("-shared"))
 
 
 def main():
@@ -64,19 +66,12 @@ def main():
     options.add_argument("--sleep-every", type=int, default=16, help="environment turns between sleeps (0 disables)")
     options.add_argument("--sleep-turns", type=int, default=2, help="duration of each sleep")
     options.add_argument("--sleep-offsets", type=int, nargs=2, default=(0, 8), metavar=("A", "B"))
-    options.add_argument("--raw-traits", action="store_true", help="show the inspector two travelers' raw traits")
-    options.add_argument("--intrinsic", action="store_true", help="enable reward prediction error bonus")
     options.add_argument("--curiosity", choices=CURIOSITY_MODES, default="none",
                          help="opt in to local novelty or learning-progress credit")
     options.add_argument("--credit", choices=CREDIT_MODES, default="relay",
                          help="opt in to action-conditioned local reward predictions")
     options.add_argument("--exploration", choices=EXPLORATION_MODES, default="standard",
                          help="opt in to broad exploration or an experimental motor homeostasis rule")
-    architecture = options.add_mutually_exclusive_group()
-    architecture.add_argument("--shared-brain", dest="shared_brain", action="store_true", default=True,
-                              help="share sensory relays across action groups (default)")
-    architecture.add_argument("--legacy-brain", dest="shared_brain", action="store_false",
-                              help="use the original menu-isolated controller as a control")
     options.add_argument("--frozen", action="store_true", help="run without training; normal training already includes frozen probes")
     options.add_argument("--station-only", action="store_true", help="isolate each station with a new pair and no lobby")
     options.add_argument("--stranger-swap", action="store_true", help="also evaluate swaps and reunions")
@@ -87,10 +82,10 @@ def main():
     if args.game in {"playground", "all"}:
         try:
             config = Config(args.rounds, args.sleep_every, args.sleep_turns, tuple(args.sleep_offsets),
-                            args.raw_traits, args.intrinsic, args.signal_ticks, args.protocol, args.plasticity,
+                            args.signal_ticks, args.protocol, args.plasticity,
                             args.rewards, args.spotlight, args.warmup_rounds, args.depletion_turns, args.curiosity,
                             args.credit, args.exploration, args.basic_training_rounds, args.prisoners_choice,
-                            args.prisoners_signal_ticks, args.prisoners_feedback, args.shared_brain)
+                            args.prisoners_signal_ticks, args.prisoners_feedback)
         except ValueError as error:
             parser.error(str(error))
         if args.stranger_swap and (
@@ -109,7 +104,7 @@ def main():
             parser.error("--warmup-rounds requires free-play training")
         if args.basic_training_rounds and (args.frozen or args.station_only):
             parser.error("--basic-training requires free-play training")
-    games = GAMES if args.game == "all" else {args.game: GAMES[args.game]}
+    games = {name: GAMES[name] for name in PRIMARY_GAMES} if args.game == "all" else {args.game: GAMES[args.game]}
     for name, play in games.items():
         if name == "playground":
             play(args, config)

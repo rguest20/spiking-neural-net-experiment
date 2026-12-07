@@ -3,7 +3,6 @@ from collections import Counter
 from itertools import product
 
 from rule_crossing.simulator import Crossing, GATES, LEVELS, PAIR_LEVELS, VARIATIONS
-from rule_crossing.table import RuleBrain
 
 
 class RuleCrossingTest(unittest.TestCase):
@@ -81,24 +80,3 @@ class RuleCrossingTest(unittest.TestCase):
         for level in (4, 5):
             with self.subTest(level=level):
                 self.assertEqual(Crossing(level, LEVELS[level][0], 17).parties(pair_practice=512), baseline)
-
-    def test_rule_brain_recalls_both_gates_from_one_gates_feedback(self):
-        for level, rules in LEVELS.items():
-            for rule in rules:
-                with self.subTest(level=level, rule=rule):
-                    world = Crossing(level, rule, 17)
-                    practice, held_out = world.parties()
-                    brain = RuleBrain(GATES, 17)
-                    for party in practice:
-                        brain.observe(party, GATES[0], world.attempt(party, GATES[0]))
-                    brain.sleep()
-                    self.assertEqual(len(brain.inputs), 1 if level == 1 else 2)
-                    if level in PAIR_LEVELS:
-                        self.assertTrue(all(name.startswith("pair differs:") for name in brain.inputs))
-                    recalled = set()
-                    for party in held_out:
-                        decision = brain.choose(party)
-                        self.assertTrue(decision.recalled)
-                        self.assertTrue(world.attempt(party, decision.gate))
-                        recalled.add(decision.gate)
-                    self.assertEqual(recalled, set(GATES))

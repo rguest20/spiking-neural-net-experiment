@@ -2,13 +2,18 @@
 
 **Research overview - 6 December 2026**
 
+> Historical results below predate the removal of externally retained
+> playground signal and outcome cues. They have not been established for the
+> current observation protocol and should not be attributed to the current
+> shared brain. See [current failure modes](FAILURE_MODES.md).
+
 ## In one paragraph
 
 Spikebrain explores whether small networks of simulated spiking neurons can
 learn useful behavior, memory and cooperation through experience. The goal is
 not to hand-code solutions to individual puzzles, but to understand which
 general learning mechanisms let a system discover solutions for itself. Recent
-experiments show that two independently initialized agents can develop useful,
+experiments showed that two independently initialized agents could develop useful,
 bidirectional signaling conventions for simple tasks. They can also get stuck,
 avoid exploration and forget previously successful conventions. This is a
 research prototype, not a general artificial intelligence or a model of human
@@ -45,7 +50,7 @@ Agent A -- arbitrary signals --> Agent B
 Agent A <-- arbitrary signals -- Agent B
 ```
 
-Each agent has its own weights, prediction state, input traces and random
+Each agent has its own weights, neural activity, prediction state and random
 streams. A signal has no supplied meaning. Its usefulness must emerge through
 experience with the other agent. The environment can decide which action
 succeeds, but the brain cannot inspect the hidden rule or the partner's private

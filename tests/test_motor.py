@@ -6,27 +6,6 @@ from brain import MotorController, SpikingLattice, SpikingNode
 
 
 class MotorMechanismsTest(unittest.TestCase):
-    def test_a_witnessed_failure_weakens_only_its_motor_path(self):
-        cue, relay = (0, 0), (1, 0)
-        motors = ((2, 0), (2, 1), (2, 2))
-        nodes = {motor: SpikingNode(()) for motor in motors}
-        nodes[cue] = SpikingNode((relay,))
-        nodes[cue].forge_link(relay, 1.0, plastic=False)
-        nodes[relay] = SpikingNode(motors)
-        for motor in motors:
-            nodes[relay].forge_link(motor, 0.3)
-        controller = MotorController(SpikingLattice(nodes=nodes, sparse=True), motors, random.Random(17))
-        rng = controller.rng.getstate()
-
-        controller.watch({cue}, 1)
-        self.assertEqual(controller.lattice.spikes, {relay})
-        self.assertEqual(controller.eligibility, {(relay, motors[1]): 1.0})
-        controller.feedback(-1.0)
-        self.assertAlmostEqual(nodes[relay].links[motors[1]].weight, 0.18)
-        self.assertEqual(nodes[relay].links[motors[0]].weight, 0.3)
-        self.assertEqual(nodes[relay].links[motors[2]].weight, 0.3)
-        self.assertEqual(controller.rng.getstate(), rng)
-
     def inhibitory_circuit(self, learn_inhibitory: bool) -> tuple[MotorController, tuple[int, int]]:
         sensory, excitatory, inhibitory = (0, 0), (1, 0), (1, 1)
         motors = ((2, 0), (2, 1))

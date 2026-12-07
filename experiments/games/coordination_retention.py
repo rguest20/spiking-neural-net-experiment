@@ -55,12 +55,12 @@ def scene(rng, cue, informed, *, heldout=False, annex=False, room_cues="shared")
 
 def immediate_actions(simulator, cues, exchange, informed):
     return tuple(simulator._choose(i, sensed, ENTRIES)[0]
-                 for i, sensed in enumerate(simulator._sense(cues, AWAKE)))
+                 for i, sensed in enumerate(simulator._sense(cues, AWAKE, exchange[-1].heard)))
 
 
 def trial(simulator, example, mapping=ORIGINAL, *, choose_actions=immediate_actions):
     for brain in simulator.agents:
-        brain.reset_perception()
+        brain.lattice.reset_activity()
     cues = example.observations()
     exchange, _, _ = simulator._converse(cues, AWAKE)
     choices = choose_actions(simulator, cues, exchange, example.informed)
@@ -125,13 +125,13 @@ def scores(examples, results, reference=None):
 def replay_partner(brain, agent, example, exchange, *, seed, substitutions=False):
     """Hold a partner's transmitted pulses fixed during a frozen readout probe."""
     brain.rng.seed(seed)
-    brain.reset_perception()
+    brain.lattice.reset_activity()
     cue = example.observations()[agent]
     emissions = []
+    heard = None
     for frame in exchange:
-        emissions.append(brain.choose(brain.sensed(cue), SIGNALS, learn=False))
+        emissions.append(brain.choose(cue | ({heard} if heard else set()), SIGNALS, learn=False))
         heard = frame.heard[agent]
-        brain.receive_signal(heard.removeprefix("heard:") if heard is not None else None)
 
     if not substitutions:
         return tuple(emissions)
@@ -141,11 +141,11 @@ def replay_partner(brain, agent, example, exchange, *, seed, substitutions=False
     rand = brain.rng.getstate()
     for token in (None, "0", "1", "2", "3"):
         brain.rng.setstate(rand)
-        brain.reset_perception()
+        brain.lattice.reset_activity()
         for pulse in earlier:
-            brain.receive_signal(pulse.removeprefix("heard:") if pulse is not None else None)
-        brain.receive_signal(token)
-        actions.append(brain.choose(brain.sensed(cue), ENTRIES, learn=False))
+            brain.sense(cue | ({pulse} if pulse else set()), SIGNALS, learn=False)
+        final = f"heard:{token}" if token is not None else None
+        actions.append(brain.choose(cue | ({final} if final else set()), ENTRIES, learn=False))
     return tuple(actions)
 
 

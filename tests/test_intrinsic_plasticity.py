@@ -1,13 +1,56 @@
 import unittest
 from random import Random
+from unittest.mock import patch
 
-from brain import SpikingLattice, SpikingNode
+from brain import MotorController, SpikingBrain, SpikingLattice, SpikingNode
 from brain.intrinsic import IntrinsicLattice
-from experiments.intrinsic_plasticity import MeasuredLattice, delayed_report
-from experiments.selective_memory import MOTOR, make_brain
+from experiments.intrinsic_plasticity import MeasuredLattice, delayed_matching, delayed_report
+from experiments.relational_games import delayed_pools, shared_delayed_action
 
 
 class IntrinsicPlasticityTests(unittest.TestCase):
+    def test_delayed_matching_uses_shared_recurrent_brain_and_frozen_held_out_probes(self):
+        calls = []
+
+        def act(brain, pair, delay, *, learning):
+            calls.append((brain, pair, delay, learning))
+            return shared_delayed_action(brain, pair, delay, learning=learning)
+
+        with patch("experiments.intrinsic_plasticity.shared_delayed_action", side_effect=act):
+            scores, lattice = delayed_matching(17, 6, "adaptive")
+
+        training = [call for call in calls if call[3]]
+        evaluation = [call for call in calls if not call[3]]
+        brain = training[0][0]
+        self.assertEqual(len(training), 12)
+        self.assertTrue(all(call[0] is brain and call[2] == 2 for call in training))
+        self.assertTrue(brain.recurrent_context)
+        self.assertIs(brain.lattice, lattice)
+        self.assertTrue(all(controller.lattice is lattice for controller in brain.controllers.values()))
+        practice, held_out = delayed_pools(17)
+        self.assertTrue(all(pair in practice or pair[::-1] in practice for _, pair, _, _ in training))
+        self.assertTrue(all(probe is not brain and pair in held_out and delay == 2
+                            for probe, pair, delay, _ in evaluation))
+        self.assertEqual(scores["initial_rule"]["correct"] + scores["before_reversal"]["correct"], len(held_out))
+        self.assertEqual(scores["after_reversal"]["trials"], len(held_out))
+        self.assertEqual(scores["controls"]["restored"]["trials"], len(held_out))
+        self.assertTrue(all(node.activity_lattice is lattice for node in lattice.nodes.values()
+                            if hasattr(node, "activity_lattice")))
+
+    def test_delayed_matching_silent_actions_are_negative_in_both_rule_phases(self):
+        rewards = []
+        feedback = SpikingBrain.feedback
+
+        def observe(brain, reward, *, terminal):
+            rewards.append((reward, terminal))
+            return feedback(brain, reward, terminal=terminal)
+
+        with patch("experiments.intrinsic_plasticity.shared_delayed_action", return_value=None), \
+             patch.object(SpikingBrain, "feedback", new=observe):
+            scores, _ = delayed_matching(17, 2, "baseline")
+        self.assertEqual(rewards, [(-1.0, True)] * 4)
+        self.assertTrue(all(score["correct"] == 0 for score in scores.values()))
+
     def test_motor_selection_uses_each_nodes_membrane_retention(self):
         weak, strong = (0, 0), (0, 1)
         nodes = {
@@ -65,12 +108,15 @@ class IntrinsicPlasticityTests(unittest.TestCase):
         self.assertAlmostEqual(lattice.nodes[relay].threshold, 1.0025)
 
     def test_motor_output_keeps_floor_weight_eligible_to_spike(self):
-        motor = MOTOR[0]
+        source, motor = (2, 0), (3, 0)
         for treatment in ("greater", "adaptive"):
             with self.subTest(treatment=treatment):
-                controller = make_brain(Random(22))
+                relay = SpikingNode((motor,))
+                relay.forge_link(motor, 0.2)
+                base = SpikingLattice(nodes={source: relay,
+                                              motor: SpikingNode((), threshold=0.04, fixed_infrastructure=True)})
+                controller = MotorController(base, (motor,), Random(22))
                 lattice = controller.lattice = MeasuredLattice(controller.lattice, 22, treatment)
-                source = (2, 0)
                 link = lattice.nodes[source].links[motor]
                 controller.eligibility[source, motor] = 3.0
                 controller.feedback(-1)

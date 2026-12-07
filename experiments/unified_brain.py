@@ -26,7 +26,7 @@ def evaluate(crossing_brain, vault_brain, crossing, crossing_test, vault_world, 
     vault_brain = deepcopy(vault_brain)
     crossings = 0
     for party in crossing_test:
-        action = crossing_brain.choose(frozenset(channels(party, comparisons=False)), GATES, learn=False)
+        action = crossing_brain.choose(frozenset(channels(party)), GATES, learn=False)
         crossings += action is not None and crossing.attempt(party, action)
     vaults = 0
     by_rune = {}
@@ -66,7 +66,7 @@ def run(seed, trials, *, isolated=False, plasticity="baseline", exploration="sta
 
     def crossing_step():
         party = rng.choice(crossing_train)
-        action = crossing_brain.choose(frozenset(channels(party, comparisons=False)), GATES, learn=True)
+        action = crossing_brain.choose(frozenset(channels(party)), GATES, learn=True)
         reward = 1.0 if action is not None and crossing.attempt(party, action) else -1.0
         crossing_brain.feedback(reward, terminal=True)
 

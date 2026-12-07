@@ -3,18 +3,14 @@
 import argparse
 import json
 from contextlib import ExitStack
-from copy import deepcopy
 from functools import partial
 from pathlib import Path
 from random import Random
 from time import perf_counter
 
-from brain.cooperative import CooperativeBrain
-from brain.temporal_context import TemporalReservoir
+from brain import SpikingBrain
 
-from . import integrated_brain, scale_associations, selective_memory
 from . import sensorimotor_corridor as corridor
-from . import sensorimotor_detour as detour
 from .games import coordination_retention as rooms
 from .games import delayed_coordination
 from .games import temporal_context as temporal
@@ -50,16 +46,16 @@ def telemetry(lattice):
 
 
 def context(seed, budget, treatment):
-    brain = CooperativeBrain((temporal.MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic")
-    reservoir = TemporalReservoir.attach(brain, temporal.MENU, seed ^ 0x314159)
+    brain = SpikingBrain((temporal.MENU,), seed, plasticity="aversive",
+                         exploration="leaky-homeostatic", recurrent_context=True)
     lattice = receptive_lattice(brain, seed, treatment)
     rng = Random(seed + 1)
     probe_seed = seed + 100
-    probe = partial(temporal.evaluate, brain, reservoir, probe_seed, clutter=2, variable_gap=True)
+    probe = partial(temporal.evaluate, brain, probe_seed, clutter=2, variable_gap=True)
     scores = {"untrained": temporal.summarize(probe())}
     for history in temporal.BASE_HISTORIES:
         for start in range(0, budget, 16):
-            lattice.train(partial(temporal.train, brain, reservoir, rng, min(16, budget - start),
+            lattice.train(partial(temporal.train, brain, rng, min(16, budget - start),
                                   histories=(history,), clutter=2, variable_gap=True))
         scores[history] = temporal.summarize(probe(histories=(history,)))
     scores["both_histories"] = temporal.summarize(probe())
@@ -72,9 +68,8 @@ def context(seed, budget, treatment):
 def cooperative(seed, budget, treatment, *, train_delay=None):
     config = Config(exploration="leaky-homeostatic", plasticity="aversive")
     sim = game(seed, config)
-    choose = rooms.immediate_actions if train_delay is None else delayed_coordination.train_delayed_actions(
-        sim.agents, train_delay,
-    )
+    choose = (rooms.immediate_actions if train_delay is None else
+              delayed_coordination.train_delayed_actions(sim.agents, train_delay))
     lattices = tuple(receptive_lattice(brain, seed * 2 + index, treatment)
                      for index, brain in enumerate(sim.agents))
     layout = "distinct"
@@ -99,7 +94,7 @@ def cooperative(seed, budget, treatment, *, train_delay=None):
             sim.agents, config, panel, probe_seed, (12, 101), mapping=mapping,
         )
         return {delay: {mode: count(sum(cell["joint"] for cell in split.values()), len(panel))
-                        for mode, split in variants.items() if mode in ("intact", "cut", "no_read")}
+                        for mode, split in variants.items() if mode in ("recurrent", "activity_reset")}
                 for delay, variants in comparisons["delays"].items()}
 
     scores = {"untrained": probe(main)}
@@ -132,113 +127,29 @@ def cooperative(seed, budget, treatment, *, train_delay=None):
     return scores, lattices
 
 
-def sign_retention(seed, budget, treatment, *, vary_only=None):
-    captured = []
-    restorations = {}
-
-    def setup(base):
-        if vary_only is not None:
-            for position, node in base.nodes.items():
-                if vary_only == "motors":
-                    node.fixed_infrastructure = position not in integrated_brain.MOTOR
-                elif position in integrated_brain.MOTOR:
-                    node.fixed_infrastructure = True
-        lattice = MeasuredLattice(base, seed, treatment, sleep_on_reset=False)
-        captured.append(lattice)
-        return lattice
-
-    def inspect(brain, signs, useful):
-        profiles = {"all": brain.lattice.intrinsic_positions, "motors": integrated_brain.MOTOR,
-                    "memory_gate_evidence": brain.memory.evidence, "sign_evidence": signs.evidence}
-        for role, positions in profiles.items():
-            copy = deepcopy(brain)
-            for p in positions:
-                copy.lattice.nodes[p].threshold = copy.lattice.original[p]
-            restorations[role] = count(integrated_brain.navigation(copy, signs, useful, seed), 32)
-
-    phases, probes = integrated_brain.run(seed, True, 120, budget, continuous=True, lattice_setup=setup,
-                                         observe_trained=inspect if treatment != "baseline" else None)
-    return {"phases": {phase: {"old": count(old, 12), "new": count(new, 12), "navigation": count(nav, 32)}
-                       for phase, (old, new, nav) in phases.items()},
-            "picture_changed_goal": count(probes["picture changed goal"], 12),
-            "word_link_cut": count(probes["changed goal without word signal"], 12),
-            "navigation_after_threshold_restoration": restorations}, tuple(captured)
 
 
-def select_memory(seed, budget, treatment):
-    brain = selective_memory.make_brain(Random(seed))
-    lattice = brain.lattice = MeasuredLattice(brain.lattice, seed, treatment)
-    rng = Random(seed + 100)
-    size = len(selective_memory.PATTERNS)
-    channel = selective_memory.SEEDS.index(seed) if seed in selective_memory.SEEDS else seed % len(selective_memory.CHANNELS)
-    replacement = (channel + 1) % len(selective_memory.CHANNELS)
-    lattice.train(partial(selective_memory.warm_up, brain, rng, 6000))
-    lattice.train(partial(selective_memory.train_gate, brain, rng, channel, budget))
-    initial, selected = selective_memory.probe(brain, channel, seed)
-    first_transfer, _ = selective_memory.probe(brain, replacement, seed)
-    controls = {}
-    if treatment != "baseline":
-        controls = lattice.controls(lambda: count(selective_memory.probe(brain, channel, seed)[0], size), seed + 500)
-    lattice.train(partial(selective_memory.train_gate, brain, rng, replacement, budget))
-    after, selected_after = selective_memory.probe(brain, replacement, seed)
-    return {"learned": count(initial, size), "selected": count(selected, size),
-            "before_transfer": count(first_transfer, size), "after_transfer": count(after, size),
-            "new_channel_selected": count(selected_after, size), "controls": controls}, (lattice,)
 
 
-def delayed_credit(seed, budget, treatment):
-    scores = {}
-    lattices = []
-    for label, discount in (("final_action_only", 0.0), ("delayed_credit", 0.9)):
-        brain = detour.make_brain(Random(seed), memory=True, discount=discount)
-        lattice = brain.lattice = MeasuredLattice(brain.lattice, seed, treatment)
-        rng = Random(seed + 100)
-
-        def train():
-            for _ in range(budget):
-                detour.episode(brain, detour.Detour(rng.randrange(2)), training=True)
-
-        scores[label + "_untrained"] = count(detour.evaluate(brain, seed), 100)
-        lattice.train(train)
-        scores[label] = count(detour.evaluate(brain, seed), 100)
-        if discount and treatment != "baseline":
-            scores["delayed_credit_controls"] = lattice.controls(lambda: count(detour.evaluate(brain, seed), 100),
-                                                                 seed + 500)
-        lattices.append(lattice)
-    return scores, lattices
 
 
 def reversal(seed, budget, treatment):
-    lattice = MeasuredLattice(corridor.make_brain(), seed, treatment)
+    brain = corridor.make_brain(seed)
+    lattice = receptive_lattice(brain, seed, treatment)
     rng = Random(seed)
 
     def assess(reversed_signal=False):
-        return count(corridor.evaluate(lattice, Random(seed), reversed_signal=reversed_signal), corridor.PROBES)
+        return count(corridor.evaluate(brain, Random(seed), reversed_signal=reversed_signal), corridor.PROBES)
 
     scores = {"untrained": assess()}
-    lattice.train(partial(corridor.train, lattice, budget, rng))
+    lattice.train(partial(corridor.train, brain, budget, rng))
     scores["original"] = assess()
     scores["before_retraining"] = assess(True)
-    lattice.train(partial(corridor.train, lattice, budget, rng, reversed_signal=True))
+    lattice.train(partial(corridor.train, brain, budget, rng, reversed_signal=True))
     scores["after_reversal"] = assess(True)
     return scores, (lattice,)
 
 
-def scale(seed, budget, treatment):
-    captured = []
-
-    def setup(base):
-        lattice = MeasuredLattice(base, seed, treatment, track_paths=False)
-        captured.append(lattice)
-        return lattice
-
-    sizes = tuple(sorted({4, budget, *(n for n in scale_associations.FIXED_BANK_CHECKPOINTS if n <= budget)}))
-    checkpoints, swap = scale_associations.run(4096, sizes, seed, "competitive", 2, 8, False, lattice_setup=setup)
-    return {"checkpoints": {
-        size: {"recall": count(row.correct, size * 2), "earliest": count(row.earliest, 8),
-               "recent": count(row.recent, 8), "initially_correct": row.initially_correct, "retained": row.retained}
-        for size, row in checkpoints.items()
-    }, "swap_cycles": swap}, tuple(captured)
 
 
 def pilot(name, seed, budget, treatment):
@@ -253,11 +164,7 @@ BENCHMARKS = {
     "temporal-context": (context, 1024),
     "room-and-communication": (cooperative, 4096),
     "delayed-coordination": (partial(cooperative, train_delay=12), 4096),
-    "sign-retention": (sign_retention, 8000),
-    "selective-memory": (select_memory, 2500),
-    "delayed-credit": (delayed_credit, 6000),
     "reversal": (reversal, 240),
-    "scale": (scale, 3072),
 }
 
 
@@ -267,25 +174,18 @@ def main():
     parser.add_argument("--budget", type=int, help="override the benchmark's training budget or vocabulary size")
     parser.add_argument("--seeds", nargs="+", type=int, default=(17, 19, 23, 59, 61, 67))
     parser.add_argument("--treatments", nargs="+", choices=TREATMENTS, default=TREATMENTS)
-    parser.add_argument("--vary-only", choices=("motors", "evidence"),
-                        help="sign-retention control that limits intrinsic changes to one population")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     experiment, default = BENCHMARKS[args.benchmark]
-    if args.vary_only is not None:
-        if args.benchmark != "sign-retention":
-            parser.error("--vary-only is a sign-retention control")
-        experiment = partial(experiment, vary_only=args.vary_only)
     budget = default if args.budget is None else args.budget
-    if budget < 1 or (args.benchmark == "scale" and budget < 4) or len(set(args.seeds)) != len(args.seeds):
-        parser.error("use distinct seeds and a positive budget (at least four for scale)")
+    if budget < 1 or len(set(args.seeds)) != len(args.seeds):
+        parser.error("use distinct seeds and a positive budget")
     with args.output.open("w", encoding="utf-8") as output:
         for seed in args.seeds:
             for treatment in args.treatments:
                 start = perf_counter()
                 scores, lattices = experiment(seed, budget, treatment)
                 row = {"benchmark": args.benchmark, "seed": seed, "budget": budget, "treatment": treatment,
-                       "vary_only": args.vary_only,
                        "scores": scores, "lattices": [telemetry(lattice) for lattice in lattices],
                        "wall_seconds": perf_counter() - start}
                 output.write(json.dumps(row, separators=(",", ":")) + "\n")

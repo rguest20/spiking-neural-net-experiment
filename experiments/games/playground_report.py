@@ -18,15 +18,13 @@ def game(seed, config, *, condition="normal", rules=None, agents=None, frozen=Fa
     fresh = agents is None
     if agents is None:
         agents = pair(seed, plasticity=config.plasticity, curiosity=config.curiosity,
-                      credit=config.credit, exploration=config.exploration, prisoners=config.prisoners_choice,
-                      shared_brain=config.shared_brain)
+                      credit=config.credit, exploration=config.exploration, prisoners=config.prisoners_choice)
     else:
         for brain in agents:
-            brain.eligibility.clear()
-            brain.reset_perception()
-            brain.lattice.reset_activity()
+            brain.cancel_pending_credit()
+            brain.reset_activity()
     return Playground(
-        World(seed, rules or Rules.generate(seed), raw_traits=config.raw_traits, heldout=heldout,
+        World(seed, rules or Rules.generate(seed), heldout=heldout,
               rewards=config.rewards, spotlight=config.spotlight, depletion_turns=config.depletion_turns,
               prisoners=config.prisoners_choice),
         agents, Channel(condition, seed + 401),
@@ -175,7 +173,7 @@ def _prisoners_trials(seed, config, rules, agents, mode, *, random_policy=False,
     turns = []
     for _ in range(12):
         for brain in probe.agents:
-            brain.reset_perception()
+            brain.lattice.reset_activity()
         for _ in range(prisoners_choice.ROUNDS):
             turns.append(probe._activity(prisoners_choice.STATION, len(turns), (False, False), (False, False),
                                          persistent=False))
@@ -241,7 +239,7 @@ def details(turns, agents):
         f"{len(set(brain.receptors.values())) - len({brain.receptors[menu, ()] for menu in brain.controllers})} "
         f"sensory pathways grown, 0 pruned synapses, "
         f"{brain.sleeps} learning sleeps, {brain.consolidations} consolidation updates, "
-        f"{brain.reward_updates} direct and {brain.observed_updates} witnessed reward updates"
+        f"{brain.reward_updates} reward updates"
         + (f", local curiosity mean {brain.curiosity_total / brain.curiosity_outcomes:.4f} "
            f"over {brain.curiosity_outcomes} terminal outcomes" if brain.curiosity_outcomes else "")
         for name, brain in zip("AB", agents)
@@ -259,16 +257,17 @@ def _frozen_choice(brain, cue, menu, *, rng_state=None, random_policy=False):
 
 
 def _probe_stream(brain, base, menu, stream, rng_state, random_policy):
-    brain.reset_perception()
-    for pulse in stream:
-        brain.receive_signal(pulse.removeprefix("heard:") if pulse else None)
-    return _frozen_choice(brain, brain.sensed(base), menu, rng_state=rng_state, random_policy=random_policy)[0]
+    brain.lattice.reset_activity()
+    for pulse in stream[:-1]:
+        brain.sense(base | ({pulse} if pulse else set()), SIGNALS, learn=False)
+    cue = base | ({stream[-1]} if stream and stream[-1] else set())
+    return _frozen_choice(brain, cue, menu, rng_state=rng_state, random_policy=random_policy)[0]
 
 
 def balanced(seed, agents, config, rules, *, season=True, mode="normal", random_policy=False, lexicon=False,
              probe_seed=None):
     """Parallel frozen probes with matched scenes and explicit token interventions."""
-    world = World(seed, rules, raw_traits=config.raw_traits, heldout=True, rewards=config.rewards,
+    world = World(seed, rules, heldout=True, rewards=config.rewards,
                   prisoners=config.prisoners_choice)
     world.reversed = season
     channel = Channel(mode, seed + 401)
@@ -289,11 +288,12 @@ def balanced(seed, agents, config, rules, *, season=True, mode="normal", random_
             for _ in range(PROBES_PER_STATE):
                 trial = world.trial(station, state)
                 for brain in learners:
-                    brain.reset_perception()
+                    brain.lattice.reset_activity()
                 bases = trial.cues()
                 conversation, ties, quiet_outputs = probe._converse(bases, (False, False), informed=informed)
                 starting_rngs = tuple(brain.rng.getstate() for brain in learners)
-                chosen, tied_action, quiet_action = probe._choose(receiver, learners[receiver].sensed(bases[receiver]), menu)
+                cue = probe._sense(bases, (False, False), conversation[-1].heard)[receiver]
+                chosen, tied_action, quiet_action = probe._choose(receiver, cue, menu)
                 ending_rngs = tuple(brain.rng.getstate() for brain in learners)
                 outcome = world.resolve(trial, chosen, persistent=False)
                 hits[station] += outcome.success
@@ -399,7 +399,6 @@ def lobby_intervention(seed, agents, turns, *, random_policy=False, limit=48, en
     learners = deepcopy(agents)
     changes, total = [0, 0], 0
     listener_changes, listener_trials = 0, 0
-    witness_changes, witnessed = [0, 0], [0, 0]
     emissions, replies = {}, {}
     for turn in [t for t in turns if t.station == "lobby" and not any(t.asleep)][:limit]:
         total += 1
@@ -413,6 +412,7 @@ def lobby_intervention(seed, agents, turns, *, random_policy=False, limit=48, en
             decisions = set()
             for token in (*range(4), None):
                 pulse = {f"heard:{token}"} if token is not None else set()
+                brain.lattice.reset_activity()
                 action = _frozen_choice(brain, base | pulse, entries, rng_state=start,
                                         random_policy=random_policy)[0]
                 replies.setdefault((i, token), Counter())[action] += 1
@@ -421,13 +421,6 @@ def lobby_intervention(seed, agents, turns, *, random_policy=False, limit=48, en
             if turn.spotlight is not None and i != turn.spotlight.informed:
                 listener_trials += 1
                 listener_changes += len(decisions) > 1
-            cue = turn.observations[i]
-            masked = frozenset(mark for mark in cue if not mark.startswith("saw:"))
-            if masked != cue:
-                witnessed[i] += 1
-                before = _frozen_choice(brain, cue, entries, rng_state=start, random_policy=random_policy)[0]
-                after = _frozen_choice(brain, masked, entries, rng_state=start, random_policy=random_policy)[0]
-                witness_changes[i] += before != after
     lines = []
     for i, name in enumerate("AB"):
         outputs = ", ".join(f"{'/'.join(status) or 'none ready'}→{dominant_label(counts)}"
@@ -441,8 +434,6 @@ def lobby_intervention(seed, agents, turns, *, random_policy=False, limit=48, en
     return [
         *lines,
         f"lobby token substitution changed commitment: A {changes[0]}/{total}, B {changes[1]}/{total}",
-        "masking the witnessed move while keeping the shared outcome changed commitment: "
-        f"A {witness_changes[0]}/{witnessed[0]}, B {witness_changes[1]}/{witnessed[1]}",
     ]
 
 
@@ -465,7 +456,7 @@ def trace_lines(turns):
                 lines.append(f"    {name} emission cue {sorted(exchange.observations[i])}")
         for i, name in enumerate("AB"):
             lines.append(f"  {name} task cue {sorted(turn.observations[i])} | act {turn.actions[i]} | "
-                         f"witnessed {sorted(turn.witnessed[i])}, updated {turn.witnessed_credit[i]}")
+                         f"witnessed {sorted(turn.witnessed[i])}")
         reward_label = "mean point reward" if turn.prisoners_round is not None else "reward"
         lines.append(f"  {turn.outcome.event} {reward_label} {turn.outcome.reward:+g}; delivered credit {turn.credit}")
         if turn.prisoners_round is not None:
@@ -491,7 +482,7 @@ def spotlight_probe(seed, config, rules, agents, mode, *, random_policy=False):
     for number in range(96):
         sim.world.leave_station()
         for brain in sim.agents:
-            brain.reset_perception()
+            brain.lattice.reset_activity()
         turns.append(sim._lobby(number, awake, awake))
     result = score(turns)
     total = result["spotlight_offers"]
@@ -509,8 +500,7 @@ def run_condition(seed, config, condition, *, trace=False, reference=None, froze
     if condition == "stable" and reference is None:
         reference, _, _ = run_condition(seed, config, "normal")
     agents = (pair(seed, plasticity=config.plasticity, curiosity=config.curiosity,
-                   credit=config.credit, exploration=config.exploration, prisoners=config.prisoners_choice,
-                   shared_brain=config.shared_brain)[0],
+                   credit=config.credit, exploration=config.exploration, prisoners=config.prisoners_choice)[0],
               deepcopy(reference.agents[1])) if condition == "stable" else None
     simulator = game(seed, config, condition=condition, agents=agents, frozen=frozen_only)
     if frozen_only:
@@ -559,18 +549,11 @@ def run_condition(seed, config, condition, *, trace=False, reference=None, froze
                       mode=mode, random_policy=random_policy, lexicon=True)
     lines += [summary("frozen free play", full), f"frozen balanced: {performance(result)}; grove {dict(result['grove'])}"]
     lines.append(directional_summary(result))
-    if config.basic_training_rounds and not frozen_only:
-        raw_probe = balanced(seed + 20_000, simulator.agents, replace(config, raw_traits=True), rules, mode=mode)
-        lines.append(f"final raw-trait bench: {fraction(*raw_probe['hits']['bench'])}")
     if warmup_agents is not None:
         warmup_probe = balanced(seed + 20_000, warmup_agents, config, rules, season=False, mode=mode,
                                 lexicon=condition in {"normal", "mutual"})
         lines.append(f"post-warmup frozen (old grove rule): {performance(warmup_probe)}; "
                      f"{directional_summary(warmup_probe)}")
-        if config.basic_training_rounds:
-            raw_probe = balanced(seed + 20_000, warmup_agents, replace(config, raw_traits=True), rules,
-                                 season=False, mode=mode)
-            lines.append(f"post-basic-training raw-trait bench: {fraction(*raw_probe['hits']['bench'])}")
         if condition in {"normal", "mutual"}:
             lines.extend(f"post-warmup {line}" for line in lexicon_lines(warmup_probe)
                          if line.startswith(("lexicon ", "candidate ")))
@@ -586,7 +569,7 @@ def run_condition(seed, config, condition, *, trace=False, reference=None, froze
         if not frozen_only:
             initial_agents = pair(seed, plasticity=config.plasticity, curiosity=config.curiosity,
                                   credit=config.credit, exploration=config.exploration,
-                                  prisoners=config.prisoners_choice, shared_brain=config.shared_brain)
+                                  prisoners=config.prisoners_choice)
             initial = balanced(seed + 20_000, initial_agents, config, rules)
             lines.append(f"untrained frozen balanced: {performance(initial)}")
             if config.prisoners_choice:

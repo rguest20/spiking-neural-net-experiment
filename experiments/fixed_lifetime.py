@@ -28,7 +28,7 @@ def crossing_score(brain, seed, *, random_policy=False):
     policy = Random(seed + 5002)
     hits = 0
     for party in held_out:
-        cue = frozenset(channels(party, comparisons=False))
+        cue = frozenset(channels(party))
         action = policy.choice(GATES) if random_policy else probe.choose(cue, GATES, learn=False)
         hits += action is not None and world.attempt(party, action)
     return hits, len(held_out)
@@ -48,8 +48,7 @@ def run(seed, mode, crossing_trials, signal_trials, dungeon_episodes, inspection
         raise AssertionError("initial lattice exceeds the fixed budget")
     crossing = {"before": crossing_score(brain, seed),
                 "random": crossing_score(brain, seed, random_policy=True)}
-    play(Crossing(1, "single", seed), seed, episodes=crossing_trials, hidden=64,
-         plastic_features=True, comparisons=False, brain=brain)
+    play(Crossing(1, "single", seed), seed, episodes=crossing_trials, brain=brain)
     crossing["trained"] = crossing_score(brain, seed)
     forage_seed = seed + 10000
     forage = foraging.play_shared(forage_seed, False, brain=brain)

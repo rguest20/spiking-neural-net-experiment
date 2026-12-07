@@ -2,15 +2,13 @@
 
 import argparse
 import random
+from copy import deepcopy
 from dataclasses import dataclass
 
-from brain import SpikingLattice, SpikingNode
-from brain.motor import MotorController
+from brain import SpikingBrain
 
 
-SENSORY = tuple((0, column) for column in range(4))
-ASSOCIATION = tuple((1, column) for column in range(4))
-MOTOR = ((2, 0), (2, 1))
+ACTIONS = ("left", "right")
 SEEDS = (11, 22, 33, 44, 55)
 PROBES = 100
 
@@ -36,38 +34,35 @@ class Corridor:
         return -1 if self.steps == 4 else 0
 
 
-def make_brain() -> SpikingLattice:
-    nodes = {motor: SpikingNode((), threshold=0.5, fixed_infrastructure=True) for motor in MOTOR}
-    for sensor, relay in zip(SENSORY, ASSOCIATION):
-        nodes[sensor] = SpikingNode((relay,), fixed_infrastructure=True)
-        nodes[sensor].forge_link(relay, 1.0, plastic=False)
-        nodes[relay] = SpikingNode(MOTOR, fixed_infrastructure=True)
-        for motor in MOTOR:
-            nodes[relay].forge_link(motor, 0.55)
-    return SpikingLattice(nodes=nodes)
+def make_brain(seed: int = 0) -> SpikingBrain:
+    """Create a fresh shared brain with no corridor-specific circuit."""
+    return SpikingBrain((ACTIONS,), seed, plasticity="aversive")
 
 
-def episode(brain: MotorController, world: Corridor, *, training: bool) -> bool:
-    brain.reset()
+def episode(brain: SpikingBrain, world: Corridor, *, training: bool) -> bool:
+    brain.start_episode()
     while True:
-        action = brain.act({SENSORY[world.observe()]}, learning=training)
-        reward = world.step(action)
-        brain.feedback(reward)
+        observation = world.observe()
+        action = brain.choose(frozenset({f"observation:{observation}"}), ACTIONS, learn=training)
+        environment_action = None if action is None else ACTIONS.index(action)
+        reward = world.step(environment_action)
+        if training:
+            brain.feedback(reward, terminal=bool(reward))
         if reward:
             return reward > 0
 
 
-def train(lattice: SpikingLattice, episodes: int, rng: random.Random, *, reversed_signal: bool = False):
-    brain = MotorController(lattice, MOTOR, rng)
+def train(brain: SpikingBrain, episodes: int, rng: random.Random, *, reversed_signal: bool = False):
     goals = [0, 4] * (episodes // 2) + [rng.choice((0, 4))] * (episodes % 2)
     rng.shuffle(goals)
     for goal in goals:
         episode(brain, Corridor(goal, reversed_signal), training=True)
 
 
-def evaluate(lattice: SpikingLattice, rng: random.Random, *, reversed_signal: bool = False) -> int:
-    brain = MotorController(lattice, MOTOR, rng)
-    return sum(episode(brain, Corridor(goal, reversed_signal), training=False)
+def evaluate(brain: SpikingBrain, rng: random.Random, *, reversed_signal: bool = False) -> int:
+    probe = deepcopy(brain)
+    probe.rng.setstate(rng.getstate())
+    return sum(episode(probe, Corridor(goal, reversed_signal), training=False)
                for _ in range(PROBES // 2) for goal in (0, 4))
 
 
@@ -80,14 +75,14 @@ def main():
 
     totals = [0] * 4
     for seed in SEEDS:
-        lattice = make_brain()
+        brain = make_brain(seed)
         training_rng = random.Random(seed)
-        totals[0] += evaluate(lattice, random.Random(seed))
-        train(lattice, args.episodes, training_rng)
-        totals[1] += evaluate(lattice, random.Random(seed))
-        totals[2] += evaluate(lattice, random.Random(seed), reversed_signal=True)
-        train(lattice, args.episodes, training_rng, reversed_signal=True)
-        totals[3] += evaluate(lattice, random.Random(seed), reversed_signal=True)
+        totals[0] += evaluate(brain, random.Random(seed))
+        train(brain, args.episodes, training_rng)
+        totals[1] += evaluate(brain, random.Random(seed))
+        totals[2] += evaluate(brain, random.Random(seed), reversed_signal=True)
+        train(brain, args.episodes, training_rng, reversed_signal=True)
+        totals[3] += evaluate(brain, random.Random(seed), reversed_signal=True)
 
     print("| Frozen probe | Reached goal |")
     print("| --- | ---: |")

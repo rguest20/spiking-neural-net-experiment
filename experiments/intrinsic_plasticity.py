@@ -6,18 +6,20 @@ import random
 import tracemalloc
 from collections import Counter
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import asdict
 from functools import partial
 from pathlib import Path
 from time import perf_counter
 
-from brain import SpikingLattice
+from brain import SpikingBrain, SpikingLattice
 from brain.intrinsic import IntrinsicLattice
+from brain.spiking_brain import ActivityRelay
+from rule_crossing.simulator import GATES
 
 from . import associative_lattice as associations
 from .games import delayed_report as report
-from .recurrent_memory import make_circuit
-from .relational_games import delayed_action, delayed_pools
+from .relational_games import delayed_pools, shared_delayed_action
 
 
 TREATMENTS = ("baseline", "modest", "greater", "adaptive")
@@ -209,39 +211,46 @@ def recall(seed, budget, treatment, *, regulate=True, include_fixed_infrastructu
 
 
 def make_delayed_report(seed, treatment, *, lattice_type=MeasuredLattice, include_fixed_infrastructure=False):
-    controller, signs, memory = report.make_brain(seed, protect_used=True)
-    controller.lattice = lattice_type(
-        controller.lattice, seed, treatment, include_fixed_infrastructure=include_fixed_infrastructure,
+    brain = report._brain(seed)
+    lattice = lattice_type(
+        brain.lattice, seed, treatment, include_fixed_infrastructure=include_fixed_infrastructure,
     )
+    brain.lattice = lattice
+    for controller in brain.controllers.values():
+        controller.lattice = lattice
+    for node in lattice.nodes.values():
+        if isinstance(node, ActivityRelay):
+            node.activity_lattice = lattice
     schedule = random.Random(seed + 1000)
-    left, right = schedule.randrange(2), schedule.randrange(2)
-    actions = (left, 1 - left, right, 1 - right)
-    return controller, signs, memory, schedule, actions
+    mapping = {picture: schedule.choice(report.MENU) for picture in report.OLD}
+    mapping.update({picture: schedule.choice(report.MENU) for picture in report.NEW})
+    return brain, lattice, schedule, mapping
 
 
 def delayed_report(seed, budget, treatment, *, regulate=True, include_fixed_infrastructure=False):
-    controller, signs, memory, schedule, actions = make_delayed_report(
+    brain, lattice, schedule, mapping = make_delayed_report(
         seed, treatment, include_fixed_infrastructure=include_fixed_infrastructure,
     )
-    lattice = controller.lattice
 
-    def assess(group, **kwargs):
-        return asdict(report.probe(controller, memory, actions, group, seed + 2000, **kwargs))
+    def assess(pictures, **kwargs):
+        return asdict(report._score(brain, mapping, pictures, seed + 2000, report.PROBE_DELAYS, **kwargs))
 
-    def train_group(group):
-        report.teach_signs(lattice, signs, group)
-        report.train_actions(controller, actions, group, schedule, budget)
+    def train_group(pictures):
+        lessons = [(picture, delay) for picture in pictures for delay in report.TRAIN_DELAYS]
+        with lattice.training_phase(regulate=regulate):
+            for index in range(budget):
+                if index % len(lessons) == 0:
+                    schedule.shuffle(lessons)
+                picture, delay = lessons[index % len(lessons)]
+                action = report._trial(brain, picture, delay, learn=True)
+                report._reward(brain, action, mapping[picture])
 
     scores = {"untrained": lattice.evaluate(partial(assess, report.OLD))}
-    lattice.train(partial(train_group, report.OLD), regulate=regulate)
+    train_group(report.OLD)
     scores["old_after_old"] = lattice.evaluate(partial(assess, report.OLD))
-    lattice.train(partial(train_group, report.NEW), regulate=regulate)
-    for label, group, kwargs in (
-        ("old_after_new", report.OLD, {}),
-        ("new_after_new", report.NEW, {}),
-        ("new_with_competing_sign", report.NEW, {"competing_sign": True}),
-    ):
-        scores[label] = lattice.evaluate(partial(assess, group, **kwargs))
+    train_group(report.NEW)
+    scores["old_after_new"] = lattice.evaluate(partial(assess, report.OLD))
+    scores["new_after_new"] = lattice.evaluate(partial(assess, report.NEW))
     if treatment in DIVERSITY or (treatment == "adaptive" and regulate):
         scores["controls"] = lattice.controls(
             lambda: {"old": assess(report.OLD), "new": assess(report.NEW)}, seed + 500,
@@ -250,34 +259,37 @@ def delayed_report(seed, budget, treatment, *, regulate=True, include_fixed_infr
 
 
 def delayed_matching(seed, budget, treatment, *, regulate=True, include_fixed_infrastructure=False):
-    controller, inputs, _ = make_circuit(seed + 1000, 32, recurrent=True)
-    controller.lattice = lattice = MeasuredLattice(
-        controller.lattice, seed, treatment, include_fixed_infrastructure=include_fixed_infrastructure,
+    brain = SpikingBrain((GATES,), seed + 1000, recurrent_context=True)
+    lattice = MeasuredLattice(
+        brain.lattice, seed, treatment, include_fixed_infrastructure=include_fixed_infrastructure,
     )
+    brain.lattice = lattice
+    for controller in brain.controllers.values():
+        controller.lattice = lattice
+    for node in lattice.nodes.values():
+        if isinstance(node, ActivityRelay):
+            node.activity_lattice = lattice
     practice, held_out = delayed_pools(seed)
     same = [pair for pair in practice if pair[0] == pair[1]]
     different = [pair for pair in practice if pair[0] != pair[1]]
     schedule = random.Random(seed + 2000)
 
-    def correct(pair, reverse, *, learning):
-        action = delayed_action(controller, inputs, pair, 2, learning=learning)
+    def correct(learner, pair, reverse, *, learning):
+        action = shared_delayed_action(learner, pair, 2, learning=learning)
         return action is not None and (action == 0) == ((pair[0] == pair[1]) != reverse)
 
     def assess(reverse):
-        saved_rng = controller.rng
-        controller.rng = random.Random(seed + 3000)
-        try:
-            return {"correct": sum(correct(pair, reverse, learning=False) for pair in held_out),
-                    "trials": len(held_out)}
-        finally:
-            controller.rng = saved_rng
+        probe = deepcopy(brain)
+        probe.rng.seed(seed + 3000)
+        return {"correct": sum(correct(probe, pair, reverse, learning=False) for pair in held_out),
+                "trials": len(held_out)}
 
     def train_phase(reverse):
         for _ in range(budget):
             pair = schedule.choice(same if schedule.randrange(2) else different)
             if schedule.randrange(2):
                 pair = pair[::-1]
-            controller.feedback(1.0 if correct(pair, reverse, learning=True) else -1.0)
+            brain.feedback(1.0 if correct(brain, pair, reverse, learning=True) else -1.0, terminal=True)
 
     scores = {"untrained": lattice.evaluate(partial(assess, False))}
     lattice.train(partial(train_phase, False), regulate=regulate)

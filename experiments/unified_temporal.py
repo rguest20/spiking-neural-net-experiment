@@ -5,7 +5,6 @@ from copy import deepcopy
 from random import Random
 
 from brain import SpikingBrain
-from brain.temporal_context import TemporalReservoir
 from experiments.games import temporal_context as temporal
 from experiments.games.playground import VAULT_ACTIONS, Rules, World
 from experiments.unified_brain import vault_trials
@@ -14,13 +13,12 @@ from experiments.unified_brain import vault_trials
 def run(seed, trials, *, isolated=False):
     if trials < 1:
         raise ValueError("trials must be positive")
-    options = {"plasticity": "aversive", "exploration": "leaky-homeostatic"}
+    options = {"plasticity": "aversive", "exploration": "leaky-homeostatic", "recurrent_context": True}
     if isolated:
         temporal_brain = SpikingBrain((temporal.MENU,), seed, **options)
         vault_brain = SpikingBrain((VAULT_ACTIONS,), seed + 1, **options)
     else:
         temporal_brain = vault_brain = SpikingBrain((temporal.MENU, VAULT_ACTIONS), seed, **options)
-    reservoir = TemporalReservoir.attach(temporal_brain, temporal.MENU, seed ^ 0x314159)
     rules = Rules.generate(seed + 1)
     vault_world = World(seed + 2, rules)
     vault_test = vault_trials(seed + 3, rules, heldout=True)
@@ -29,7 +27,7 @@ def run(seed, trials, *, isolated=False):
 
     def temporal_step():
         history = rng.choice(temporal.BASE_HISTORIES)
-        temporal.choose(temporal_brain, reservoir, rng, history=history, target=temporal.TARGET[history],
+        temporal.choose(temporal_brain, rng, history=history, target=temporal.TARGET[history],
                         learn=True, clutter=0, variable_gap=False)
 
     def vault_step():
@@ -46,11 +44,10 @@ def run(seed, trials, *, isolated=False):
             if isolated:
                 vault_brain.sleep()
 
-    def probe(*, cut=False):
+    def probe(*, reset=False):
         temporal_probe = deepcopy(temporal_brain)
-        if cut:
-            reservoir.disconnect_recurrence(temporal_probe)
-        temporal_score = temporal.summarize(temporal.evaluate(temporal_probe, reservoir, seed + 100))
+        temporal_score = temporal.summarize(temporal.evaluate(
+            temporal_probe, seed + 100, reset_before_query=reset))
         vault_probe = deepcopy(vault_brain)
         vault_score = sum(
             vault_world.resolve(trial, vault_probe.choose(trial.observation, VAULT_ACTIONS, learn=False),
@@ -85,7 +82,7 @@ def run(seed, trials, *, isolated=False):
         vault_step()
         sleep()
     scores["after_interleaving"] = probe()
-    scores["reservoir_inputs_cut"] = probe(cut=True)
+    scores["context_reset"] = probe(reset=True)
     return scores
 
 

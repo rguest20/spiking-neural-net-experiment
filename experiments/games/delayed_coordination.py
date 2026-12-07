@@ -5,8 +5,6 @@ import json
 from copy import deepcopy
 from random import Random
 
-from brain.signal_memory import wire_signal_memory
-
 from .coordination_retention import (
     ORIGINAL, ROOM_ENCODINGS, ROTATED, evaluate, immediate_actions, practice, probe_scenes, relay_contacts, scores,
 )
@@ -14,40 +12,27 @@ from .playground import ENTRIES, SIGNALS, Config
 from .playground_report import game
 
 
-PULSES = tuple(action.replace("emit:", "heard:", 1) for action in SIGNALS[:-1])
+def delayed_choice(brain, pulse, cue, delay, *, learn, reset_activity=False):
+    """Present a pulse, let recurrent activity evolve, then choose from the scene."""
+    brain.start_episode()
+    if pulse is not None:
+        brain.sense(frozenset({pulse}), SIGNALS, learn=learn)
+    if reset_activity:
+        brain.lattice.reset_activity()
+    brain.advance(SIGNALS, delay, learn=learn)
+    brain.sense(cue, ENTRIES, learn=learn)
+    return brain.motor_step(ENTRIES, learn=learn)
 
 
-def attach(brain, *, cut=False):
-    receptors = {key: position for (menu, key), position in brain.receptors.items() if menu == ENTRIES}
-    memory = wire_signal_memory(brain.lattice, PULSES, receptors)
-    for key, receptor in receptors.items():
-        for position in brain._receptor_positions(receptor):
-            memory.connect_receptor(brain.lattice, key, position)
-    if cut:
-        for ring in memory.recurrence.rings:
-            for i, position in enumerate(ring):
-                del brain.lattice.nodes[position].links[ring[(i + 1) % len(ring)]]
-    return memory
-
-
-def delayed_choice(brain, memory, pulse, cue, delay, *, learn, read=True):
-    brain.reset_perception()
-    brain.lattice.reset_activity()
-    memory.write(brain.lattice, pulse)
-    for _ in range(delay):
-        brain.lattice.tick()
-    return brain.choose_recalled_signal(cue, ENTRIES, memory, learn=learn, read=read)
-
-
-def train_delayed_actions(agents, delay, *, cut=False):
-    memories = tuple(attach(brain, cut=cut) for brain in agents)
-
+def train_delayed_actions(agents, delay):
     def choose(simulator, cues, exchange, informed):
         listener = 1 - informed
-        informed_choice = simulator._choose(informed, agents[informed].sensed(cues[informed]), ENTRIES)[0]
+        informed_choice = simulator._choose(
+            informed, simulator._sense(cues, (False, False), exchange[-1].heard)[informed], ENTRIES
+        )[0]
         listener_choice = delayed_choice(
-            agents[listener], memories[listener], exchange[-1].heard[listener], cues[listener],
-            delay, learn=simulator.plastic[listener],
+            agents[listener], exchange[-1].heard[listener], cues[listener], delay,
+            learn=simulator.plastic[listener],
         )
         return (listener_choice, informed_choice) if listener == 0 else (informed_choice, listener_choice)
 
@@ -57,28 +42,23 @@ def train_delayed_actions(agents, delay, *, cut=False):
 def delayed_probes(agents, config, examples, seed, delays, *, mapping=ORIGINAL):
     reference, transcripts = evaluate(agents, config, examples, seed, mapping=mapping)
     comparisons = {"full_immediate": scores(examples, reference)}
-    brains, cut_brains, immediate = deepcopy(agents), deepcopy(agents), deepcopy(agents)
-    memories = tuple(attach(brain) for brain in brains)
-    cuts = tuple(attach(brain, cut=True) for brain in cut_brains)
-    with_memory_attached, _ = evaluate(brains, config, examples, seed, mapping=mapping)
-    comparisons["full_immediate_with_memory_attached"] = scores(examples, with_memory_attached, reference)
+    brains, reset_brains, immediate = deepcopy(agents), deepcopy(agents), deepcopy(agents)
 
     immediate_choices = []
     for index, (example, transcript) in enumerate(zip(examples, transcripts, strict=True)):
         listener = 1 - example.informed
         brain = immediate[listener]
-        brain.reset_perception()
+        brain.start_episode()
         brain.rng.seed(seed + 2 * index + listener)
         pulse = transcript[-1].heard[listener]
-        brain.receive_signal(pulse.removeprefix("heard:") if pulse is not None else None)
-        immediate_choices.append(brain.choose(brain.sensed(example.observations()[listener]), ENTRIES, learn=False))
+        cue = example.observations()[listener] | ({pulse} if pulse is not None else set())
+        immediate_choices.append(brain.choose(cue, ENTRIES, learn=False))
     anchor = paired_results(examples, reference, immediate_choices, mapping)
     comparisons["final_pulse_immediate"] = scores(examples, anchor)
     comparisons["delays"] = {}
     for delay in delays:
         result = {}
-        for mode, policies, storage in (("intact", brains, memories), ("cut", cut_brains, cuts),
-                                        ("no_read", brains, memories)):
+        for mode, policies in (("recurrent", brains), ("activity_reset", reset_brains)):
             choices = []
             for index, (example, transcript) in enumerate(zip(examples, transcripts, strict=True)):
                 listener = 1 - example.informed
@@ -86,8 +66,8 @@ def delayed_probes(agents, config, examples, seed, delays, *, mapping=ORIGINAL):
                 brain = policies[listener]
                 brain.rng.seed(seed + 2 * index + listener)
                 choices.append(delayed_choice(
-                    brain, storage[listener], pulse, example.observations()[listener],
-                    delay, learn=False, read=mode != "no_read",
+                    brain, pulse, example.observations()[listener], delay, learn=False,
+                    reset_activity=mode == "activity_reset",
                 ))
             result[mode] = scores(examples, paired_results(examples, reference, choices, mapping), anchor)
             result[mode + "_same_choice"] = sum(a == b for a, b in zip(choices, immediate_choices, strict=True))
@@ -124,9 +104,7 @@ def main():
                         help="train a second room and compare with the main room before and after")
     parser.add_argument("--room-cues", choices=ROOM_ENCODINGS, help="vary visible overlap between the two rooms")
     parser.add_argument("--delays", nargs="+", type=int, default=(0, 12, 31, 101))
-    parser.add_argument("--train-delay", type=int, help="also use the recurrent circuit during training")
-    parser.add_argument("--cut-during-training", action="store_true",
-                        help="train with recurrent links cut as an experimental control")
+    parser.add_argument("--train-delay", type=int, help="also train through the recurrent signal lifecycle")
     parser.add_argument("--sleep-every", type=int, default=16, help="consolidation interval, 0 disables")
     parser.add_argument("--component-probes", action="store_true",
                         help="also run frozen probes with stable-only and labile-only synaptic drive")
@@ -135,15 +113,11 @@ def main():
         parser.error("use positive practice trials and nonnegative annex trials, delays and sleep interval")
     if args.train_delay is not None and args.train_delay < 0:
         parser.error("training delay must be nonnegative")
-    if args.cut_during_training and not args.train_delay:
-        parser.error("cutting recurrence during training requires a positive --train-delay")
     config = Config(exploration="leaky-homeostatic", plasticity="aversive")
     for seed in args.seeds:
         sim = game(seed, config)
         room_cues = args.room_cues or ("distinct" if args.annex_trials else "shared")
-        choose = immediate_actions if args.train_delay is None else train_delayed_actions(
-            sim.agents, args.train_delay, cut=args.cut_during_training,
-        )
+        choose = immediate_actions if args.train_delay is None else train_delayed_actions(sim.agents, args.train_delay)
         practice(sim, Random(seed + 1_701), 0, args.trials, sleep_every=args.sleep_every,
                  room_cues=room_cues, choose_actions=choose)
         probe_seed = seed + 10_000
@@ -165,7 +139,7 @@ def main():
                     for component in ("stable", "labile")
                 }
             print(json.dumps({"seed": seed, "trials": args.trials, "annex_trials": args.annex_trials,
-                              "train_delay": args.train_delay, "cut_during_training": args.cut_during_training,
+                              "train_delay": args.train_delay,
                               "sleep_every": args.sleep_every, "room_cues": room_cues, "phase": phase,
                               "room": "annex" if annex else "main", **results}), flush=True)
 

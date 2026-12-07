@@ -6,8 +6,7 @@ from dataclasses import dataclass
 from json import dumps
 from random import Random
 
-from experiments.fixed_lifetime import CHANNELS
-from experiments.fixed_sensory_budget import FixedSensoryBrain
+from brain import SpikingBrain
 from experiments.games.inspection import DOOR, KEYS, PlaqueWorld
 
 
@@ -61,7 +60,7 @@ def run(seed, *, source_repeats=36, target_repeats=32):
     world = PlaqueWorld(seed)
     training = world.visits(target_repeats, (False, True))
     held_out = world.visits(8, (False, True))
-    initial = FixedSensoryBrain((KEYS,), seed + 1000, channels=CHANNELS, plasticity="aversive")
+    initial = SpikingBrain((KEYS,), seed + 1000, plasticity="aversive", recurrent_context=True)
     results = {}
     for condition in ("fresh", "aligned", "mismatched"):
         brain = deepcopy(initial)
@@ -75,8 +74,8 @@ def run(seed, *, source_repeats=36, target_repeats=32):
                 action = KEYS[(index // 2) % len(KEYS)]
                 accepted = source.attempt(door, action)
                 cue = source.observe(door, source_rng.randrange(8))
-                brain.observe_move(cue, KEYS, action, "accepted" if accepted else "rejected",
-                                   1.0 if accepted else -1.0, learn=True)
+                brain.sense(cue | {f"saw:{action}", f"result:{'accepted' if accepted else 'rejected'}"},
+                            KEYS, learn=True)
                 if (index + 1) % 16 == 0:
                     brain.sleep()
             brain.sleep()
@@ -92,12 +91,11 @@ def run(seed, *, source_repeats=36, target_repeats=32):
                 brain.sleep()
             if index in checkpoints:
                 targets[index] = target_probe(brain, world, held_out, seed + 7000)
-        if len(brain.lattice.nodes) != nodes:
-            raise AssertionError("the transfer experiment grew the fixed lattice")
         results[condition] = {
             "source_before": source_before,
             "source_after": source_probe(brain, source, seed + 6000),
-            "target": targets, "shared_marks_removed": ablated, "nodes": nodes,
+            "target": targets, "shared_marks_removed": ablated, "initial_nodes": nodes,
+            "nodes": len(brain.lattice.nodes),
         }
     return {"seed": seed, "source_lessons": source_repeats * 4,
             "target_trials": len(training), "target_probe_trials": len(held_out),

@@ -5,7 +5,6 @@ from unittest.mock import patch
 
 from brain import SpikingBrain
 from brain.lattice import SpikingLattice, SpikingNode
-from brain.temporal_context import TemporalReservoir
 from experiments.context_autapse import build as build_autapse, sense as sense_autapse
 from experiments.context_fixed_budget import TEST_DETAILS, choose, frozen, new_brain, observation, run, train, weights
 from experiments.context_recurrent import run as run_recurrent
@@ -112,7 +111,7 @@ class NeuralContextTests(unittest.TestCase):
             return result
 
         with patch.object(brain.lattice, "tick", side_effect=capture):
-            brain.observe_move(frozenset({"cue"}), first, "a", "accepted", 1, learn=True)
+            brain.sense(frozenset({"cue"}), first, learn=True)
         self.assertTrue(all(active.isdisjoint(motors) for active in spikes))
         receptor = brain.receptors[first, ("cue",)]
         relay, = brain.lattice.nodes[receptor].neighbours
@@ -230,21 +229,20 @@ class NeuralContextTests(unittest.TestCase):
         self.assertGreater(lattice.tag_factor(source, target), 0.25)
         self.assertGreater(lattice.nodes[source].links[target].weight, 0.1)
 
-    def test_observed_actions_create_tags_without_motor_spikes(self):
+    def test_sensory_observation_does_not_directly_credit_a_motor(self):
         menu = ("left", "right")
         brain = SpikingBrain((menu,), 17, context_mode="full")
-        self.assertTrue(brain.observe_move(frozenset({"cue"}), menu, "left", "accepted", 1, learn=True))
-        receptor = brain.receptors[menu, ("cue",)]
-        relay, = brain.lattice.nodes[receptor].neighbours
-        self.assertGreater(brain.lattice.tag_factor(relay, brain.controllers[menu].motors[0]), 0.25)
+        brain.sense(frozenset({"cue", "saw:left", "result:accepted"}), menu, learn=True)
+        self.assertFalse(brain.eligibility)
         self.assertTrue(brain.lattice.spikes.isdisjoint(brain.controllers[menu].motors))
 
     def test_positive_knowledge_can_be_revised_after_repeated_negative_feedback(self):
-        menu = ("left", "right")
+        menu = ("left",)
         brain = SpikingBrain((menu,), 17, context_mode="full")
         cue = frozenset({"cue"})
         for _ in range(20):
-            brain.observe_move(cue, menu, "left", "accepted", 1, learn=True)
+            brain.choose(cue, menu, learn=True)
+            brain.feedback(1, terminal=True)
         brain.sleep()
         receptor = brain.receptors[menu, ("cue",)]
         relay, = brain.lattice.nodes[receptor].neighbours
@@ -252,14 +250,16 @@ class NeuralContextTests(unittest.TestCase):
         established = link.stable
         self.assertGreater(established, 0)
         for _ in range(12):
-            brain.observe_move(cue, menu, "left", "rejected", -1, learn=True)
+            brain.choose(cue, menu, learn=True)
+            brain.feedback(-1, terminal=True)
         self.assertLess(link.stable, established)
 
     def test_unfamiliar_feedback_does_not_count_as_familiar_contradiction(self):
         menu = ("left", "right")
         brain = SpikingBrain((menu,), 17, context_mode="plasticity")
         cue = frozenset({"cue"})
-        brain.observe_move(cue, menu, "left", "accepted", 1, learn=True)
+        brain.choose(cue, menu, learn=True)
+        brain.feedback(1, terminal=True)
         receptor = brain.receptors[menu, ("cue",)]
         relay, = brain.lattice.nodes[receptor].neighbours
         motor = brain.controllers[menu].motors[0]
@@ -267,7 +267,10 @@ class NeuralContextTests(unittest.TestCase):
         link.stable, link.labile = 0.4, 0.012
         link.refresh_weight()
         link.context.preference = 1.0
+        link.context.observations = 1
         link.context.tag_tick = brain.lattice.context_clock
+        link.context.tag_generation = brain.lattice.tag_generation
+        link.context.sample_generation = brain.lattice.context_generation
         link.context.sample = 0.0
         for _ in range(12):
             brain._reward({(relay, motor): 1.0}, -1, terminal=True)
@@ -281,7 +284,8 @@ class NeuralContextTests(unittest.TestCase):
     def test_persistent_unfamiliar_contradiction_can_eventually_revise(self):
         menu = ("left", "right")
         brain = SpikingBrain((menu,), 17, context_mode="plasticity")
-        brain.observe_move(frozenset({"cue"}), menu, "left", "accepted", 1, learn=True)
+        brain.choose(frozenset({"cue"}), menu, learn=True)
+        brain.feedback(1, terminal=True)
         receptor = brain.receptors[menu, ("cue",)]
         relay, = brain.lattice.nodes[receptor].neighbours
         motor = brain.controllers[menu].motors[0]
@@ -289,7 +293,10 @@ class NeuralContextTests(unittest.TestCase):
         link.stable, link.labile = 0.4, 0.012
         link.refresh_weight()
         link.context.preference = 1.0
+        link.context.observations = 1
         link.context.tag_tick = brain.lattice.context_clock
+        link.context.tag_generation = brain.lattice.tag_generation
+        link.context.sample_generation = brain.lattice.context_generation
         link.context.sample = 0.0
         for _ in range(64):
             brain._reward({(relay, motor): 1.0}, -1, terminal=True)
@@ -308,43 +315,6 @@ class NeuralContextTests(unittest.TestCase):
         for _ in range(4):
             brain._reward({(relay, motor): 1.0}, -1, terminal=True)
         self.assertLess(link.stable, 0.4)
-
-    def test_recurrent_stable_weight_requires_repeated_local_contradiction(self):
-        menu = ("left", "right")
-        brain = SpikingBrain((menu,), 17, context_mode="plasticity")
-        reservoir = TemporalReservoir.attach(brain, menu, 18)
-        source = reservoir.cells[0]
-        target = next(target for target in reservoir.cells if target in brain.lattice.nodes[source].links)
-        link = brain.lattice.nodes[source].links[target]
-        gate = brain._context_motor_gate(menu)
-        brain.lattice.spikes = {source}
-        reservoir._tick(brain, {target}, gate, learn=True)
-        link.labile = 0.4
-        link.stable = 0.3
-        link.refresh_weight()
-        for index in range(10):
-            brain.lattice.reset_activity()
-            brain.lattice.spikes = {source}
-            reservoir._tick(brain, None, gate, learn=True)
-            if index == 0:
-                self.assertEqual(link.stable, 0.3)
-        self.assertLess(link.stable, 0.3)
-
-    def test_contextual_normalization_does_not_erase_consolidated_weights(self):
-        menu = ("left", "right")
-        brain = SpikingBrain((menu,), 17, context_mode="plasticity")
-        reservoir = TemporalReservoir.attach(brain, menu, 18, normalize_outgoing=True,
-                                             normalization_scale=0.1, depression_rate=0)
-        source = reservoir.cells[0]
-        node = brain.lattice.nodes[source]
-        links = [node.links[target] for target in reservoir.cells if target in node.links]
-        for link in links:
-            link.stable = link.labile = 0.5
-            link.refresh_weight()
-        target = next(target for target in reservoir.cells if target in node.links)
-        brain.lattice.spikes = {source}
-        reservoir._tick(brain, {target}, brain._context_motor_gate(menu), learn=True)
-        self.assertTrue(all(link.stable == 0.5 for link in links))
 
     def test_fixed_budget_and_frozen_probe_preserve_learned_state(self):
         brain = new_brain(17, "full")

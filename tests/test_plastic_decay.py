@@ -5,7 +5,7 @@ from unittest.mock import patch
 from brain import SpikingNode
 from brain.plastic_decay import PlasticDecayLattice
 from brain.read_traces import ReadTrace
-from experiments.games.plastic_timescales import CUES, EXPIRED, TIMELY, make_brain, present
+from experiments.games.plastic_timescales import run
 
 
 class PlasticDecayTest(unittest.TestCase):
@@ -42,14 +42,10 @@ class PlasticDecayTest(unittest.TestCase):
         self.assertEqual(lattice.learned_decay(trace), learned)
         self.assertEqual(lattice.traces[trace], 0.0)
 
-    def test_recall_leaves_the_age_unchanged_and_a_new_observation_refreshes_it(self):
-        brain, memory, _ = make_brain(17, 0.95, plastic=True)
-        baseline = present(brain, CUES[0], 20)
-        recalled = present(brain, CUES[0], 20, recall=True)
-        observed = present(brain, CUES[0], 20, observe_again=True)
-        self.assertIn(memory.outputs[0], recalled.recalled)
-        self.assertEqual(baseline.levels, recalled.levels)
-        self.assertEqual(baseline.action, EXPIRED)
-        self.assertEqual(recalled.action, EXPIRED)
-        self.assertEqual(observed.action, TIMELY)
-        self.assertGreater(observed.levels[0], baseline.levels[0])
+    def test_deadline_probe_runs_with_frozen_evaluations(self):
+        scores = run(17, 0)
+        self.assertEqual(
+            set(scores),
+            {"untrained", "trained", "before deadline reversal", "after deadline reversal training"},
+        )
+        self.assertTrue(all(score.trials == 12 for score in scores.values()))

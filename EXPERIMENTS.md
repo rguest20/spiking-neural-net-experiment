@@ -130,46 +130,45 @@ another lifetime experiment was running. The measurements include probes and cop
 peaks are not just per-synapse storage. This small, synthetic experiment and three development
 seeds do not establish a general benefit.
 
-### Transfer from observation to interactive choice
+### Observation-only transfer to interactive choice
 
-`python3 -m experiments.observation_transfer --seeds 17 29 47 59 61 67`
-uses one fixed 403-node hashed-sensory brain per condition. In a source
-environment it watches 144 balanced key attempts and their outcomes; it makes
-no decisions during this phase. In a separate plaque environment it must
-select a key itself. The environments deliberately share visible sigil marks,
-the key action menu and, in the aligned condition, the mark-to-key relation.
-No signal tells the brain that the environments are related. The watched
-actions and feedback are external demonstration scaffolding; reward credit,
-synaptic storage and later action competition use the shared lattice.
+`python3 -m experiments.observation_transfer --seeds 17 --source-repeats 36 --target-repeats 8`
+uses one organically growing `SpikingBrain` per condition. It observes 144
+balanced key attempts and their outcomes without making decisions or assigning
+direct motor credit, then trains interactive key choices in a separate plaque
+environment. The environments share sigil marks and action menus; only the
+aligned condition uses the same mark-to-key relation. The mismatched control
+uses the same observation schedule with the accepted keys swapped, while the
+fresh control receives no source observations. No signal identifies a relation
+between environments. This tests direct key choice, not inspection.
 
-The matched mismatched control uses exactly the same observations and
-demonstrated actions, but swaps the source environment's accepted keys. A
-fresh control receives no source observations. Target training and frozen
-held-out visits use distinct clutter; the target includes both agreeing and
-conflicting decals. Only direct key selection is tested, not inspection.
+On seed 17, fresh, aligned and mismatched conditions all scored 32/64 before
+target training; removing shared marks from the aligned probe also scored
+32/64. After 64 target trials, all three scored 60/64. Node counts grew from
+five initially to 2,065 in the fresh condition and 2,389 in the aligned and
+mismatched conditions. This single-seed run shows no observation-transfer
+advantage: subsequent improvement is target practice, not transfer. The
+benchmark criteria are unchanged; its focused unit test checks report/control
+structure and does not require the aligned score to exceed the mismatched
+score.
 
-| Target attempts before frozen test | Fresh /64 | Aligned source /64 | Mismatched source /64 |
+Earlier six-seed results below are **historical**. They used fixed-hashed
+brains and direct observed-action credit, which the current observation-only
+protocol no longer uses; they cannot be reproduced from this branch and are
+not evidence of current transfer.
+
+| Historical target attempts before frozen test | Fresh /64 | Aligned source /64 | Mismatched source /64 |
 |---|---|---|---|
 | 0 | 16, 23, 8, 10, 28, 14 | 64, 64, 64, 64, 64, 64 | 0, 0, 0, 0, 0, 0 |
 | 16 | 64, 46, 32, 56, 64, 64 | 64, 64, 64, 64, 64, 64 | 0, 0, 0, 0, 0, 0 |
 | 64 | 64, 64, 64, 64, 64, 64 | 64, 64, 64, 64, 64, 64 | 17, 31, 6, 0, 7, 15 |
 | 256 | 64, 64, 64, 64, 64, 64 | 64, 64, 64, 64, 64, 64 | 64, 64, 64, 64, 64, 64 |
 
-Entries are seeds 17, 29, 47, 59, 61 and 67. Random target choices scored
-19, 20, 22, 24, 22 and 22/64. Before target practice, experimentally removing
-the shared sigil marks from the aligned probe reduced its score to 33, 37,
-39, 34, 32 and 31/64. This is an evaluator-controlled input ablation, not a
-feature selection supplied during learning. After target training, source
-probes retained their own original mapping at 8/8 for both trained conditions.
-The mismatched condition shows substantial negative transfer and slower
-relearning despite eventual retention in this small test.
-
-These results support reuse of familiar mark/action associations across
-observation and interaction, not general transfer to new symbols or rules.
-The source marks and actions recur in the target, singleton/pair channels are
-externally encoded and hashed, and distinctive sigils permit direct answers.
-They do not demonstrate learned recurrence, geometry understanding or
-general-purpose contextual inference.
+Those old entries were seeds 17, 29, 47, 59, 61 and 67. Their apparent
+alignment advantage is not a result of the current experiment. The source and
+target used recurring marks, externally constructed sensory channels and
+distinctive sigils, so even those data did not establish general transfer to
+new symbols, rules, recurrence, geometry or contextual inference.
 
 `python3 -m experiments.context_crosslink` separately predefines generic
 nearest-neighbour connectivity among *all existing relays*, then uses ordinary
@@ -396,6 +395,78 @@ whole-run times were 1.02-1.27 seconds for hashed and 1.08-1.19 seconds for
 the vocabulary control, with traced peaks of 1.84-1.87 and 1.80-1.93 MiB,
 respectively. Peaks include copies and wall time reflects machine load.
 
+### Organic growth and retention boundary
+
+Ordinary `SpikingBrain` organically adds sensory singleton/pair channels as
+observations arrive; it has no fixed neuron budget. This is distinct from the
+fixed-size `FixedSensoryBrain` control above. Reward updates retain a
+labile-weight floor of 0.012; resetting activity does not erase labile or
+stable weights, reward-prediction state, or context state. Default
+`SpikingBrain.sleep()` remains non-compacting and returns its original `None`
+result. An experimental opt-in `sleep(compact=True, ...)` can retire a bounded
+number of weak, locally inactive sensory channels together with their relay
+copies. It uses local spike age and outgoing efficacy, not task scores or
+environment answers, and cleans related aliases and sparse state. Retired
+coordinates are not reused. Fixed/custom encoders without a regrowth contract
+reject retirement before sleep; ordinary subclass sleep remains supported.
+
+This is intentionally lossy channel retirement, not established safe
+compaction. A disconnected-node upper-bound check and membrane quiescence do
+not prove that a node contains no knowledge; a recurrent-context test also
+shows sleep can clear `pending` while context activity remains. The default
+non-compacting audit stays at 44 nodes. Even exact receptor retirement needs
+coordinated cleanup of sparse and eligibility maps, and any deletion can
+discard weak or quiet state.
+
+#### Organic growth and frozen-retention audit
+
+Run `python3 -m experiments.organic_sleep_audit --seeds 1 2 3`. Each seed uses
+160 scalar-reward choices to grow from 4 to 12 neurons, followed by 16
+unrewarded novel sensory observations that grow the brain to 44 nodes. The
+matched control uses ordinary non-compacting sleep; the experimental
+condition requests retirement with `max_weight=0.13`, `min_idle_ticks=30`
+and `max_channels=8`. It retires the eight novel singleton channels
+`novel:0`–`novel:7`, each with its sensory node and relay (16 neurons total),
+leaving 28 nodes. The conservative `max_weight=0.04` setting removes zero
+channels in this study.
+
+| Seed | Nodes before/after opt-in sleep | Familiar control / compacted | Novel-combination control / compacted | After 160 matched relearning choices |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 44 → 28 | 40/40 · 40/40 | 40/40 · 40/40 | 40/40 · 40/40 |
+| 2 | 44 → 28 | 40/40 · 40/40 | 40/40 · 40/40 | 40/40 · 40/40 |
+| 3 | 44 → 28 | 40/40 · 40/40 | 40/40 · 40/40 | 40/40 · 40/40 |
+
+The familiar/combinations results match the non-compacting control in these
+small 40-probe tests. Novelty re-exposure regrows the compacted brains to 44
+nodes. After 160 further scalar-reward lessons, both compacted and control
+conditions score 40/40; this fixed-budget relearning check does not measure a
+learning curve or establish that the retired features were redundant. The
+novel-combination probes reuse familiar cues with unrewarded novel features;
+they do not test unseen rules or transfer, and retired novelty can be ignored
+while frozen.
+
+For comparison, the aggressive `max_weight=0.65` run here used the default
+`max_channels=8`. It retires eight channels (16 neurons), including `cue:0`–
+`cue:3` and `novel:0`–`novel:3`. Familiar retention falls to 26/40, 28/40 and
+13/40, versus 40/40 controls; unseen-combination scores are 26/40, 23/40 and
+22/40. After 160 additional lessons, both conditions recover to 40/40 while
+the compacted brains have 36 nodes.
+
+A separate run with `--max-weight 0.65 --max-channels 20` retired all 20
+non-bias channels, reducing the network from 44 to 4 nodes. It produced the
+same three familiar scores (26/40, 28/40 and 13/40), then reached 40/40 after
+160 relearning lessons. This run is distinct from the default-eight-channel
+case; do not conflate their pruning extent or node counts. Together these
+results show forgetting under aggressive settings followed by relearning,
+not evidence that compaction improves memory.
+
+The full audit, including clones, training and frozen evaluation, took about
+0.13–0.20 seconds per seed and used 0.68–0.79 MiB peak traced memory across
+reported runs. These are whole-audit measurements, not brain-only cost or
+evidence of runtime/memory savings from retirement. The one experiment
+establishes a working opt-in mechanism and a small matched probe, not generally
+safe deletion, broad generalization or an efficacy benefit.
+
 ### Six-environment fixed-budget lifetime
 
 `python3 -m experiments.fixed_lifetime --seeds 17 29 47 --modes off tags transmission plasticity combined full`
@@ -493,12 +564,19 @@ groups, and reward changes eligible synapses on that lattice. Motor competition
 is restricted to available actions; other motors are inhibited during that
 decision. Competitive reward updates affect only alternatives in the active
 group. The playground uses this architecture by default for each independently
-initialized agent; it does not combine two individuals into one. `--legacy-brain`
-selects the original menu-isolated cooperative controller. Rule Crossing and
-relational games default to the shared architecture and reuse one brain across
-selected tasks per seed; `--learner spiking` selects their historical controls.
+initialized agent; it does not combine two individuals into one. Its former
+`--legacy-brain` option and menu-isolated controller have been removed.
+Rule Crossing and relational games default to the shared architecture and
+reuse one brain across selected tasks per seed; the old `--learner spiking`
+and `--learner table` options have both been removed. The `RuleBrain` table
+learner depended on the deleted `SleepMemory` scaffold and is not runnable
+from the current CLI.
 
-The uniform singleton/pair encoder, externally specified action menus, motor
+Rule Crossing now senses each traveler's raw traits with traveler identity.
+It does not supply precomputed same/different relations. Relational games
+likewise expose raw observations; hidden relations are used to sample
+examples, provide outcomes and score evaluation, not as sensory input.
+Sensory encoding, externally specified action menus, motor
 gating, exploration, reward feedback, and experiment scheduling are designed
 infrastructure. Motor groups retain distinct synapses, even for action names
 appearing in multiple menus. With baseline plasticity, learning in one group
@@ -506,10 +584,10 @@ does not directly update another group's motor weights. Shared topology alone
 is therefore not evidence of transfer, a unified learned representation, or a
 biological brain. Ordinary decisions reset transient lattice activity, and
 the other historical experimental controllers and their learned weights remain
-separate. The existing recurrent temporal reservoir can be attached to this
-same lattice; its wiring and input projections are engineered infrastructure.
-All motor groups are suppressed during temporal presentations, not just the
-group selected for the later decision.
+separate. The engineered `TemporalReservoir` used by earlier lifetime studies
+has been deleted. The current lifetime runner does not add that reservoir and
+does not support `--reservoir-cells`. Its old reservoir-dependent results
+below are historical, not current capabilities.
 
 ### Sequential two-environment probe
 
@@ -577,15 +655,14 @@ the baseline settings from the previous table.
 | After temporal practice | 48/48, 10/36 | 48/48, 12/36 | 48/48, 15/36 |
 | After vault practice | 48/48, 36/36 | 48/48, 36/36 | 48/48, 36/36 |
 | After interleaving | 48/48, 36/36 | 48/48, 36/36 | 48/48, 36/36 |
-| Reservoir inputs cut | 24/48, 36/36 | 24/48, 36/36 | 24/48, 36/36 |
+| Context reset | 24/48, 36/36 | 24/48, 36/36 | 24/48, 36/36 |
 
 Isolated controls also finished at 48/48 temporal and 36/36 vault on all
-three seeds, falling to 24/48 temporal when reservoir inputs were cut. The
-cut removes both sensory projections into the reservoir and its recurrent
-links; it does not isolate recurrence alone. A fixed temporal action scores
-24/48 on the balanced two-history probe. The temporal probes repeat the two
-trained histories without clutter, so they show retention and dependence on
-the designed reservoir pathway, not generalization to unfamiliar sequences.
+three seeds, falling to 24/48 temporal when transient activity and context
+were reset. This reset does not isolate recurrent connections alone. A fixed
+temporal action scores 24/48 on the balanced two-history probe. The temporal
+probes repeat the two trained histories without clutter, so they show
+retention of those histories, not generalization to unfamiliar sequences.
 The vault probes reuse known runes with unseen clutter. No learned transfer
 between tasks is established.
 
@@ -601,13 +678,22 @@ is too small to attribute the difference to sharing.
 
 ### One lifetime across tasks
 
-Run `python3 -m experiments.unified_lifetime --seeds 17 29 47 --crossing-trials 1000 --temporal-trials 2000 --playground-rounds 200`.
-The same lattice learns crossing, two temporal histories and then participates
-in the playground with a separately initialized partner. Isolated controls use
-separate brains for the tasks; initialization and experience are not matched
-exactly. Frozen probes test the original crossing and temporal tasks after each
-phase; social probes measure the pair. The temporal reservoir is engineered,
-and its ablation cuts sensory inputs as well as recurrent connections.
+> **Historical long-run results:** The multi-seed and larger-lattice results in
+> this subsection used the now-deleted engineered `TemporalReservoir`.
+> Current `experiments.unified_lifetime` does not use temporal reservoir cells
+> and does not support `--reservoir-cells`; the old commands and results below
+> are not reproducible with the current runner. The explicitly labelled short
+> one-seed probes later in this subsection are current-protocol results.
+
+#### Historical long-run shared lifetime (not reproducible)
+
+The former runner used the same lattice for crossing, two temporal histories
+and then playground interaction with a separately initialized partner.
+Isolated controls used separate brains for the tasks; initialization and
+experience were not matched exactly. Frozen probes tested the original
+crossing and temporal tasks after each phase; social probes measured the pair.
+The engineered temporal-reservoir ablation cut sensory inputs as well as
+recurrent connections.
 
 After playground training, crossing scored 64/64, 64/64 and 62/64 on seeds
 17, 29 and 47; temporal scored 48/48 on each and 24/48 after the reservoir
@@ -616,11 +702,14 @@ on all three seeds, consistent with fixed-action baselines. With 1,200
 playground rounds on seeds 17 and 47, crossing and temporal scores were
 retained, but social outcomes varied: grove 24/36 on both, vault 12/36 and
 24/36, bench 24/24 and 0/24. This does not demonstrate learned
-communication. The temporal probes repeat trained sequences, not unseen ones.
+communication. The temporal probes repeated trained sequences, not unseen ones.
 The 1,200-round results predate fixed probe tie-breaking and are historical.
+These longer runs used different budgets and should not be combined with the
+separate short one-seed probe below.
 
-Adding `--relational-trials 1000 --refresh-trials 200` continues the same
-brain through matching, delayed matching, and then 200 more crossing trials.
+An archived extension added `--relational-trials 1000 --refresh-trials 200`
+to continue the same brain through matching, delayed matching, and then 200
+more crossing trials.
 For seeds 17, 29 and 47, crossing after relational training fell to 63/64,
 60/64 and 58/64; after the refresher it was 62/64, 61/64 and 60/64.
 Temporal remained 48/48 throughout. Matching was 39/64, 32/64 and 47/64
@@ -633,22 +722,73 @@ scores and reduced matching on two seeds; this is recovery, not retention.
 The isolated controls avoid interference by design and were not
 initialization-matched.
 
-### Continuing into foraging and dungeon
+#### Short lifetime probes: one-seed result and three-seed mode comparison
 
-Add `--foraging --dungeon-episodes 256` to the relational and refresh lifetime
-command. These phases use neural action selection and observed outcome
-rewards, not the legacy foraging veto or dungeon planner. They run in the
-same lattice when shared, with separate brains in the isolated control.
-Foraging probes unseen sites and recurring rules; dungeon probes unfamiliar
-scenery and three starts. Neither phase is an equivalent test of the legacy
-scaffolding's capabilities.
+This separate, limited run uses
+`python3 -m experiments.unified_lifetime --seeds 17 --crossing-trials 128 --temporal-trials 256 --playground-rounds 16 --relational-trials 64 --context-mode off`.
+The shared brain reported 1,792 nodes. Its crossing probe progressed from
+32/64 untrained to 56/64 after crossing practice, 57/64 after playground, and
+52/64 after relational practice; the isolated crossing control scored 56/64.
+Temporal performance rose from 12/48 untrained to 48/48 after practice and
+remained 48/48 after relational practice, but fell to 24/48 on the
+context-reset probe. Matching scored 28/64 held out; delayed matching scored 1/8
+versus 3/8 for random actions.
+
+This is one seed with short budgets. The repeated temporal probes establish
+retention of these trained histories in this run, not generalization to
+unfamiliar sequences. The crossing change after relational practice is a
+possible interference signal, not a robust estimate. Matching and delayed
+matching did not show reliable success. This probe does not establish
+generalization or a compaction benefit.
+
+The same budgets and seed with `--context-mode full` gave a different
+trade-off. Run it with
+`python3 -m experiments.unified_lifetime --seeds 17 --crossing-trials 128 --temporal-trials 256 --playground-rounds 16 --relational-trials 64 --context-mode full`.
+
+All modes used the same short budgets and seeds 17, 29 and 47, with shared
+and isolated controls. The table summarizes shared-brain results in seed
+order 17/29/47; isolated controls had different histories and are not pooled.
+The isolated crossing endpoint for context off on seed 17 was 56/64.
+
+| Mode | Shared nodes (17/29/47) | Crossing after relational /64 (17/29/47) | Temporal after relational /48 (17/29/47) | Matching after practice /64 (17/29/47) | Delayed /8 (17/29/47) | First-value sensitivity /12 (17/29/47) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Context off | 1,792 / 2,282 / 1,944 | 52 / 57 / 55 | 48 / 24 / 48 | 28 / 25 / 40 | 1 / 2 / 4 | 8 / 10 / 11 |
+| Context full | 1,962 / 1,854 / 1,722 | 63 / 60 / 53 | 24 / 24 / 24 | 26 / 26 / 43 | 2 / 2 / 2 | 0 / 1 / 0 |
+| Tags | 1,778 / 1,994 / 1,848 | 48 / 58 / 50 | 48 / 24 / 48 | 29 / 26 / 40 | 1 / 2 / 4 | 9 / 8 / 11 |
+| Transmission | 1,756 / 1,892 / 1,944 | 58 / 51 / 53 | 24 / 24 / 24 | 29 / 27 / 40 | 1 / 2 / 2 | 0 / 0 / 0 |
+| Plasticity | 1,778 / 2,282 / 1,944 | 53 / 61 / 56 | 48 / 24 / 48 | 25 / 27 / 38 | 1 / 2 / 3 | 5 / 7 / 11 |
+| Combined | 1,762 / 1,996 / 1,944 | 57 / 60 / 53 | 24 / 24 / 24 | 26 / 27 / 41 | 2 / 2 / 2 | 0 / 0 / 0 |
+
+The context-reset probe scored 24/48 in every mode. On seed 17, crossing
+progressed from 56/64 after crossing to 57/64 after playground and 52/64
+after relational training with context off; context full scored 62/64 after
+crossing and 63/64 after relational training. With context full, seed 47
+scored 48/48 after temporal practice before falling to 24/48 after later
+training. The off-mode random delayed baseline on seed 17 was 3/8.
+
+These are three development seeds with short budgets. Modes led to different
+experience and node growth, so scores are descriptive rather than a clean
+causal estimate. Results show mixed trade-offs in crossing, temporal
+performance, matching and sensitivity; they establish neither robust
+contextual benefit nor transfer, generalization or compaction benefit.
+
+### Continuing into foraging and dungeon (historical reservoir runs)
+
+The historical continuation added `--foraging --dungeon-episodes 256` to the
+relational and refresh lifetime command. Those phases used neural action
+selection and observed outcome rewards, not the legacy foraging veto or
+dungeon planner. They ran in the same lattice when shared, with separate
+brains in the isolated control. Foraging probes tested unseen sites and
+recurring rules; dungeon probes tested unfamiliar scenery and three starts.
+Neither phase was an equivalent test of the legacy scaffolding's capabilities.
 
 On shared seeds 17, 29 and 47, crossing after both phases remained 62/64,
 61/64 and 60/64, and matching remained 37/64, 31/64 and 47/64, unchanged
-from after refresh. Temporal remained 48/48 but depends on the engineered
-reservoir. Social scores were unchanged and remained consistent with fixed
-actions. In the last foraging season the frozen policy ignored 144, 128 and
-128 of 144 patches, respectively; the remaining choices included toxic eats.
+from after refresh. Temporal remained 48/48 in those runs, which depended on
+the engineered reservoir. Social scores were unchanged and remained
+consistent with fixed actions. In the last foraging season the frozen policy
+ignored 144, 128 and 128 of 144 patches, respectively; the remaining choices
+included toxic eats.
 Dungeon practice found treasure in 111, 119 and 45 of 256 episodes, but
 original-lock frozen probes scored 0/30 on all seeds. Changed-lock probes
 scored 10/30, 10/30 and 20/30 with blue-key starting states; before-training
@@ -656,29 +796,29 @@ and random controls scored 0/30, so this is not evidence of rule reversal.
 Foraging probes after dungeon were unchanged from immediately before it.
 
 The final shared lattices contained 4,819, 4,929 and 4,889 nodes. Sensory
-channels and action groups grow during these runs, and the two temporal
-reservoirs add engineered task-associated cells. These results therefore do
-not meet the fixed-neuron requirement or establish improved contextual
-interference. Isolated controls use different initialization and experiences.
+channels and action groups grew during these runs, and the two temporal
+reservoirs added engineered task-associated cells. These historical results
+do not establish improved contextual interference. Isolated controls used
+different initialization and experiences.
 
-### Larger-lattice comparison
+### Larger-lattice comparison (historical, not reproducible)
 
-The lifetime runner accepts `--relay-copies N` and `--reservoir-cells N`,
-defaulting to one and 48 respectively. Each additional relay copy is driven
-by the same raw sensory channel and has independently initialized plastic
-motor links; temporal sensory projections also expand. The reservoir option
-increases each of the two engineered recurrent populations while retaining
-the same input and recurrent fanout per neuron.
+The archived runner accepted `--relay-copies N` and
+`--reservoir-cells N`, defaulting to one and 48 respectively. Each additional
+relay copy was driven by the same raw sensory channel and had independently
+initialized plastic motor links; temporal sensory projections also expanded.
+The now-unsupported `--reservoir-cells` option increased each of the two
+engineered recurrent populations while retaining the same input and recurrent
+fanout per neuron.
 
-Run the lifetime command above with `--relational-trials 1000 --refresh-trials 200`,
-once for each of `--relay-copies 1 --reservoir-cells 48`,
-`--relay-copies 2 --reservoir-cells 48`, and
-`--relay-copies 1 --reservoir-cells 96`. Each run uses seeds 17, 29 and 47,
-1,000 crossing trials, 2,000 temporal trials, 200 playground rounds, and
-1,000 trials each for matching and delayed matching. Evaluation freezes
-learning on copies and resets probe RNGs consistently across phases. An
-isolated-brain control receives the same budgets; its initial wiring and
-social experience are not matched to the shared brain.
+The former comparison used `--relational-trials 1000 --refresh-trials 200`
+and crossed one or two relay copies with 48 or 96 reservoir cells. Each run
+used seeds 17, 29 and 47, 1,000 crossing trials, 2,000 temporal trials, 200
+playground rounds, and 1,000 trials each for matching and delayed matching.
+Evaluation froze learning on copies and reset probe RNGs consistently across
+phases. An isolated-brain control received the same budgets; its initial
+wiring and social experience were not matched to the shared brain. These
+results cannot be reproduced with the current runner or its switches.
 
 | Shared-brain frozen results, seeds 17 / 29 / 47 | 1 relay, 48 cells | 2 relays, 48 cells | 1 relay, 96 cells |
 | --- | --- | --- | --- |
@@ -691,24 +831,25 @@ social experience are not matched to the shared brain.
 | Delayed matching held-out, /8 | 3 / 2 / 1 | 2 / 2 / 2 | 3 / 1 / 2 |
 | First-value sensitivity, /12 | 0 / 0 / 0 | 1 / 0 / 0 | 0 / 0 / 0 |
 
-Two relays did not consistently reduce interference and increased the loss on
-seed 29. The 96-cell reservoir failed to learn the two trained temporal
+Two relays did not consistently reduce interference and increased the loss
+on seed 29. The 96-cell reservoir failed to learn the two trained temporal
 histories on seed 29 in both the shared and isolated conditions: both scored
 24/48 after training and after the reservoir-input ablation, versus 48/48
 before ablation with 48 cells. Social scores were generally consistent with
 fixed-action baselines; no communication capability was established. Neither
 variant restored delayed matching.
 
-Duplicated relays receive identical inputs and do not add independently
-distinguishable sensory features. They also increase motor drive and change
-initialization and reservoir input projections; this is not a controlled
-test of capacity alone. The 96-cell population changes wiring and connectivity
-density as well as size. Self-directed playground experiences also differ
-between configurations. Final node totals vary with experienced sensory
-channels, so a larger configured reservoir need not yield more total nodes on
-every seed. These three development seeds and repeated trained histories do
-not establish generalization or rule out benefits from other architectures.
-The original default remains unchanged.
+Duplicated relays received identical inputs and did not add independently
+distinguishable sensory features. They also increased motor drive and changed
+initialization and reservoir input projections; this was not a controlled
+test of capacity alone. The 96-cell population changed wiring and connectivity
+density as well as size. Self-directed playground experiences also differed
+between configurations. Final node totals varied with experienced sensory
+channels, so a larger configured reservoir did not necessarily yield more
+total nodes on every seed. These three development seeds and repeated trained
+histories did not establish generalization or rule out benefits from other
+architectures. The settings and defaults belonged to the retired reservoir
+experiment and do not describe a current reservoir-size option.
 
 In separate sequential Rule Crossing runs with 512 rewards per level, seeds
 17 and 29 achieved 50% balanced accuracy on Level 4, 56.2% and 60.4% on
@@ -718,33 +859,52 @@ majority-gate response. The historical per-rule spiking controls scored
 They have different initializations and training histories. Relational and
 delayed matching results are documented in [GAMES.md](GAMES.md#relational-and-delayed-comparison-games).
 
-### Remaining integration work
+### Verified migration and investigation work
 
-- [ ] Move other experiments onto the shared brain using their observation,
-      action and reward interfaces; preserve their original circuits as controls.
-      The listed game families now have injectable shared-neural paths, with
-      their historical implementations retained as controls. The three-gate
-      demonstration now has an injectable shared observer, but other demonstration
-      protocols and standalone historical experiments still use
-      separate scaffolding, and the shared paths are not equivalent tests.
-- [ ] Investigate shared recurrent representations, task interference and
-      general-purpose plasticity without supplying task solutions. An opt-in
-      self-excitation mechanism supports narrow temporal probes, but harms
-      other abilities and has not been validated for general shared use.
-- [ ] Evaluate prior abilities, reversal, unseen rules, transfer and forgetting
-      across multiple seeds, including frozen, random and neural ablation controls.
-      Initial controls are reported above, but a successful fixed-budget recurrent
-      candidate and convincing cross-environment generalization remain absent.
-- [ ] Examine computational cost and sensory encoding, including the existing
-      hand-provided pair channels and task-specific scaffolding. Existing cost
-      measurements and caveats are reported above; the fixed hashed-sensory
-      control introduces collisions and needs evaluation beyond these tasks.
+- [x] Current environment-facing alternatives use shared `SpikingBrain`
+      observation, action and reward interfaces where implemented. Removed
+      task-specific controllers are not retained as matched controls, and the
+      replacement protocols are not claimed to be equivalent to historical
+      scaffolded experiments.
+- [x] Historical results, current protocols and controls are distinguished in
+      the experiment records. Fixed-hashed implementations remain explicit
+      controls; ordinary sensory vocabularies grow organically.
+- [x] Completed the three-seed organic sleep-retirement audit and the short,
+      three-seed lifetime comparison across context off/full, tags,
+      transmission, plasticity and combined modes. These establish specific
+      observed results only: they do not establish safe compaction, general
+      transfer or a generally useful contextual mechanism.
+
+### Open scientific limitations and future research
+
+- A longer, matched multi-seed comparison of current lifetime protocols
+  remains future work. Match seeds, budgets, experience schedules and controls
+  where feasible; include frozen, random and neural-ablation probes. The
+  three-seed short comparison is not evidence of a general benefit or harm.
+- Test retention, interference, reversal and transfer to unfamiliar rules and
+  environments under current organically growing protocols. No convincing
+  cross-environment generalization has been established.
+- Investigate whether recurrent activity and contextual modulation help across
+  tasks without supplying task solutions. Existing local mechanisms and
+  one-seed results do not settle this question.
+- Study sensory encoding and computational cost as vocabularies grow. Fixed
+  hashed encoders remain explicit controls with collisions; `fixed_lifetime`
+  remains a bounded-size control, not a requirement for the default.
+- Evaluate opt-in compaction as an intentionally lossy mechanism, including
+  forgetting and relearning; current measurements do not show a memory or
+  runtime benefit.
+
+Future experiments must keep benchmark criteria unchanged and report negative
+results as well as improvements.
 
 ## Starting point
 
 - [`brain/lattice.py`](brain/lattice.py) uses local co-firing to form links. After separate `A+B` and `B+C` training, cueing `A` triggers `A → B → C`. Removing the learned `B→C` links stops `C` from firing. The hand-placed stimuli give the network a geometry in which those links can form.
 - An exploratory check with 40 presentations of each pair preserved `A → B → C` when the pairs were interleaved. When all `A+B` presentations came first, cueing `A` fired only `A` by the end. The existing plasticity rule weakens inactive links by multiplying their weight by `0.95` per training tick and deletes them below `0.05`.
-- [`experiments/memory_benchmark.py`](experiments/memory_benchmark.py) measures interference between writable slots. Keep it as a comparison for explicit storage. Use the spiking lattice to investigate recall through learned connections.
+The former non-spiking writable-slot benchmark was removed with the routing
+experiment. Its measurements are historical and are not a current memory
+control. The generic spiking connection demos that remain are
+`experiments.associative_lattice` and `experiments.retention_benchmark`.
 
 Reproduce the current spiking baseline with `python3 -m experiments.associative_lattice`. Its default probes cover untrained, unpaired, paired, unrelated-cue, and link-removal conditions.
 
@@ -756,13 +916,38 @@ The active source rule preserved the chain just like the floor rules in this set
 
 ### Synthetic picture to word probe
 
-Run `python3 -m experiments.picture_word --repeats 8`. The task uses three hand-designed binary bitmap patterns for each label. Two variants train the lattice, and a third variant tests transfer. With active source decay, the current run recalls all six training pictures and all three held-out variants. At 25% deterministic pixel dropout, recall is 4/6 for training pictures and 1/3 for held-out variants. A label permutation control followed the supplied pairing on 0/9 probes. The feature blocks and output nodes are spatially arranged by category, and local links cannot reach every remapped target. This exposes a layout shortcut and a locality limit. It is an important failed control, not evidence of image understanding.
+> **Historical, removed experiment:** `experiments.picture_word` was a
+> supervised, hand-wired bitmap-to-label study. Its old command is not
+> runnable from this branch, and its scores are not shared-brain results.
 
-The picture experiment uses a local eligibility trace so picture cells can connect to a label cell that fires on the next tick. Its current trace lasts only a few ticks and links immediate neighbours. The next change should separate input and output layouts and add intermediate association nodes or controlled local path growth, then rerun the label permutation control before attempting photographs.
+The historical task used three hand-designed binary bitmap patterns for each
+label. Two variants trained the lattice, and a third tested transfer. With
+active source decay, it recalled all six training pictures and all three
+held-out variants. At 25% deterministic pixel dropout, recall was 4/6 for
+training pictures and 1/3 for held-out variants. A label-permutation control
+followed the supplied pairing on 0/9 probes. Feature blocks and output nodes
+were spatially arranged by category, and local links could not reach every
+remapped target. This exposed a layout shortcut and locality limit; it was
+not evidence of image understanding.
+
+The removed picture experiment used a local eligibility trace so picture
+cells could connect to a label cell firing on the next tick. Its trace lasted
+only a few ticks and links joined immediate neighbours. The prior suggestion
+to separate input/output layouts and rerun the permutation control was for
+that retired circuit, not a current development plan.
 
 ### Penalizing incorrect word spikes
 
-Run `python3 -m experiments.picture_word_benchmark`. Each layout assigns four pixels to each of three categories. A labelled cue contains three pixels from its category and one from another. Every pixel can form a direct link to every word output. All six label assignments get their own fresh lattice and the same training schedule. On the training tick that presents the correct word, a wrong word that also fires triggers a weight reduction on its incoming links from the current picture cells.
+> **Historical, removed experiment:** `experiments.picture_word_benchmark`
+> tested supervised, hand-wired picture-to-word output penalties. Its command
+> and circuit are unavailable in this branch.
+
+Each historical layout assigned four pixels to each of three categories. A
+labelled cue contained three pixels from its category and one from another.
+Every pixel could form a direct link to every word output. All six label
+assignments got a fresh lattice and the same training schedule. On the
+training tick that presented the correct word, a wrong word firing triggered
+a weight reduction on its incoming links from the current picture cells.
 
 Three seeded layouts select the penalty by exact recall on validation patterns. Three different seeded layouts are trained and evaluated on their own held-out masks using the selected penalty and a baseline of zero. Exact recall requires that only the intended word fire during the six-tick probe.
 
@@ -779,7 +964,16 @@ Exact recall with the penalty ranged from 49/108 to 53/108 across the six assign
 
 ### Lateral inhibition at word outputs
 
-Run `python3 -m experiments.picture_word_competition`. This version presents each image mask and its word together. It estimates a positive input weight from their co-firing frequency. During recall, each word gets excitatory and inhibitory relays with three fixed thresholds. Stronger input recruits more relays. The excitatory relays add charge to their own word neuron, and the inhibitory relays subtract charge from competing word neurons on the same tick. Silence occurs when the resulting charge stays below the firing threshold.
+> **Historical, removed experiment:** `experiments.picture_word_competition`
+> tested a supervised picture-to-word circuit with designed excitation and
+> inhibition. Its command and circuit are unavailable in this branch.
+
+This version presented each image mask and its word together. It estimated a
+positive input weight from their co-firing frequency. During recall, each word
+got excitatory and inhibitory relays with three fixed thresholds. Stronger
+input recruited more relays. The excitatory relays charged their own word
+neuron, and inhibitory relays suppressed competing word neurons. These were
+designed task-specific pathways, not shared-brain learning.
 
 The comparison uses the same held-out patterns and all six label assignments. For the ambiguity control it enumerates every mask with two pixels from each of two categories. The connected and disconnected circuits use the same learned input weights and relay thresholds. The earlier penalty protocol uses its own learning rule, so the two circuit rows isolate the effect of inhibition.
 
@@ -795,7 +989,15 @@ Co-firing and delayed potentiation now share a check for fixed links and use eac
 
 ### Learn a sensorimotor loop from delayed reward
 
-Run `python3 -m experiments.sensorimotor_corridor`. The agent starts in the middle of a five-cell corridor, with the goal at either end. Direction and proximity form four possible sensory states. Each state drives its own association relay, and the relay starts with equal weights to both motor cells. A move changes the agent's position and can change its next sensory state. Training explores by occasionally stimulating a motor cell. The environment returns `+1` for reaching the goal and `−1` for timing out after four decisions. That scalar updates the association-to-motor links used along the recent path, with smaller updates for earlier decisions.
+Run `python3 -m experiments.sensorimotor_corridor`. The current runner uses
+`SpikingBrain` with organically grown sensory channels and relays; it does not
+prewire a fixed association-relay population. The environment encodes direction
+and proximity as one of four observable states. A move changes the position
+and may change the next observation. Training explores by occasionally
+stimulating a motor cell. The environment returns `+1` for reaching the goal
+and `−1` for timing out after four decisions. That scalar outcome updates
+eligible synapses along the recent action path, with smaller updates for
+earlier decisions.
 
 | Frozen evaluation | Reached goal across five seeds |
 | --- | ---: |
@@ -804,11 +1006,63 @@ Run `python3 -m experiments.sensorimotor_corridor`. The agent starts in the midd
 | After reversing the beacon signal | 0/500 |
 | After 240 more episodes per seed with the reversed signal | 500/500 |
 
-During frozen evaluation, the motor cells drive movement without exploratory stimulation. Training receives the outcome of each episode. The experiment supplies the sensory features, their fixed relay connections, the two available actions, and the reward schedule.
+During frozen evaluation, the motor cells drive movement without exploratory
+stimulation. Training receives the outcome of each episode. The environment
+supplies the sensory observation, two available actions and reward schedule;
+the brain grows its sensory channels and learns the motor associations.
+
+### Shared-lattice alternatives to historical scaffolds
+
+> **Historical results below are not reproducible from this branch.** The
+> former `--legacy` paths and their task-specific Python cognitive scaffolds
+> have been deleted. Measurements and descriptions are retained as scientific
+> history only; scaffolded scores are not neural capabilities. Do not remove
+> the obsolete flag from an archived command and treat it as a reproduction:
+> the same script names now run different shared-lattice protocols. Current
+> shared-brain failures and caveats are collected in
+> [FAILURE_MODES.md](FAILURE_MODES.md).
+
+The detour, selective-memory, memory-overwrite, integrated-sign and
+inspection-transfer defaults, `observation_transfer`, and `observed_lifetime`
+now use organically growing `SpikingBrain`; reusable functions can still
+accept an injected brain. Fixed-hashed implementations remain explicit
+controls in such studies as `fixed_lifetime`, association scaling and sleep.
+These controls are not the default brain. The old measurements below are from
+earlier protocols and do not describe the current growing defaults. Other
+mechanism demonstrations may use separate designed circuits; they are not
+evidence of shared-brain capabilities.
+
+The environment supplies raw features, action menus, outcomes and scalar
+rewards. It still controls experiment order, teaching schedules, sleep timing,
+and frozen evaluation. Fixed-hashed singleton and pair features are external
+controls with collisions; the growing default expands sensory receptors from
+observed raw features.
+The experimental recurrent condition uses learned neural self-links, not an
+external latch or gate. Context-reset probes clear transient activity and
+context; they do not erase learned weights or activity tags. Recurrent
+context remains opt-in, not a demonstrated solution.
+
+| Probe | Shared-brain result and limitations |
+| --- | --- |
+| Detour, seeds 11/22/33, 6,000 episodes | Baseline reached 10/100, 1/100 and 2/100; recurrence reached 0/100, 1/100 and 2/100. Random reached 0/100 for each. Resetting context did not change those counts. The five-step route is itself difficult, so this does not isolate a memory failure. |
+| Five-channel selection, seeds 11/22/33 and all five useful channels, 512 warmup + 256 episodes per rule | Baseline reached 9/480 and recurrence 1/480 in the frozen initial-rule probes. A longer seed-11 run with 6,000 warmup and 2,500 episodes per rule reached 0/32 in both conditions after initial training. This does not demonstrate selection or reliable adaptation. |
+| Late cue, seeds 11/22/33, 512 warmup + 800 episodes | Baseline reached 2/48 contradictory useful, 0/48 contradictory distractor and 9/96 agreeing trials combined; recurrent reached 0 in all categories. Random reached 0 in all categories. A late cue arrives after the first action; the hidden rule determines reward, not a supplied write decision. |
+| Visual signs and detour, seeds 11/22/33, 512 warmup + 120 mixed episodes | Both conditions recognized all 36/36 old and 36/36 new noisy sign probes after training, but reached 0/36 on changed-goal and 0/36 on distractor detours. Sign outputs are a separate physical action group; recognition alone is not transfer to navigation. Noise is held out, but the base masks were trained. |
+| Scale, seeds 11/22/33, 4 repeats, 32 associations | At the last checkpoint, positive and negative query scores respectively were 0/64 and 64/64, 64/64 and 0/64, and 0/64 and 64/64. Each policy effectively favored one answer rather than learning the associations. On average 160.78–161.91 of 200 receptor positions, including bias, were active per training observation: dense hashed pair features and collisions may contribute. Training and checkpoint probes took about 10 seconds and 1.25–1.27 MiB peak traced allocations per seed, excluding setup and initial probes. |
+| Sleep and reversal, seeds 11/22/33 | Event predictions after sleep were 37/48, 40/48 and 23/48, versus shuffled-outcome controls of 6/48, 12/48 and 11/48. Exact six-detail reconstruction was 2/48, 0/48 and 1/48. After reversal, sleep achieved 5/48, 3/48 and 1/48 versus wake-only 18/48, 18/48 and 16/48. No sleep benefit or robust completion was shown. |
+| Shared sleep lifetime, seeds 11/22/33 | Training 32 associations with the same yes/no effectors as reconstruction reduced hidden-landmark correctness to 0/48 in every sleep and wake-only run; positive association queries were 0/32, 0/32 and 4/32 in sleep runs. Event outputs retained their scores but use separate effectors. This is interference, not demonstrated general retention or transfer. |
+
+The sleep alternative uses six individual yes/no landmark queries plus an
+event-prediction action, with feedback for each. Its probes include displaced
+and occluded observations, shuffled outcomes, random actions, reversal and
+no-sleep controls. It is not equivalent to the legacy prototype completion
+output or training budget. The above failures are not repaired by reinstating
+the external scaffolds. Improving sparse sensory representation, delayed
+credit and recurrent activity requires further controlled experiments.
 
 ### Take a detour using a remembered cue
 
-Run `python3 -m experiments.sensorimotor_detour`. A wall blocks the direct route from the start to either goal. The only open first move adds one unit of Manhattan distance to either goal. At the next junction the open exits look the same in both tasks. The environment supplies an arbitrary goal cue on the first step and local exits on every step. It returns `+1` for reaching the chosen goal within five moves or `−0.03` at timeout. All intervening feedback is zero. Symmetric `+1`/`−1` feedback initially left the agents near their untrained success rate, so the reported detour uses the smaller timeout penalty.
+Archived invocation (obsolete; the historical controller is unavailable on this branch): `python3 -m experiments.sensorimotor_detour --legacy`. A wall blocked the direct route from the start to either goal. The only open first move added one unit of Manhattan distance to either goal. At the next junction the open exits looked the same in both tasks. The environment supplied an arbitrary goal cue on the first step and local exits on every step. It returned `+1` for reaching the chosen goal within five moves or `−0.03` at timeout. All intervening feedback was zero. Symmetric `+1`/`−1` feedback initially left the agents near their untrained success rate, so the reported detour used the smaller timeout penalty.
 
 | Frozen condition, five seeds | Before training | After 6,000 episodes per seed |
 | --- | ---: | ---: |
@@ -822,7 +1076,7 @@ The detour uses an external cue latch and a designed relay layout. It tests whet
 
 ### Learn which signal to remember
 
-Run `python3 -m experiments.selective_memory`. Five binary channels appear once at the start of each detour. One channel determines the correct goal and the other four vary independently. Each channel gets an equal starting score and the same access to one bit of working memory. An external Python gate chooses a channel and adjusts its score toward the terminal outcome; that selection is not neural. The selected value travels around a three-neuron loop between decisions. Each loop corresponds to a bit value and can drive the association relays when the next exit observation arrives.
+Archived invocation (obsolete; the historical controller is unavailable on this branch): `python3 -m experiments.selective_memory --legacy`. Five binary channels appeared once at the start of each detour. One channel determined the correct goal and the other four varied independently. Each channel got an equal starting score and the same access to one bit of working memory. An external Python gate chose a channel and adjusted its score toward the terminal outcome; that selection was not neural. The selected value travelled around a three-neuron loop between decisions. Each loop corresponded to a bit value and could drive the association relays when the next exit observation arrived.
 
 The default protocol first gives the motor circuit 6,000 single-cue episodes, with the available channel rotating randomly. It then resets the gate scores and freezes the motor weights. The gate gets 2,500 episodes with all five channels. The experiment repeats with every channel as the useful one, then switches the useful channel and gives the gate another 2,500 episodes to adapt. Each frozen probe covers all 32 combinations of the five input bits for that run.
 
@@ -837,11 +1091,11 @@ The default protocol first gives the motor circuit 6,000 single-cue episodes, wi
 
 The trained gate selected the useful channel on 160/160 probes both before and after the change. Other channels stay eligible for future selection. The gate learns the value of storing a channel while the single-slot capacity, recurrent wiring, and sensor layout are supplied by design.
 
-With joint training from scratch (`--warmup 0 --episodes 12000`), the system reached the goal on 96/160 probes. Two of five runs reliably selected the useful channel, and one of those solved all 32 probes. Single-cue motor practice made the subsequent channel-selection result reproducible across the five runs.
+In an archived joint-training run from scratch (`--legacy --warmup 0 --episodes 12000`), the scaffolded system reached the goal on 96/160 probes. Two of five runs reliably selected the useful channel, and one of those solved all 32 probes. Single-cue motor practice made the subsequent channel-selection result reproducible across the five runs. This result is not reproducible from the current branch.
 
 ### Learn when to overwrite working memory
 
-Run `python3 -m experiments.memory_overwrite`. After the first move the agent gets a late cue at the junction. One of two equally wired channels signals the current goal and the other provides a distractor. Each can carry either bit. Which channel is useful alternates across runs. The first cue fills an empty memory slot automatically. With a slot already active, the late cue drives two competing spiking pathways for keeping and writing. Each pathway has a readout and an inhibitory relay that suppresses the rival readout. A simultaneous tie leaves both readouts quiet. Terminal reward updates the eligible input synapse to the pathway that fired.
+Archived invocation (obsolete; the historical controller is unavailable on this branch): `python3 -m experiments.memory_overwrite --legacy`. After the first move the agent received a late cue at the junction. One of two equally wired channels signaled the current goal and the other provided a distractor. Each could carry either bit. Which channel was useful alternated across runs. The first cue filled an empty memory slot automatically. With a slot already active, the late cue drove two competing spiking pathways for keeping and writing. Each pathway had a readout and an inhibitory relay that suppressed the rival readout. A simultaneous tie left both readouts quiet. Terminal reward updated the eligible input synapse to the pathway that fired.
 
 A write sends an excitatory pulse to the replacement loop and an inhibitory pulse to the other loop. The motor circuit receives 6,000 practice episodes and then runs with frozen weights while the write gate trains for 800 episodes per run. Every test condition evaluates both initial bits and both late bits. An additional check used fresh seeds `116 127 138 149 160` after the gate parameters were set.
 
@@ -855,7 +1109,7 @@ A spike check showed that a rewrite left only the new loop active. Removing the 
 
 ### Learn new signs while navigating
 
-Run `python3 -m experiments.integrated_brain`. The visual association cells, competing word outputs, working-memory loops, write gate, and motor cells share one lattice. The controller schedules sensory presentations and motor decisions around the same three-tick memory cycle. A recognized sign fires a word neuron, whose outgoing synapse emits the late cue used by the memory gate. The gate can replace the original goal or retain it when the sign is a distractor.
+Archived invocation (obsolete; the historical controller is unavailable on this branch): `python3 -m experiments.integrated_brain --legacy`. The visual association cells, competing word outputs, working-memory loops, write gate, and motor cells shared one lattice. The controller scheduled sensory presentations and motor decisions around the same three-tick memory cycle. A recognized sign fired a word neuron, whose outgoing synapse emitted the late cue used by the memory gate. The gate could replace the original goal or retain it when the sign was a distractor.
 
 The same graph gets 8,000 episodes of motor practice, 800 episodes of gate training with contradictory direct cues, and lessons on two initial signs. During the next 120 detours it receives lessons on two new signs at the junction. Word teaching and terminal rewards update different synapses in the same episode. The old signs receive no refresher lessons during this phase. Old and new signs share some visual pixels, giving the new lessons a way to interfere with old associations.
 
@@ -875,9 +1129,16 @@ The original ring readout is phase-sensitive. In a targeted probe, inserting one
 
 ### Stress-test continuous activity, relearning, and capacity
 
-`python3 -m experiments.integrated_brain --continuous` drives the motor relays from every cell in the memory ring. The live lattice is initialized once and then advances without activity resets across decisions and trials. Terminal outcomes send an inhibitory pulse to clear the ring and its motor relays, and the lattice gets six idle ticks as the environment starts the next trial. Visual and motor stimuli still arrive on a designed schedule. Checkpoint probes use copies. In the default three-seed run with use-dependent retention, old and new sign recall were each 36/36, direct navigation was 96/96, and picture-driven goal changes succeeded on 36/36 trials. Cutting just the recognized word's outgoing cue link dropped goal changes to 0/36 while the correct word neuron still fired on 36/36 trials.
+> **Historical, removed experiment:** `experiments.association_stress` was a
+> specialized hand-wired visual circuit with a separate task-specific memory.
+> Its command, source and architecture are removed; the scores below are
+> preserved as scientific history only, not shared-brain learning.
 
-`python3 -m experiments.association_stress` compares the same visual circuit under standard decay, permanent protection, and fading protection. The fading rule caps the local protection trace and multiplies it by `0.9` when the source is active and the target stays quiet. A reversal cycle presents one corrected example of each of two previously learned signs.
+An archived implementation compared the circuit under standard decay,
+permanent protection and fading protection. The fading rule capped a local
+protection trace and multiplied it by `0.9` when the source was active and
+the target stayed quiet. A reversal cycle presented one corrected example
+of each of two previously learned signs.
 
 | Decay rule | Cycles until both reversed pairings recalled | Held-out three-pixel combinations at 4 labels | Held-out combinations at 24 labels |
 | --- | ---: | ---: | ---: |
@@ -889,7 +1150,7 @@ For capacity, each sign uses four pixels from a shared bank of 16. Training pres
 
 ### Scale sparse feature banks
 
-Run `python3 -m experiments.scale_associations`. It compares 128, 256, and 512 feature cells and probes the same circuit at 24, 48, and 96 signs. Four pools each produce one active feature. Each teaching or probe mask uses three of those four features. The two probe omissions are held out from association training.
+Archived invocation (obsolete; the historical controller is unavailable on this branch): `python3 -m experiments.scale_associations --legacy`. It compared 128, 256, and 512 feature cells and probed the same circuit at 24, 48, and 96 signs. Four pools each produced one active feature. Each teaching or probe mask used three of those four features. The two probe omissions were held out from association training.
 
 The assigned condition gives each sign a sparse code directly. The competitive encoder fits nearest-prototype pools on noisy, unlabelled examples and adjusts only the winner in each pool. It sees the training samples for the full vocabulary before the associations are taught sequentially. Its prototypes stay frozen during association learning, and its probes use fresh noisy samples. The encoder uses distance-based competition, and the association circuit uses spiking neurons.
 
@@ -901,11 +1162,11 @@ The assigned condition gives each sign a sparse code directly. The competitive e
 
 Across the three seeds at width 512, the competitive circuit relearned a swap between two retained early signs in 9, 9, and 17 cycles. At the two smaller widths, each competitive run had fewer than two fully recalled signs among its first four at the end of training. The swap uses the same training masks with their two labels exchanged and tests the held-out masks after each cycle.
 
-`python3 -m experiments.scale_associations --encoders assigned --assigned-overlap 1 --permanent` caps pairwise overlap at one feature and preserves consolidation indefinitely. At width 128 this reached 576/576 at 96 signs, including all 24 early-sign probes. A swap took 240–248 cycles. This condition combines changes to both the codebook and the retention rule, so it shows the storage and relearning tradeoff for that combination.
+An archived command (`--legacy` is obsolete) capped pairwise overlap at one feature and preserved consolidation indefinitely: `python3 -m experiments.scale_associations --legacy --encoders assigned --assigned-overlap 1 --permanent`. At width 128 this reached 576/576 at 96 signs, including all 24 early-sign probes. A swap took 240–248 cycles. This condition combined changes to both the codebook and the retention rule, so it shows the storage and relearning tradeoff for that combination.
 
-An exploratory run at 192 signs used `python3 -m experiments.scale_associations --widths 512 1024 --sizes 96 192 --seeds 11 --encoders competitive`. Expanding from 512 to 1,024 feature cells increased held-out recall from 288/384 to 375/384 and early-sign recall from 4/8 to 8/8. The swap took 7 and 15 cycles respectively in this seed.
+An archived one-seed run at 192 signs used the now-obsolete command `python3 -m experiments.scale_associations --legacy --widths 512 1024 --sizes 96 192 --seeds 11 --encoders competitive`. Expanding from 512 to 1,024 feature cells increased held-out recall from 288/384 to 375/384 and early-sign recall from 4/8 to 8/8. The swap took 7 and 15 cycles respectively in this seed.
 
-`python3 -m experiments.scale_associations --wide` extends the competitive encoder sweep to 384 signs across three seeds. Inputs still activate one winner per pool, and probes use three active cells. The encoder learns from the full set of unlabelled training inputs before the sequential association lessons.
+The archived `python3 -m experiments.scale_associations --legacy --wide` command (obsolete; unavailable on this branch) extended the competitive encoder sweep to 384 signs across three seeds. Inputs activated one winner per pool, and probes used three active cells. The encoder learned from the full set of unlabelled training inputs before the sequential association lessons.
 
 | Feature cells | Held-out recall at 384 signs | Earliest four signs | Swap cycles by seed |
 | ---: | ---: | ---: | --- |
@@ -915,11 +1176,11 @@ An exploratory run at 192 signs used `python3 -m experiments.scale_associations 
 
 The wide runs update spiking cells, cells with residual charge or refractory state, and cells receiving drive. Fixed lateral inhibition uses shared target lists with a per-source exemption for its own word. That represents the same inhibitory connections with fewer stored entries. A 450-event check matched spikes and learned feature weights against the explicit circuit. The associative lattice at 4,096 features and 384 labels contains 6,016 neurons.
 
-A one-seed extension used `python3 -m experiments.scale_associations --widths 4096 8192 --sizes 384 768 --seeds 44 --encoders competitive`. At 768 signs, held-out recall rose from 1,488/1,536 to 1,522/1,536. The earliest four signs scored 8/8 in both runs, and the swap took 13 and 21 cycles respectively. The largest associative lattice had 12,032 neurons.
+An archived one-seed extension used the now-obsolete command `python3 -m experiments.scale_associations --legacy --widths 4096 8192 --sizes 384 768 --seeds 44 --encoders competitive`. At 768 signs, held-out recall rose from 1,488/1,536 to 1,522/1,536. The earliest four signs scored 8/8 in both runs, and the swap took 13 and 21 cycles respectively. The largest associative lattice had 12,032 neurons.
 
 ### Fixed-bank capacity at 4,096 feature cells
 
-Run `python3 -m experiments.scale_associations --fixed-bank`. Each seed fits one competitive encoder on the unlabelled training inputs for all 3,072 signs, freezes it, and teaches one association at a time. Checkpoint probes read the weights without updating them. The first four and most recent four signs are scored separately. The retention column counts the probes that passed after the first four lessons and still pass at the checkpoint. This separates observed forgetting from failures already present at the start.
+The archived `python3 -m experiments.scale_associations --legacy --fixed-bank` command is obsolete and unavailable on this branch. Each historical seed fit one competitive encoder on the unlabelled training inputs for all 3,072 signs, froze it, and taught one association at a time. Checkpoint probes read the weights without updating them. The first four and most recent four signs were scored separately. The retention column counts the probes that passed after the first four lessons and still passed at the checkpoint. This separates observed forgetting from failures already present at the start.
 
 | Signs taught | Held-out recall across three seeds | First four | Newest four |
 | ---: | ---: | ---: | ---: |
@@ -931,11 +1192,11 @@ Run `python3 -m experiments.scale_associations --fixed-bank`. Each seed fits one
 
 The first loss on the early panel appears between the 256 and 384 checkpoints. Every probe on that panel initially passed. At 3,072 signs, none of the three runs retained two fully recalled labels from the first four, the prerequisite for the swap test. The earlier wide sweep fitted the encoder on 384 signs. The 384-sign checkpoint here uses the encoder fitted on all 3,072.
 
-In a seed-11 control with assigned codes at the same width, fading protection first showed a loss on the early panel at the 1,024-sign checkpoint. At 3,072 signs it recalled 2,961/6,144 probes overall, 2/8 early probes, and 8/8 recent probes. Changing only the protection rule to permanent raised recall to 6,084/6,144 and retained all eight early probes, with a label swap taking 246 cycles. Reproduce with `--fixed-bank --encoders assigned --seeds 11`, adding `--permanent` for the second condition.
+In an archived seed-11 control with assigned codes at the same width, fading protection first showed a loss on the early panel at the 1,024-sign checkpoint. At 3,072 signs it recalled 2,961/6,144 probes overall, 2/8 early probes, and 8/8 recent probes. Changing only the protection rule to permanent raised recall to 6,084/6,144 and retained all eight early probes, with a label swap taking 246 cycles. The former `--fixed-bank`, `--encoders`, and `--permanent` command combination is no longer supported by the current `scale_associations` CLI, so this measurement cannot be rerun from this branch.
 
 ### Consolidate repeated experiences during sleep
 
-Run `python3 -m experiments.sleep_generalization`. Each wake episode contains coarse locations of seven shared or distinctive landmarks, transient clutter, and a later sensory event. The four layouts share common features and differ in where three landmarks sit. Across two sleep cycles, the model groups episodes by cue overlap without access to layout labels or later events during grouping. Each sleep batch is assigned against the existing prototypes before they are updated. New groups are built in canonical cue order and require each cue to match every other member. The model updates the summaries, builds the readout, and clears the episode buffer. This is an offline consolidation rule that installs synapses in the spiking simulator. It draws on the distinction between fast episode storage and gradual integration described in [McClelland, McNaughton, and O’Reilly](https://pubmed.ncbi.nlm.nih.gov/7624455/).
+Archived invocation (obsolete; the historical controller is unavailable on this branch): `python3 -m experiments.sleep_generalization --legacy`. Each wake episode contained coarse locations of seven shared or distinctive landmarks, transient clutter, and a later sensory event. The four layouts shared common features and differed in where three landmarks sat. Across two sleep cycles, the model grouped episodes by cue overlap without access to layout labels or later events during grouping. Each sleep batch was assigned against the existing prototypes before they were updated. New groups were built in canonical cue order and required each cue to match every other member. The model updated the summaries, built the readout, and cleared the episode buffer. This was an offline consolidation rule that installed synapses in the spiking simulator. It draws on the distinction between fast episode storage and gradual integration described in [McClelland, McNaughton, and O’Reilly](https://pubmed.ncbi.nlm.nih.gov/7624455/).
 
 At recall, frequent features shared by many prototypes get less input weight. Candidate prototypes compete through inhibitory relays. A prototype spike can reinstate its stable features and activate a neuron for a frequent later event. The API reports completion and prediction only when it observes a single prototype across the readout window. The benchmark controls the landmark vocabulary, spatial binning, grouping threshold, and readout wiring. It measures synthetic layout recognition.
 
@@ -952,7 +1213,7 @@ The circuit left all three shared-landmark-only probes quiet. It compressed 288 
 
 Nearest-episode retrieval using the same coarse features recovered the hidden landmark on 140/144 partial probes and predicted the event on 119/144. It also reinstated clutter on 144/144 probes. The consolidated circuit recovered the hidden landmark on 144/144, predicted the event on 144/144, and emitted no extra layout features in that test. Five additional seeds (`101 102 103 104 105`) reproduced 240/240 completion and prediction, with 0/240 correct predictions after the event shuffle.
 
-`python3 -m experiments.sleep_relearning` compares all six orders of an ambiguous three-episode batch and tests changes over repeated sleep cycles. Sleep separates the 60% firing threshold from the evidence it retains. When a prototype receives new observations, old feature counts, event counts, and the effective observation count fade together with a default half-life of 16 new episodes for that prototype. Very weak evidence is retired.
+The archived `python3 -m experiments.sleep_relearning --legacy` command is obsolete and unavailable on this branch. It compared all six orders of an ambiguous three-episode batch and tested changes over repeated sleep cycles. Sleep separated the 60% firing threshold from the evidence it retained. When a prototype received new observations, old feature counts, event counts, and the effective observation count faded together with a default half-life of 16 new episodes for that prototype. Very weak evidence was retired.
 
 - All six orders produced the same summaries. This verifies invariance to arrival order within a batch. The canonical grouping heuristic and the division into sleep batches can still affect which groups form.
 - A detail seen in 11 of 20 episodes stayed below the readout threshold, then became recallable after five further supporting episodes and one sleep cycle.
@@ -1081,7 +1342,7 @@ python3 -m experiments.intrinsic_plasticity --benchmark delayed-report \
   --budget 512 --seeds 59 61 67 \
   --treatments baseline modest greater adaptive adaptive-frozen \
   --include-fixed-infrastructure \
-  --output /tmp/intrinsic-delayed-report.json
+  --output intrinsic-delayed-report.json
 ```
 
 Use `--measure-memory` on a separate run for peak traced allocations. Each JSON record includes the treatment, seed, budget, frozen probe results, resource counters, and per-neuron initial and final threshold factors and spike counts.
@@ -1114,7 +1375,7 @@ The diagnostic restores thresholds and copies weights only in frozen counterfact
 ```sh
 python3 -m experiments.delayed_report_diagnostics --episodes 512 \
   --include-fixed-infrastructure \
-  --output /tmp/delayed-report-diagnostics-512.jsonl
+  --output delayed-report-diagnostics-512.jsonl
 ```
 
 ### Intrinsic plasticity with fixed relays
@@ -1169,7 +1430,7 @@ Fixed infrastructure retains its construction thresholds. The extended setup als
 
 The simple associative route still depends on its learned B→C links. Cutting those links removed all six indirect A→C recalls for each treatment. Delayed matching stayed near chance before and after reversal. In temporal context, clearing the state reduced every treatment to 144/288, and the small intact advantage showed no consistent improvement across treatments.
 
-Fixed variation affected action learning even when sign recognition remained intact. In the integrated navigation experiment, restoring all thresholds after training left seeds 11 and 22 at 12/32 under either fixed amplitude. A matched training control that varied just the motor thresholds reproduced 12/32 on both seeds. Varying only the eligible evidence cells scored 32/32 on both seeds. Frozen restoration also failed to recover the selective-memory and delayed-credit regressions on the failing seeds checked. The selective-memory gate still scores channel choice with its existing external reward bookkeeping, and the detour's cue latch is external scaffolding. These experiments measure the impact of intrinsic thresholds on the neural circuit within each existing protocol.
+Fixed variation affected action learning even when sign recognition remained intact. In the historical integrated navigation experiment, restoring all thresholds after training left seeds 11 and 22 at 12/32 under either fixed amplitude. A matched training control that varied just the motor thresholds reproduced 12/32 on both seeds. Varying only the eligible evidence cells scored 32/32 on both seeds. Frozen restoration also failed to recover the selective-memory and delayed-credit regressions on the failing seeds checked. The removed selective-memory gate scored channel choice with external reward bookkeeping, and the detour's cue latch was external scaffolding. These historical experiments measured the impact of intrinsic thresholds within those former protocols.
 
 All four treatments lost the same amount on return to the main room after 4,096 trials per room. Disconnecting communication after the initial room reduced joint success to 132/432 in every treatment. Delayed coordination trained with a 12-tick gap. At a 101-tick evaluation gap, cutting recurrence reduced return performance from 312/432 to 120/432 in every treatment. In two extended immediate-coordination runs with 12,000 trials per room, baseline and adaptive each scored 144/144 after first-room acquisition, 120/144 on return, and 120/144 in the annex.
 
@@ -1177,23 +1438,35 @@ The large benchmark used 16,384 instantiated neurons and two independent seeds. 
 
 Across the sweep, protected sleep-time adaptation preserved the established capabilities measured here. Scores on delayed matching and temporal context showed no reliable benefit, and the large run still forgot early signs. The results support the infrastructure constraint and do not yet demonstrate useful emergent specialisation.
 
-Run the sweep with the command below. Replace the benchmark name with `association`, `delayed-report`, `delayed-matching`, `temporal-context`, `room-and-communication`, `delayed-coordination`, `sign-retention`, `selective-memory`, `delayed-credit`, `reversal`, or `scale`. Each JSONL row records the seed, treatment, scores, elapsed time, and per-lattice counts of fixed, eligible, active, and changed neurons, as well as sleep updates and synaptic transmissions.
+The current `experiments.intrinsic_suite` choices, verified against its CLI,
+are `association`, `delayed-report`, `delayed-matching`, `temporal-context`,
+`room-and-communication`, `delayed-coordination`, and `reversal`. The four
+former suite benchmarks `sign-retention`, `selective-memory`, `delayed-credit`,
+and `scale` were removed because they depended on legacy task-specific
+circuits/scaffolds that are no longer in this branch. Their recorded scores
+above are historical only and cannot be reproduced by the current suite.
+Remaining suite choices also do not reproduce the deleted control paths.
+Each JSONL row records the seed, treatment, scores, elapsed time, and
+per-lattice counts of fixed, eligible, active, and changed neurons, as well as
+sleep updates and synaptic transmissions.
 
 ```sh
-python3 -m experiments.intrinsic_suite sign-retention \
+python3 -m experiments.intrinsic_suite delayed-report \
   --seeds 11 22 33 59 61 67 \
-  --output /tmp/intrinsic-sign-retention.jsonl
+  --output intrinsic-suite.jsonl
 ```
 
-For the motor-only training control use `sign-retention --seeds 11 22 --treatments modest --vary-only motors`, and use `--vary-only evidence` for the complementary control.
+This current runner accepts a benchmark name plus `--budget`, `--seeds`,
+`--treatments`, and required `--output`; the old `--vary-only` control option
+is not available.
 
 ### Preserve motor effector thresholds
 
 The motor-only training control reproduces the navigation regression while the evidence-only control preserves navigation. Motor cells are the final action interface. Several motor circuits use a construction threshold of 0.04 with a reward-plastic input weight floor of 0.04. When a floor-weight input is the only drive, a small positive shift can prevent the winning action from firing. A shift can change which actions receive credit during training even if restoring the original thresholds at evaluation has no effect on the resulting policy.
 
-The tested circuits now hold effector thresholds at their construction values. The existing action competition and reward updates on incoming synapses still operate. Evidence neurons, recurrent computational neurons, and reward-learning relays remain eligible for intrinsic changes. The explicit motor-only control can still vary effector thresholds to reproduce the earlier failure.
+The tested circuits now hold effector thresholds at their construction values. The existing action competition and reward updates on incoming synapses still operate. Evidence neurons, recurrent computational neurons, and reward-learning relays remain eligible for intrinsic changes. The explicit motor-only control described in the historical measurements is not exposed by the current suite CLI.
 
-The selective-memory, delayed-credit detour, and corridor fixture have no cells eligible for intrinsic threshold changes under this boundary. They still train their existing synapses and can verify behavioural compatibility. They provide no evidence for intrinsic specialisation. The updated map shows all 49 fixed cells in delayed report and the four eligible evidence cells. The older relay-only and unrestricted recordings remain selectable.
+In the historical sweep, the selective-memory, delayed-credit detour, and corridor fixture had no cells eligible for intrinsic threshold changes under this boundary. They still trained their existing synapses and could verify behavioural compatibility; they provided no evidence for intrinsic specialisation. The updated map showed all 49 fixed cells in delayed report and the four eligible evidence cells. The older relay-only and unrestricted recordings are preserved as measurements, but are not selectable through the current suite CLI.
 
 | Previously regressing frozen probe | Relay-only protection, ±2% | Relay-only protection, ±8% | Relays and effectors protected, either amplitude |
 | --- | ---: | ---: | ---: |

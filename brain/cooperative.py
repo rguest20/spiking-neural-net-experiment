@@ -8,7 +8,6 @@ from random import Random
 
 from .lattice import Position, SpikingLattice, SpikingNode
 from .motor import MotorController
-from .signal_memory import SignalMemory
 from .sleep_replay import LABILE_LIMIT, ReplayNode, ReplaySynapse
 
 
@@ -131,43 +130,18 @@ class CooperativeBrain:
         self.eligibility: dict[tuple[Position, Position], float] = {}
         self.dirty: set[tuple[Position, Position]] = set()
         self.decisions = self.sleeps = self.consolidations = 0
-        self.observed_updates = self.reward_updates = 0
+        self.reward_updates = 0
         self.curiosity_total = 0.0
         self.curiosity_outcomes = 0
-        self.witnessed_cues: frozenset[str] = frozenset()
-        self.environment_cues: frozenset[str] = frozenset()
-        self.incoming_activity: dict[str, float] = {}
         self.last_tied = self.last_quiet = False
         self.expectation = 0.0
         for menu in menus:
             self._add_receptor((menu, ()), menu)
 
-    def receive_signal(self, pulse: str | None):
-        """Advance the local input traces by one channel tick."""
-        for signal, level in tuple(self.incoming_activity.items()):
-            retained = level * 0.6
-            if retained >= 0.3:
-                self.incoming_activity[signal] = retained
-            else:
-                del self.incoming_activity[signal]
-        if pulse is not None:
-            self.incoming_activity[pulse] = 1.0
-
-    def sensed(self, features: frozenset[str]) -> frozenset[str]:
-        """Present input trace activity alongside the current scene."""
-        traces = {
-            f"{'heard' if level >= 0.9 else 'recent' if level >= 0.5 else 'fading'}:{signal}"
-            for signal, level in self.incoming_activity.items()
-        }
-        return features | self.environment_cues | self.witnessed_cues | traces
-
-    def receive_outcome(self, event: str):
-        self.environment_cues = frozenset({f"result:{event}"})
-
-    def reset_perception(self):
-        self.witnessed_cues = frozenset()
-        self.environment_cues = frozenset()
-        self.incoming_activity.clear()
+    def sense(self, features: frozenset[str], menu: tuple[str, ...], *, learn: bool) -> None:
+        """Present an observation without selecting an action."""
+        controller = self.controllers[menu]
+        controller._sense(self._encode(features, menu, grow=learn), learning=learn)
 
     def _encode(self, features, menu, *, grow):
         # Uniform first- and second-order sensory channels. No pair is picked
@@ -215,26 +189,15 @@ class CooperativeBrain:
         controller.eligibility.clear()
         return tagged
 
+    def _accumulate_eligibility(self, tagged):
+        self.eligibility = {edge: value * 0.82 for edge, value in self.eligibility.items()}
+        for edge, value in tagged.items():
+            retained = self.eligibility.get(edge, 0.0) if self.accumulation else 0.0
+            self.eligibility[edge] = max(-1.5, min(1.5, retained + value))
+
     def choose(self, features, menu, *, learn):
         controller = self.controllers[menu]
         controller._sense(self._encode(features, menu, grow=learn), learning=learn)
-        return self.motor_step(menu, learn=learn)
-
-    def choose_recalled_signal(self, features, menu, memory: SignalMemory, *, learn, read=True):
-        """Let a recurrent input compete alongside the current sensory marks."""
-        features = features.difference(memory.writers)
-        if learn:
-            context = sorted(features)
-            for pulse in memory.writers:
-                keys = [(pulse,)] + [tuple(sorted((pulse, mark))) for mark in context]
-                for key in keys:
-                    index = menu, key
-                    if index not in self.receptors:
-                        self._add_receptor(index, menu)
-                    for receptor in self._receptor_positions(self.receptors[index]):
-                        memory.connect_receptor(self.lattice, key, receptor)
-        sensory = self._encode(features, menu, grow=learn)
-        memory.read(self.lattice, features, sensory, enabled=read)
         return self.motor_step(menu, learn=learn)
 
     def motor_step(self, menu, *, learn):
@@ -305,10 +268,7 @@ class CooperativeBrain:
             if self.habituation:
                 for source in sources:
                     self.lattice.nodes[source].hits += 1
-            self.eligibility = {edge: value * 0.82 for edge, value in self.eligibility.items()}
-            for edge, value in self._remember(controller, sources, winner).items():
-                retained = self.eligibility.get(edge, 0.0) if self.accumulation else 0.0
-                self.eligibility[edge] = max(-1.5, min(1.5, retained + value))
+            self._accumulate_eligibility(self._remember(controller, sources, winner))
         return None if winner is None else menu[controller.motors.index(winner)]
 
     def _inactive_motor_currents(self, menu):
@@ -439,6 +399,14 @@ class CooperativeBrain:
                 self._adapt_terminal_bias(reward)
             self.eligibility.clear()
 
+    def cancel_pending_credit(self):
+        """Discard credit for an interrupted experience without inventing an outcome."""
+        self.eligibility.clear()
+
+    def reset_activity(self):
+        """Clear transient neural activity without changing learned synapses."""
+        self.lattice.reset_activity()
+
     def _adapt_terminal_bias(self, reward: float):
         activity = {}
         for (_, target), value in self.eligibility.items():
@@ -457,32 +425,9 @@ class CooperativeBrain:
                     change = rate * (share - 1 / size)
                     self.motor_bias[motor] = max(-size, min(size, self.motor_bias[motor] + change))
 
-    def observe_move(self, features, menu, action, event, reward, *, learn, terminal=True):
-        """Retain a visible action and consequence and credit the witnessed effector."""
-        self.witnessed_cues = (frozenset({f"saw:{action}", f"result:{event}"})
-                               if action in menu else frozenset())
-        if not self.witnessed_cues or not learn or (not reward and not self.prediction_error):
-            return False
-        controller = self.controllers[menu]
-        controller.eligibility.clear()
-        try:
-            controller.watch(self._encode(features, menu, grow=True), menu.index(action),
-                             learning=controller.sensory_learning)
-            if self.lattice.context_mode != "off":
-                self.lattice.tick(currents=self._context_motor_gate(menu))
-            if self.habituation:
-                for source, _ in controller.eligibility:
-                    self.lattice.nodes[source].hits += 1
-            credited = self._reward(controller.eligibility, reward, terminal=terminal)
-            self.observed_updates += credited
-            return credited
-        finally:
-            controller.eligibility.clear()
-
     def sleep(self):
         self.sleeps += 1
         self.eligibility.clear()
-        self.reset_perception()
         for source, target in sorted(self.dirty):
             link = self.lattice.nodes[source].links[target]
             if link.labile > link.stable:

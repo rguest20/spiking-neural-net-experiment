@@ -1,6 +1,30 @@
 # Game experiments
 
+> **Branch and evidence status:** This document preserves measurements from
+> earlier versions of the experiments. Results involving `SpikingChoice`,
+> `SleepLattice`, `recurrent_readout`, `SleepMemory`,
+> `ActionMemory`, `WakeVeto`, `PlanningBrain`, `CueGuide`, `ContextAttention`,
+> `InspectionPolicy`, prototype consolidation, external cue/working-memory
+> latches, or Python planning and feature selection are historical scaffolded
+> results. Those implementations and their legacy CLI modes have been removed
+> from this branch; the old measurements cannot be reproduced here and are not
+> evidence of capabilities acquired by the neural learner. Current
+> demonstrations use growing `SpikingBrain` instances with recurrent sensory
+> learning enabled by default, and sensory-only observations of witnessed
+> actions/outcomes; they assign no direct motor credit to a witnessed action.
+> Historical fixed-hash/direct-credit scores below are not current results.
+> See [FAILURE_MODES.md](FAILURE_MODES.md)
+> for the current shared-brain failures.
+
 Run the Python games from the repository root. Each seed controls the simulator and the agent's sampling. `--trace` prints selected observations, choices, and consequences.
+
+The ordinary game names run their shared-neural implementations. There is no
+`-legacy` game variant on this branch. The `-shared` names remain aliases;
+`all` runs each ordinary game once, not the aliases. Each standalone game
+starts a fresh brain unless supplied one programmatically; use
+[`experiments.fixed_lifetime`](experiments/fixed_lifetime.py) for a single
+fixed-size brain trained across multiple environments. The playground still
+uses one brain per agent.
 
 ```sh
 python3 -m experiments.games all --seeds 103 107 131 173
@@ -12,22 +36,29 @@ python3 -m experiments.games dungeon-shared --seeds 17 29 47
 python3 -m experiments.games adaptive-dungeon --seeds 17 --trace
 ```
 
-## Shared learning code
+## Removed historical learning controls
 
-The simulator presents sensory features, executes the agent's move, and returns its observed consequence. The agent can submit that experience to [SleepMemory](experiments/scaffolding/sleep.py). Non-neural experimental code consolidates cues and consequences into prototypes and builds a spiking readout. During play, firing and inhibition determine whether the prototype emits a remembered feature or a predicted outcome. A quiet prediction can mean that the cue failed to activate a unique prototype, or that the activated prototype lacks enough evidence for any one outcome.
-
-[ActionMemory](experiments/scaffolding/action_memory.py) gives each action its own `SleepMemory` in games that compare consequences. Two observations with identical scenery can therefore predict different outcomes for different actions. External Python scaffolding supplies exploration, action scoring, dungeon search, and the sleep schedule. Individual games start with fresh memory. The playground keeps each agent's learned weights across activities.
-
-[WakeVeto](experiments/scaffolding/wake_memory.py) records an executed action whose outcome contradicted its forecast and can suppress that action in the same context. It is a Python working-memory mechanism outside the spiking lattice. The dungeon uses the visible scene as context. Foraging uses the recalled prototype, so rain or a different site can still evoke the same veto.
+The former game controls used external Python memory, prototype
+consolidation, planning, feature selection and action policies alongside
+spiking readouts. They are described below only to preserve the scientific
+record; their source files and command variants are deleted. Their scores must
+not be attributed to the neural learner or treated as runnable baselines.
 
 ## Learn from demonstrations in the existing games
 
 ```sh
 python3 -m experiments.games.demonstrations all --seeds 1091 1093 1097 1103
-python3 -m experiments.games.demonstrations dungeon --seeds 1091 --trace
 ```
 
-All observers get zero self-practice. Tests use fresh scenery with learning frozen. Dungeon, foraging and inspection use `SleepMemory` to consolidate demonstrations in Python and use the resulting spiking circuits to recall cues or predicted transitions. The dungeon's route search and the inspection policy run in the existing Python scaffolding. The three-gate test uses synaptic updates in the motor controller. [Demonstration protocol](experiments/games/demonstrations.py)
+All observers get zero self-practice. Tests use fresh scenery with learning
+frozen. Historical dungeon, foraging and inspection controls used
+`SleepMemory`, Python planning and feature selection; the old three-gate
+protocol directly updated motor pathways. Those implementations and scores
+are archived. Current shared variants present witnessed actions and outcomes
+as sensory observations without direct motor credit.
+Demonstration commands run shared-neural variants; the `-shared` names remain
+aliases. The former legacy command variants, including `dungeon-legacy`, are
+not supported. `all` runs each shared observer once, with a fresh brain for each.
 
 ### Compose a dungeon route from watched clips
 
@@ -42,6 +73,33 @@ The demonstrator shows each clip six times, then the observer calls sleep once. 
 
 The original readout sometimes predicted that opening from the hallway would yield treasure. Raising its lowest threshold from 0.65 to 6.2 on development seeds 17 and 19 reduced those false matches. The table uses four other seeds with that threshold fixed. The separately demonstrated vault clip is shown before the key clip in each round. Their visible hallway state connects the two, so the planner can combine the learned steps without a demonstration of the full route. Hallway-only viewing gives it no demonstrated transition for the missing prerequisite. The experiment holds the map and red lock fixed.
 
+#### Shared-neural observation control
+
+```sh
+python3 -m experiments.games.demonstrations dungeon-shared --seeds 17 29 47 59 61 67
+```
+
+The current observer uses a growing `SpikingBrain`. It senses visible cues,
+the demonstrator's action and the observed outcome; it does not retain
+eligibility on the witnessed effector or directly credit that action. No
+transition table, route search or planner is supplied. The external
+demonstrator still follows the chosen clips, and a completed treasure clip
+provides an environmental outcome observation. Six repetitions use six
+sleeps. The node counts and scores below are **historical** results from a
+407-node fixed-hashed observer with direct observed-action credit. They are
+not reproducible results for the current observation-only implementation.
+
+On seeds 17, 29, 47, 59, 61 and 67, frozen courtyard wins out of 30 were
+2, 0, 0, 1, 0 and 1 after full-route demonstrations, versus zero in all
+untrained and random controls. Hallway-only training scored 30, 30, 30, 30,
+30 and 26/30 from the hallway, but at most 2/30 from the courtyard.
+Separate clips scored 21, 26, 30, 30, 23 and 16/30 from the hallway and
+0/30 from the courtyard. Untrained and random hallway controls scored 0/30
+on all seeds. Thus observing the suffix often trained a useful local policy,
+but the shared network did not reliably learn the full route or compose the
+separate clips. These are different protocols and observations from the
+historical planner, not a matched demonstration of equivalent capability.
+
 ### Watch a fallible forager
 
 The demonstrator always eats the safe species and sometimes eats toxic ones. The occasional-error condition tries each toxic patch with 25% probability. The biased condition tries one of the toxic species with 80% probability and the other with 25%. One observer records the visible consequence of each meal, while the other records the choice to eat or ignore at every patch. Both use the same 60% agreement threshold and 90 watched patches per seed. The frozen probe uses a fixed season and sites absent from the demonstrations.
@@ -55,19 +113,161 @@ The demonstrator always eats the safe species and sometimes eats toxic ones. The
 
 The imitation readout filtered out the occasional errors. The frequent bad habit passed its agreement threshold. Seeing sickness allowed the outcome learner to avoid it.
 
+The historical `foraging-shared` results below used a 402-node fixed-hashed
+lattice and direct outcome credit. In the current runner, observed meals and
+other witnessed actions/outcomes are sensory inputs only; ignoring reveals no
+food outcome. The separate imitation control that externally rewarded copied
+actions is not part of the current observation-only result. These historical
+scores are not current performance claims.
+The six outcome-trained observers ate all 48 safe patches; five ate no
+toxic patches and one ate eight under the occasional-error teacher. Under
+the biased teacher, all ate 48 safe and zero toxic. Biased imitation ate
+47-61 toxic patches. Random controls ate 18-28 safe and 47-57 toxic; untrained
+results varied considerably. These data show a narrow association between
+visible species marks and outcomes, not adaptation to new seasons or learned
+general reasoning.
+
 ### Learn where to inspect from watched outcomes
 
-The key associations come from watched attempts at plaques with agreeing cues. On conflicting plaques, a demonstrator tries a randomly chosen view or attempts a key immediately. The existing planner chooses its key from what it sees. `InspectionPolicy` records the observed view and terminal outcome and estimates success minus inspection cost. The control shuffles outcomes within the same visible mount and initial planning condition, keeping the actions and success totals. [Observation interface](experiments/scaffolding/inspection.py)
+The key associations come from watched attempts at plaques with agreeing cues. On conflicting plaques, a demonstrator tries a randomly chosen view or attempts a key immediately. The existing planner chooses its key from what it sees. `InspectionPolicy` records the observed view and terminal outcome and estimates success minus inspection cost. The control shuffles outcomes within the same visible mount and initial planning condition, keeping the actions and success totals. The historical observation interface was in the removed `experiments/scaffolding/inspection.py`.
 
 Across four seeds, the demonstrator opened 308/768 conflicting plaques. On 384 frozen probes, the outcome-trained observer chose the helpful view and opened the lock on 384/384. The shuffled control opened 139/384 and selected no helpful views. The mount types and layouts were familiar, with fresh visit clutter.
 
+The current `inspection-shared` observer senses witnessed views, actions and
+outcomes; it receives no direct motor credit for a witnessed action. The
+results below are **historical** measurements from 409-node fixed-hashed
+brains with observed-action eligibility and external inspection scaffolding.
+They are not results for the current growing observer. Each old brain watched
+96 visits and was evaluated on
+64 held-out visits. Across those seeds, frozen wins were 64, 64, 32, 61,
+50 and 64/64, versus 38, 33, 10, 11, 15 and 26 untrained and 27, 21, 21,
+22, 16 and 17 random. The observers inspected on 0, 0, 0, 5, 33 and 0
+probes, respectively. Removing visible sigil marks reduced wins to 37, 35,
+32, 32, 28 and 32; remounting gave 64, 64, 32, 61, 64 and 64. Familiar
+sigils are a strong shortcut, and the low inspection counts do not establish
+learned inspection strategy or spatial reasoning. A matched control shuffled
+terminal successes across the same demonstrated visits while retaining each
+inspection cost. It scored 32, 0, 30, 23, 32 and 55/64, respectively.
+
+### One observed lifetime
+
+Run `python3 -m experiments.observed_lifetime --seeds 17 29 47` for the
+current protocol. It uses a growing `SpikingBrain` with recurrent sensory
+learning enabled by default for the foraging, full-route dungeon and
+inspection demonstrations above. Both foraging-first and dungeon-first
+orders are tested; inspection comes last. Each phase uses the same budget as
+its standalone protocol and frozen probes follow every phase. This is
+observational practice, not self-directed game play. The environment
+supplies the demonstrators, scalar outcomes and scheduling; witnessed
+actions and outcomes are sensory inputs and receive no direct motor credit.
+Neural eligibility, reward updates and shared synapses are in the brain.
+
+#### Current migrated result: seed 17, dungeon first
+
+The default-budget run was
+`python3 -m experiments.observed_lifetime --seeds 17 --orders dungeon-first --modes off`.
+The shared brain grew from 20 to 5,080 nodes while observing 36 dungeon
+actions, 90 foraging demonstrations and 96 inspection demonstrations. The
+reported `changed_weights` count of 48,071 compares initial and final edge
+maps; it includes newly created or removed edges, not just modifications to
+pre-existing contacts.
+
+After all demonstrations, frozen dungeon probes timed out on 30/30 trials
+from each start. Foraging scored 82 sick, 40 energy and 22 ignored out of 144,
+compared with 96 sick and 48 energy before training. Inspection opened 8/32
+conflicting and 32/32 agreeing plaques, using 52 inspections; before training,
+it opened 0/64 and did not inspect. Removing the sigil yielded 8/32 conflicting
+and 19/32 agreeing openings, with 54 inspections. The run took 26.56 seconds
+and peaked at 113.56 MiB traced memory; these whole-run figures include clones
+and probes and overlap other work.
+
+This is one seed, not evidence of causal imitation or general capability.
+Observed actions and outcomes were sensory inputs only; no direct motor
+reward credit was applied.
+
+> **Historical measurements:** The results below used a fixed-hash,
+> 418-node shared brain. That setup has been replaced; these figures do not
+> describe or reproduce the current runnable protocol. No multi-seed results
+> for the current default are reported here.
+
+For seeds 17, 29 and 47, frozen foraging safe/toxic counts after all phases
+were 48/0, 48/8, 48/0 with foraging first and 48/0, 48/1, 48/0 with
+dungeon first, from 48 safe and 96 toxic probe patches. They matched the
+corresponding scores immediately after foraging, so those associations were
+retained through the later phases. Both dungeon starts scored 0/30 after
+the full-route demonstrations in all six runs: retention of a route was
+not demonstrated. Final inspection wins were 64, 64 and 32/64 in either
+order, with zero inspections; removing sigils reduced the first two seeds
+to 31-33/64 and left the third at 32/64. This is not evidence that the
+brain discovered when to inspect. A total of 1,893-1,920 plastic weights
+changed per run. Traced peaks of 7.70-7.96 MiB include evaluation copies;
+8.13-9.39 second wall times overlap other work and are not controlled
+performance measurements. Only three seeds and one final task order were
+tested, so broader retention and transfer remain open.
+
+For per-decision failure analysis, add `--diagnostics path/to/new-trace.jsonl`.
+Each JSONL record identifies the seed, mode, order, phase and frozen probe.
+Dungeon records contain the observations, actions, events, motor drives
+and final result (treasure, quiet or timeout) for each episode. Foraging records
+include each patch's action and event; `available_outcome` is a counterfactual
+evaluation label, not an observation supplied to the brain. Inspection records
+contain the observations and decisions before and after a look, the outcome and
+the evaluator's conflict and jam labels. The no-sigil ablation is logged separately.
+`net_motor_drive` is the lattice's input to each motor on its final tick;
+`relay_drive_tied` records a tie in the relay contribution before currents.
+Neither alone describes all influences on motor competition.
+Dungeon training records additionally show the demonstrated actions, eligible
+synapse counts and summed eligibility per motor after each action, followed by
+terminal reward and effective-weight changes on the eligible contacts. They
+exclude any changes to other contacts and later sleep consolidation.
+Traces are opt-in, may increase memory and execution time, and cannot overwrite
+an existing file. They do not provide additional training or feedback.
+In one seed-17 dungeon-first trace after the dungeon demonstrations, all
+30 courtyard and 30 hallway probes timed out. The courtyard probes
+recorded 102 `too_dark` events and only one `torch_taken` event; the hallway
+probes recorded 174 `too_dark` events and one `torch_taken` event. A
+representative courtyard path picked up the key, opened the door and repeatedly
+tried to open the treasure without a torch. These are event counts, not
+independent failures, and describe one seed; they suggest a failure to select
+the torch action, not a proven cause for it.
+Across seeds 17, 29 and 47 in dungeon-first order, all 180 frozen probes
+from both starts timed out after dungeon training. Hallway probes recorded
+1, 1 and 10 `torch_taken` events and 174, 180 and 120 `too_dark` events.
+In one seed-47 hallway episode, the brain took the torch and unlocked the
+door but repeatedly tried to open the treasure from the hallway instead of
+entering the vault. Thus missing the torch is not the only failure mode.
+In the first hallway probe after training, the net motor drives for `take` and
+`unlock` were 2.979 and 2.986, respectively; the brain chose `unlock`.
+For the first demonstrated full route, the final reward encountered 114
+eligible contacts, including contacts for all four demonstrated actions.
+This motivates examining credit assignment and shared sensory collisions,
+but does not by itself establish which caused the error.
+
+As an additional diagnostic, removing both unfamiliar scenery marks only during
+frozen dungeon probes, while retaining the same 418-node brains and training,
+still yielded 0/30 successes for both starts in all three seeds. In the hallway,
+torch-taken event counts fell from 1, 1 and 10 to zero, while `too_dark` counts
+rose from 174, 180 and 120 to 240 in each seed. This changes the input
+distribution and is not a clean isolation of hash collisions; it rules out
+neither interference nor other causes.
+
 ### Learn which gates to avoid from rejections alone
 
-```sh
-python3 -m experiments.games.demonstrations three-gates --seeds 1091 1093 1097 1103
-```
+The former `three-gates-legacy` command is obsolete; the current
+demonstration runner provides the shared-neural variant only.
 
-Each of three familiar cues has one accepting gate and two rejecting gates. The simulator assigns the accepting gates separately for each seed. The demonstrator always picks a rejecting gate. Each trained condition watches 72 attempts per seed and sees no successful attempt. In the outcome conditions a rejection weakens only the synapses from the active cue relay to the witnessed gate. The learner finishes sensing before its motor competition tick and makes no gate attempts during practice. Evaluation presents familiar cues with unfamiliar distractors. [Motor credit](brain/motor.py)
+Each of three familiar cues has one accepting gate and two rejecting gates.
+The simulator assigns the accepting gates separately for each seed; the
+demonstrator always picks a rejecting gate. The historical experiment watched
+72 attempts per seed and used rejection to weaken the synapses to a witnessed
+gate. The current path instead senses the demonstrated gate and rejection
+without motor credit. Evaluation uses familiar cues with unfamiliar
+distractors.
+
+The current demonstration path senses the witnessed gate and rejection as
+features; it does not weaken or credit a motor pathway for the demonstrated
+gate. The results below are archived measurements from the earlier direct
+motor-credit protocol.
 
 | Demonstrations | Correct | Chose a gate it watched fail for that cue |
 | --- | ---: | ---: |
@@ -78,12 +278,12 @@ Each of three familiar cues has one accepting gate and two rejecting gates. The 
 
 Seeing one failure repeatedly was enough to avoid that gate and left two viable alternatives. Showing both failures identified the remaining gate through elimination. This experiment tests choice among three actions with a fixed cue vocabulary and one accepting gate per cue.
 
-`three-gates-shared` uses an injectable `SpikingBrain` and its existing
-observational-credit interface. The standalone control uses 403 nodes and
-199 shared hashed sensory channels; no nodes are added during the experiment.
-The demonstrator, its attempted action and its rejection are external
-scaffolding. The imitation control explicitly rewards copying rejected
-actions rather than conveying an environmental outcome.
+`three-gates-shared` uses an injectable, organically growing `SpikingBrain`.
+Its current implementation presents the demonstrator, attempted action and
+rejection as sensory experience without motor credit. The node counts below
+come from the earlier 403-node fixed-hashed implementation and do not describe
+the current path. The historical imitation control externally rewarded
+copying rejected actions.
 
 On seeds 17, 29 and 47, frozen scores on 90 probes with unseen distractors
 were 33, 38 and 25 before training; random actions scored 32, 36 and 29.
@@ -189,7 +389,12 @@ actions won 81/240, and the untrained probes won 96/240. New marks and prize
 positions are sampled on every round. These results do not demonstrate
 neural memory for the peek.
 
-## Initial results
+## Historical scaffolded results
+
+The measurements in this section and the following historical-control
+sections were produced by the deleted Python planners, prototype memories,
+and policies described above. They are preserved as historical observations,
+not rerunnable controls or neural capabilities.
 
 Seeds `103 107 131 173` generate new practice and evaluation experiences. The worlds are small simulations with structured cues. The probes vary clutter, starting states, outcomes, or visibility within those worlds.
 
@@ -227,11 +432,11 @@ All direct choices in these trials found the prize. With three visible marks and
 
 ## Wakeful adaptation in the dungeon
 
-[PlanningBrain](experiments/scaffolding/planning.py) is an external experimental controller for prediction, planning, exploration, and feedback. The dungeon exposes the current sensory features and the result of the selected move. It supplies no lock label, correct key, or route to the controller. On feedback, the controller records the observed event and successor state for that action. During wake, the most recent observation overrides the consolidated forecast for the same state and action. This memory survives scene resets and expires at sleep. The transition table and search run in Python, and the consolidated readout uses spikes.
+The historical `PlanningBrain` was an external experimental controller for prediction, planning, exploration, and feedback. The dungeon exposed the current sensory features and the result of the selected move. It supplied no lock label, correct key, or route to the controller. On feedback, the controller recorded the observed event and successor state for that action. During wake, the most recent observation overrode the consolidated forecast for the same state and action. This memory survived scene resets and expired at sleep. The transition table and search ran in Python, and the consolidated readout used spikes. The implementation (`experiments/scaffolding/planning.py`) has been removed.
 
 The adaptive map adds a third key and consumes keys on successful unlocks. Either alternative can therefore lead to the same post-unlock state the brain learned in practice. Evaluation starts with a torch to keep that feature fixed across reversals. After 384 practice episodes with the red lock, each controller is evaluated on red → blue → red and red → amber → red under a 32-move limit per trial. The simulator changes the lock without a cue or a sleep call. The controls compare frozen planning, a wake veto, and a wake transition memory with random fallback. The repair policy searches for a reachable state where it can retest a failed action. It ranks states with a previously successful outcome first and otherwise favours nearby sensory matches. Repair targets come from the failed prediction, so the controller needs no rule about changing keys.
 
-The sign experiment uses one controller to learn during navigation. It starts with signs for red and blue and later encounters a new amber sign. [CueGuide](experiments/scaffolding/cue_guidance.py) associates visible marks with the action and state that actually opened the door. A sleep cycle consolidates the signs, and the subsequent probes check both older signs and the new one. If the visible marks evoke no unique learned target, the controller can spend one move to inspect the sign. A second probe includes distinctive marks in the initial view to check whether the controller can skip inspection.
+The sign experiment uses one controller to learn during navigation. It starts with signs for red and blue and later encounters a new amber sign. The historical `CueGuide` (`experiments/scaffolding/cue_guidance.py`, removed) associates visible marks with the action and state that actually opened the door. A sleep cycle consolidates the signs, and the subsequent probes check both older signs and the new one. If the visible marks evoke no unique learned target, the controller can spend one move to inspect the sign. A second probe includes distinctive marks in the initial view to check whether the controller can skip inspection.
 
 On seeds `239 241 251 257`, the repair policy opened both replacement locks before sleep (8/8). The frozen, veto, and wake-memory-only controls each won 0/8 on the changed lock. The repair policy also won 8/8 when the original lock returned. The first change took 2.5 unlock attempts on average and the return took 2.0. Both averaged 11 total moves.
 
@@ -239,14 +444,12 @@ The same brain opened the lock on the first attempt in all 24 learned-sign trial
 
 ## Two identical doors with different rules
 
-```sh
-python3 -m experiments.games context-doors --seeds 17 --trace
-python3 -m experiments.games context-doors --seeds 401 409 419 421 431 433 439 443
-```
+The historical `-legacy` game variant and its Python working-memory
+scaffolds are not present on this branch.
 
 In [Context Doors](experiments/games/context_doors.py), a sign with five arbitrary marks appears once at the start of a visit. After two to five blank corridor frames, the brain faces the same visible lock features at either door. Independent clutter accompanies the lock. There are three keys. The game permutes their roles per seed and sends only the sign features, the visible lock, and the result of trying a key. One door changes to a previously unused key after practice while visits to both doors remain interleaved.
 
-[PlanningBrain](experiments/scaffolding/planning.py) keeps the most recent sign for the current visit and uses it in both wake transition lookup and spiking recall. It clears the sign between visits while keeping learned outcomes. This is an external Python latch holding exact sign features. The corridor presents blank frames, so the experiment measures retention with no intervening task. The test uses five firing tiers up to 3.0 so the shared lock features can drive both prototypes without saturating the competition before the remembered sign arrives.
+The historical `PlanningBrain` (`experiments/scaffolding/planning.py`, removed) kept the most recent sign for the current visit and used it in both wake transition lookup and spiking recall. It cleared the sign between visits while keeping learned outcomes. This was an external Python latch holding exact sign features. The corridor presented blank frames, so the experiment measured retention with no intervening task. The test used five firing tiers up to 3.0 so the shared lock features could drive both prototypes without saturating the competition before the remembered sign arrived.
 
 After practice and sleep, the brain receives 16 interleaved visits per door with up to three attempts per visit and no consolidation between visits. At the next sleep, the replay condition replays the latest contradictory outcome 12 times for each affected context, state, and action. Each replay comes from an actual outcome held in the brain. All conditions run single-attempt probes after sleep without new feedback, so scores reflect consolidated memory. The wake-frozen control still collects observations for sleep.
 
@@ -272,14 +475,12 @@ decision, so these results do not establish memory for the earlier sign.
 
 ## Learn which sensory marks matter
 
-```sh
-python3 -m experiments.games distractors --seeds 17 --trace
-python3 -m experiments.games distractors --seeds 457 461 463 467 479 487 491 499
-```
+The historical `-legacy` game variants and their Python feature-selection
+scaffolds are not present on this branch.
 
 The [distractor experiments](experiments/games/distractors.py) extend the identical-door and scripted-partner tasks. Each early sign contains stable marks, a misleading group that usually agrees with the true setting, and random marks. More random marks arrive after the sign leaves view. One of those late marks is unique to the visit. All groups use the same sensory token format. During practice the misleading group agrees with the true setting on 80% of door visits and 90% of partner visits. A separate control sees agreement on every practice visit.
 
-[ContextAttention](experiments/scaffolding/context_attention.py) compares the success rate for the same action when a mark is present or absent. It measures how much that distinction reduces squared prediction error, pooling across actions. During the first sleep, it keeps features that reach 80% of the strongest gain, requiring at least 12 observations on both sides of each split used in the score. It then consolidates the original outcomes using the selected features. The mask stays fixed for the rest of the run. The selection and wake memory are external Python code, and the filtered cues drive the spiking recall.
+The historical `ContextAttention` (`experiments/scaffolding/context_attention.py`, removed) compared success rates for the same action when a mark was present or absent. It measured how much that distinction reduced squared prediction error, pooling across actions. During the first sleep, it kept features that reached 80% of the strongest gain, requiring at least 12 observations on both sides of each split used in the score. It then consolidated the original outcomes using the selected features. The mask stayed fixed for the rest of the run. Selection and wake memory were external Python code, and filtered cues drove the spiking recall.
 
 The probes first preserve the practice correlation, then reverse the misleading cue while keeping the actual rules intact. Neither probe supplies feedback. Later, feedback resumes and the simulator changes the rule for one door or swaps the partner's responses. The final probes freeze feedback again after consolidation.
 
@@ -306,14 +507,12 @@ learned.
 
 ## Learn when and where to inspect
 
-```sh
-python3 -m experiments.games inspection --seeds 17 --trace
-python3 -m experiments.games inspection --seeds 503 509 521 523 541 547 557 563
-```
+The historical `-legacy` game variants and their Python inspection policy
+are not present on this branch.
 
 In the [inspection game](experiments/games/inspection.py), a plaque displays an engraved sign and a decal. Those marks always agree during practice with the locks. After that first sleep, some decals contradict the engraving. The brain can choose a key immediately or spend one move looking from the left, right, or rim. One view shows the engraving, one shows the decal, and the other shows both again. The helpful view depends on the plaque mount. The simulator supplies the visible mount, the offered actions and costs, each resulting view, and the final lock event.
 
-[InspectionPolicy](experiments/scaffolding/inspection.py) learns from the terminal result. External Python code groups outcomes by the visible mount, whether spiking recall found a plan, and which inspection was chosen, including the option to go straight to the lock. It estimates the chance of opening from observed successes and chooses the option with the highest estimated success minus its cost. During practice, 30% of choices sample an option randomly. The key associations remain frozen after their initial consolidation. Spiking recall interprets the new view, while the external policy makes the inspection decision.
+The historical `InspectionPolicy` (`experiments/scaffolding/inspection.py`, removed) learned from the terminal result. External Python code grouped outcomes by the visible mount, whether spiking recall found a plan, and which inspection was chosen, including the option to go straight to the lock. It estimated the chance of opening from observed successes and chose the option with the highest estimated success minus its cost. During practice, 30% of choices sampled an option randomly. The key associations remained frozen after their initial consolidation. Spiking recall interpreted the new view, while the external policy made the inspection decision.
 
 Evaluation uses the same visits and a budget of one optional inspection and one unlock attempt for each controller. An opening earns one point and an inspection normally costs 0.20. The random control chooses a random view when spiking recall supplies no plan. The immediate control uses the ordinary planner and its fallback. A price probe raises the inspection cost to 0.85. The controller trained for 288 visits on key associations and 1,024 visits on inspection choices.
 
@@ -340,19 +539,18 @@ and 47, all 64 frozen visits opened after 240 practice visits, but the
 policies inspected only 0, 0 and 8 times. The engraving and decal have
 distinct stable marks, so the marks themselves permit direct discrimination;
 the score does not establish a learned inspection strategy. It also remained
-64/64 after remounting. The legacy policy uses substantially more practice and
-is not an equivalent control.
+64/64 after remounting. The historical policy used substantially more
+practice and was not an equivalent control; that implementation and its CLI
+variant have been removed.
 
 ## Transfer inspection to unfamiliar layouts
 
-```sh
-python3 -m experiments.games inspection-transfer --seeds 17 --trace
-python3 -m experiments.games inspection-transfer --seeds 601 607 613 617 619 631 641 643 647 653 659 661
-```
+The historical `-legacy` game variant and its Python transfer prior are not
+present on this branch.
 
 [The transfer experiment](experiments/games/inspection_transfer.py) generates 30 combinations of plaque seat, bevel, and recess depth. These measurements determine the aperture position. The camera closest to that position shows the engraving. The farthest shows the decal, and the third shows both. Paint and trim vary independently across all geometries. Each seed reserves 10 entire geometry combinations, with all their paint and trim variants, for evaluation. The brain sees the sensory features and outcomes of its actions. The camera rule remains inside the simulator.
 
-All controllers use the same consolidated key associations. The three learned controllers take randomly chosen inspection actions during practice with the 20 training geometries. At sleep, [InspectionTransfer](experiments/scaffolding/inspection_transfer.py) builds a prior over inspection outcomes using experience from similar sensory profiles. One version uses all visible features for similarity. The other uses [ContextAttention](experiments/scaffolding/context_attention.py) to select features that predict whether a given inspection helps. The prior has the weight of two observations. New feedback updates the exact mount's estimate during wake and can outweigh the prior. The prior remains fixed during held-out visits, so adaptation on one held-out mount cannot change the prior for another.
+All historical controllers used the same consolidated key associations. The three learned controllers took randomly chosen inspection actions during practice with the 20 training geometries. At sleep, the removed `InspectionTransfer` (`experiments/scaffolding/inspection_transfer.py`) built a prior over inspection outcomes using experience from similar sensory profiles. One version used all visible features for similarity. The other used the removed `ContextAttention` (`experiments/scaffolding/context_attention.py`) to select features that predicted whether a given inspection helped. The prior had the weight of two observations. New feedback updated the exact mount's estimate during wake and could outweigh the prior. The prior remained fixed during held-out visits, so adaptation on one held-out mount could not change the prior for another.
 
 The first probe freezes feedback on the held-out mounts. The same controllers then receive feedback with a budget of four visits per mount and again at twelve total visits per mount. Evaluation freezes feedback at each checkpoint. A successful opening earns one point and an inspection costs 0.20. Each visit permits at most one inspection and one unlock attempt.
 
@@ -365,26 +563,31 @@ The first probe freezes feedback on the held-out mounts. The same controllers th
 
 The table shows first-try openings and net points per visit across the twelve seeds. Before feedback, the learned filter used 816 inspections and the all-feature version used 900. That saved enough inspection cost to give the learned filter a higher net score despite six fewer openings. After local practice the all-feature version had the higher score. When recall was quiet, the feature selector kept seat observations across all seeds and bevel observations on three seeds. It discarded depth, paint, and trim. Depth affects the helpful angle through its interaction with bevel, so a marginal relevance filter can discard a useful feature. When the held-out cues agreed, all controllers opened 960/960 locks with zero inspections.
 
-`inspection-transfer-shared` uses the same environment without the external
-selector, transfer prior or planner. Its standalone default uses 423 nodes
-with fixed hashed sensory channels. With seeds 17, 29 and 47 and 320 training
-visits, each scored 160/160 on held-out geometry before rehearsal; they
+`inspection-transfer-shared` now defaults to an organically growing
+`SpikingBrain`; fixed injected brains remain possible for controlled
+experiments. The scores below are **historical** results from a 423-node
+fixed-hashed implementation. With seeds 17, 29 and 47 and 320 training
+visits, each scored 160/160 on held-out geometry before rehearsal and
 inspected 80, 80 and 0 times. Because the same distinguishable sigil marks
-appear across geometries, the scores can be achieved without learning the
-geometry-to-view relationship. After held-out rehearsal, familiar-mount
-scores were 318/320, 317/320 and 320/320. These are not comparable to the
-legacy control's training budget or evidence of geometric reasoning.
+appear across geometries, those scores could be achieved without learning
+the geometry-to-view relationship. After held-out rehearsal, familiar-mount
+scores were 318/320, 317/320 and 320/320. They are not results for the current
+growing default or evidence of geometric reasoning.
 
 ## Relational and delayed comparison games
 
 ```sh
-python3 -m experiments.relational_games --seeds 17 19 23 --episodes 512 --learner spiking
-python3 -m experiments.relational_games --game matching two-trait --seeds 17 19 23 --comparison-cues --learner spiking
-python3 -m experiments.relational_games --game delayed --seeds 17 19 23 --delay 2 --learner spiking
-python3 -m experiments.relational_games --game matching delayed --seeds 17 29 --episodes 1000
+python3 -m experiments.relational_games --game matching delayed --seeds 17 19 23 --episodes 512 --delay 2
 ```
 
-[These experiments](experiments/relational_games.py) use raw observations and scalar feedback; the hidden rules are used only to sample, reward, and score. The default shared brain persists across selected games per seed. `--learner spiking` reproduces the historical experiments below with a fresh circuit per game and seed. Frozen evaluation includes a pre-game and random-action control. The optional `--comparison-cues` supplies externally computed same/different signals to paired games as a control, not as evidence of neural comparison.
+[These experiments](experiments/relational_games.py) use raw traveler traits
+and scalar outcome feedback; the hidden relations are used only to sample,
+reward and score. The current CLI uses one organically growing `SpikingBrain`
+per seed across selected games. It does not expose `--learner spiking` or
+`--comparison-cues`. Older independent-circuit and externally supplied
+same/different-cue results below are historical controls, not evidence that
+the current brain has learned relational comparison. Frozen evaluation
+includes pre-game and random-action controls.
 
 - **Matching:** choose whether a hidden trait is the same across two travelers. Practice and evaluation contain equal numbers of matches and mismatches.
 - **Two-trait:** choose whether both hidden traits match. Each pool is balanced between both matching and at least one differing.
@@ -393,7 +596,20 @@ python3 -m experiments.relational_games --game matching delayed --seeds 17 29 --
 
 The paired games sample balanced hidden relation rows using the Rule Crossing simulator. Practice and held-out **full traveler pairs** are disjoint, including reversed order, but individual trait values and their combinations may overlap. Swapped probes reverse held-out travelers. They do not establish transfer to new trait values or new hidden rules.
 
-The historical delayed control uses a separate feed-forward circuit without recurrence. The shared brain instead attaches an engineered recurrent reservoir to the same lattice and presents both raw symbols through the same sensory channels, suppressing motors during presentation. It resets between trials, not between the two observations. Its first-value sensitivity reports the number of second symbols for which changing the first symbol changes the frozen action, with exploration RNG controlled. This is an output probe, not proof of an internal memory representation. A missing motor spike counts as incorrect. Practice scores are split by class because the number of distinct practice pairs differs between classes.
+The former `rule_crossing` `RuleBrain` table learner depended on removed
+`SleepMemory` and has been deleted, along with `--learner table`. The old
+relational comparison controls also supplied precomputed same/different
+features; the current environment encodes each traveler's raw traits and
+does not provide those relations as sensory cues.
+
+Historical delayed-control scores used a hand-wired feed-forward circuit;
+the legacy delayed-study chain and engineered reservoir are retired. The
+current delayed path presents both raw symbols to the shared brain, suppresses
+motors during presentation and preserves the recurrent context between the
+two observations. First-value sensitivity is an output probe, not proof of an
+internal memory representation. The old results below are not reproducible
+from this branch. A missing motor spike counts as incorrect. Practice scores
+were split by class because the number of distinct practice pairs differed.
 
 With 1,000 trials each for matching and then delayed matching on seeds 17 and
 29, the shared brain scored 27/64 and 39/64 on held-out raw matching pairs;
@@ -423,12 +639,16 @@ In the reversal game, the switched rule scored 99/192 immediately after the swit
 
 ### Fixed recurrent connections
 
-```sh
-python3 -m experiments.recurrent_memory --seeds 101 103 107 109 113 127 --episodes 2048 --delay 2
-python3 -m experiments.recurrent_memory --seeds 101 103 107 109 113 127 --episodes 2048 --delay 5
-```
+> **Historical, not reproducible from this branch:** The dedicated delayed-study
+> runners described in this and the following sections were retired, including
+> `recurrent_memory`, `reward_recurrence`, `context_adaptation`,
+> `sensory_plasticity`, `learning_diagnostics`, `three_mechanisms`,
+> `post_outcome`, and `temporal_memory`. The measurements below are preserved
+> as historical evidence only. Their commands and experiment modules are not
+> available here, and these results are not evidence of current neural
+> capabilities.
 
-The [recurrent experiment](experiments/recurrent_memory.py) tests whether activity from the first input can persist and support delayed matching. It uses the same delayed-game split, raw sensory cells, reward schedule, hidden and motor populations, initial sensory-to-hidden and motor weights, and trial budget for both conditions. The recurrent condition adds sparse, randomly chosen, fixed signed connections between hidden neurons. The wiring does not depend on symbol identity or the matching rule. Only motor links learn from reward; the recurrent connections do not learn. The post-training ablation temporarily zeros those links and repeats the frozen held-out probe.
+The former recurrent experiment tested whether activity from the first input could persist and support delayed matching. It used the same delayed-game split, raw sensory cells, reward schedule, hidden and motor populations, initial sensory-to-hidden and motor weights, and trial budget for both conditions. The recurrent condition added sparse, randomly chosen, fixed signed connections between hidden neurons. The wiring did not depend on symbol identity or the matching rule. Only motor links learned from reward; the recurrent connections did not learn. The post-training ablation temporarily zeroed those links and repeated the frozen held-out probe.
 
 For each first symbol, the activity probe records hidden spikes immediately before the second observation. The table counts symbols producing at least one hidden spike; distinct spike patterns are also reported by the command. This does not measure subthreshold potentials, nor does it prove the retained activity is used to compare inputs. Each seed has only eight held-out pairs, so these results remain exploratory.
 
@@ -443,14 +663,9 @@ At two ticks, each recurrent circuit produced 12 distinct pre-second spike patte
 
 ### Reward-modulated recurrent plasticity
 
-```sh
-python3 -m experiments.reward_recurrence --seeds 281 283 293 307 311 313 --episodes 2048 --delay 2
-python3 -m experiments.reward_recurrence --seeds 281 283 293 307 311 313 --episodes 2048 --delay 5
-```
+The historical reward-trace lattice (`brain/reward_plasticity.py`) tracked recent presynaptic spikes and postsynaptic spikes on existing recurrent links. Each trace decayed by 0.8 per tick and was capped at one. Positive reward increased an eligible link's magnitude; negative reward decreased it, at rate 0.01, with fixed polarity and magnitude bounded by one. This was a general local co-activity rule; it did not calculate whether symbols matched. Updates were applied in batches of 16 trials, including the final partial batch.
 
-The [reward-trace lattice](brain/reward_plasticity.py) tracks recent presynaptic spikes and postsynaptic spikes on existing recurrent links. Each trace decays by 0.8 per tick and is capped at one. Positive reward increases an eligible link's magnitude; negative reward decreases it, at rate 0.01, with fixed polarity and magnitude bounded by one. This is a general local co-activity rule; it does not calculate whether symbols match. Updates are applied in batches of 16 trials, including the final partial batch.
-
-The [experiment](experiments/reward_recurrence.py) compares identical initial circuits and input schedules with fixed recurrent weights, actual reward-gated recurrent weights, and rewards shuffled across each batch before updating recurrent weights. Motor links receive actual reward online in all conditions. Each condition generates its own rewards from its own actions, so the shuffled control preserves its batch's reward counts but is not a replay of another condition's feedback. The game supplies only raw symbols and outcomes.
+The former experiment compared identical initial circuits and input schedules with fixed recurrent weights, actual reward-gated recurrent weights, and rewards shuffled across each batch before updating recurrent weights. Motor links received actual reward online in all conditions. Each condition generated its own rewards from its own actions, so the shuffled control preserved its batch's reward counts but was not a replay of another condition's feedback. The game supplied only raw symbols and outcomes.
 
 Frozen probes include held-out pairs, reversed order, and post-training recurrent-link ablation. A diagnostic varies the first symbol while holding the second fixed and counts how many second symbols produce different hidden spike patterns immediately after the second input. This external diagnostic does not train the circuit or establish that a comparison was learned.
 
@@ -469,14 +684,9 @@ The reward-gated rule changed synapses but did not outperform the controls on he
 
 ### Activity-dependent neuronal context
 
-```sh
-python3 -m experiments.context_adaptation --seeds 331 337 347 349 353 359 --episodes 2048 --delay 2
-python3 -m experiments.context_adaptation --seeds 331 337 347 349 353 359 --episodes 2048 --delay 5
-```
+In the historical opt-in node mechanism (`brain/lattice.py`), each spike added 0.5 to that node's adaptation state. At every tick, including refractory ticks, the state decayed by a factor of 0.8; values below 0.000001 were cleared. The state increased the firing threshold, temporarily changing how the node responded to subsequent drive. It depended only on the node's own spikes, not symbol identities, match labels, or game rules.
 
-In the opt-in [node mechanism](brain/lattice.py), each spike adds 0.5 to that node's adaptation state. At every tick, including refractory ticks, the state decays by a factor of 0.8; values below 0.000001 are cleared. The state increases the firing threshold, temporarily changing how the node responds to subsequent drive. It depends only on the node's own spikes, not symbol identities, match labels, or game rules. Adaptation is disabled by default; activity reset clears it except for explicitly preserved nodes.
-
-The [experiment](experiments/context_adaptation.py) applies adaptation to hidden nodes of the fixed recurrent circuit. Its fixed-threshold control has identical initial wiring and weights, the same raw input and trial schedule, and the same motor-learning budget. Feedback is an external outcome signal; only motor links learn from it. The threshold state is neural activity, not an external comparison. The ablation sets the adaptation rate to zero while running a reset, frozen held-out probe after training, then restores it. It changes inference dynamics, not the previously learned motor weights.
+The former experiment applied adaptation to hidden nodes of the fixed recurrent circuit. Its fixed-threshold control had identical initial wiring and weights, the same raw input and trial schedule, and the same motor-learning budget. Feedback was an external outcome signal; only motor links learned from it. The threshold state was neural activity, not an external comparison. The ablation set the adaptation rate to zero while running a reset, frozen held-out probe after training, then restored it. It changed inference dynamics, not the previously learned motor weights.
 
 | Blank ticks | Condition | Untrained | Random | Held-out | Reversed order | Adaptation ablated |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
@@ -491,12 +701,7 @@ These are exploratory results from six seeds and eight held-out unordered pairs 
 
 ### Reward-modulated sensory connections
 
-```sh
-python3 -m experiments.sensory_plasticity --seeds 367 373 379 383 389 397 --episodes 2048 --delay 2
-python3 -m experiments.sensory_plasticity --seeds 367 373 379 383 389 397 --episodes 2048 --delay 5
-```
-
-The [experiment](experiments/sensory_plasticity.py) tests whether fixed sensory-to-hidden connections limit delayed matching. For each seed it compares fixed sensory weights, reward-modulated weights, and rewards shuffled across each batch, both with and without the activity-dependent threshold mechanism above. Conditions start with identical sensory, recurrent, and motor weights and use the same presentation schedule and 2,048-trial budget. Each condition generates its own rewards through its actions, so feedback can differ between conditions. The shuffled control reassigns its own rewards within each batch; motor connections still receive actual rewards in every condition.
+The former experiment tested whether fixed sensory-to-hidden connections limited delayed matching. For each seed it compared fixed sensory weights, reward-modulated weights, and rewards shuffled across each batch, both with and without the activity-dependent threshold mechanism above. Conditions started with identical sensory, recurrent, and motor weights and used the same presentation schedule and 2,048-trial budget. Each condition generated its own rewards through its actions, so feedback could differ between conditions. The shuffled control reassigned its own rewards within each batch; motor connections still received actual rewards in every condition.
 
 The sensory learning rule reuses [reward eligibility](brain/reward_plasticity.py): local presynaptic and postsynaptic spikes create decaying traces, and scalar outcome reward adjusts eligible weights in batches of 16. It does not receive a match label, symbol comparison, or inferred rule. The sensory links have their original initial range of 0.25–1.25, so this experiment sets the generic magnitude bound to 1.25 instead of the existing default of 1.0; initial weights are not rescaled. Fixed recurrent links remain unchanged. The environment generates raw observations and scores actions; it does not supply a solution to the network.
 
@@ -523,14 +728,7 @@ This particular local learning rule did not establish reliable matching or show 
 
 ### Investigating delayed matching
 
-The [diagnostic runner](experiments/learning_diagnostics.py) instruments the existing delayed-matching experiment. It does not feed its measurements or comparisons back into the network. Training, exploration, motor learning, and reward-trace updates follow the preceding experiment. Probes reset activity between trials, freeze learning, and preserve the training random generator. The runner emits JSON lines at zero, 512, and 2,048 training trials.
-
-```sh
-python3 -m experiments.learning_diagnostics --seeds 401 409 419 421 431 433 --delay 2
-python3 -m experiments.learning_diagnostics --seeds 401 409 419 421 431 433 --delay 5
-python3 -m experiments.learning_diagnostics --seeds 443 449 457 461 463 467 --delay 2
-python3 -m experiments.learning_diagnostics --seeds 443 449 457 461 463 467 --delay 2 --pulse-boost 64
-```
+The retired diagnostic runner instrumented the delayed-matching experiment without feeding its measurements or comparisons back into the network. Training, exploration, motor learning, and reward-trace updates followed the preceding experiment. Probes reset activity between trials, froze learning, and preserved the training random generator. It emitted JSON lines at zero, 512, and 2,048 training trials.
 
 #### Reward credit and hidden activity
 
@@ -565,20 +763,13 @@ These findings are specific to this circuit, the tested reward rule, and small h
 
 ### Local credit, exploration, and inhibitory readout
 
-The [experiment](experiments/three_mechanisms.py) tests three opt-in mechanisms, separately and together. All are disabled by default in the underlying APIs:
+The retired experiment tested three opt-in mechanisms, separately and together:
 
 - [Reward eligibility](brain/reward_plasticity.py) can normalize the tracked incoming traces **per postsynaptic neuron** by dividing each by the larger of one and their sum. This caps total eligible credit per target without checking input identities or outcomes. The same rule applies to positive and negative rewards.
 - [Motor exploration](brain/motor.py) can select a randomly ordered motor that is not refractory and add current to the existing random exploration pulse. This experiment uses an additional current of 64. The network still integrates the drive and runs motor competition; no action is selected from a game rule. If all motors are refractory, no pulse is issued. Different circuits may need different current and a selected motor is not guaranteed to fire.
 - Motor feedback can include eligible inhibitory links. Positive reward reduces inhibition of the selected motor; negative reward increases it, without reversing link polarity. The experiment randomly gives one quarter of hidden sources inhibitory links to both motors. This assignment is independent of symbol identities and outcomes. Recurrent links retain their prior random signs, so this is not a Dale's-law biological model.
 
 The preliminary six-seed run exposed that stronger pulses could still target refractory motors; the available-motor option was added before testing fresh seeds. The fixed-threshold experiment compares all eight combinations, plus fixed sensory weights and shuffled-reward controls. Conditions share initial sensory and recurrent weights, input schedules, and training budgets; inhibitory conditions deliberately change motor-link signs. Each condition generates its own rewards. Only the environment determines success. Frozen evaluation uses eight held-out unordered pairs per seed, reversed-order probes, and inhibitory-link ablation; the same symbols also appear in practice.
-
-```sh
-python3 -m experiments.three_mechanisms --seeds 523 541 547 557 563 569 --delay 2
-python3 -m experiments.three_mechanisms --seeds 523 541 547 557 563 569 --delay 5
-python3 -m experiments.three_mechanisms --seeds 577 587 593 599 601 607 --adaptation --delay 2 --conditions 'balance=0,explore=0,inhibit=0' 'balance=1,explore=0,inhibit=0' 'balance=0,explore=1,inhibit=0' 'balance=0,explore=0,inhibit=1' 'balance=1,explore=1,inhibit=1' fixed-sensory shuffled-combined
-python3 -m experiments.three_mechanisms --seeds 577 587 593 599 601 607 --adaptation --delay 5 --conditions 'balance=0,explore=0,inhibit=0' 'balance=1,explore=0,inhibit=0' 'balance=0,explore=1,inhibit=0' 'balance=0,explore=0,inhibit=1' 'balance=1,explore=1,inhibit=1' fixed-sensory shuffled-combined
-```
 
 In the table, each cell is held-out correct / reversed-order correct / held-out abstentions, out of 48. Random actions scored 18/48 at both delays. Untrained held-out scores were 15/48, except for inhibitory circuits at five ticks, which scored 13/48.
 
@@ -618,11 +809,7 @@ The local balancing and exploration mechanisms addressed their measured failure 
 
 ### Post-outcome neural time
 
-```sh
-python3 -m experiments.post_outcome --seeds 601 607 613 617 --checkpoints 0 512 2048
-```
-
-The [experiment](experiments/post_outcome.py) tests a limited prerequisite for reflection: continued neural activity after an outcome. It uses the two-tick delayed-matching task with fixed recurrent connections, normalized sensory eligibility, and stronger exploration. The environment samples raw symbol pairs, evaluates the action and returns its scalar outcome. No comparisons, inferred hypotheses, correct actions, or replay are supplied to the circuit.
+The retired experiment tested a limited prerequisite for reflection: continued neural activity after an outcome. It used the two-tick delayed-matching task with fixed recurrent connections, normalized sensory eligibility, and stronger exploration. The environment sampled raw symbol pairs, evaluated the action and returned its scalar outcome. No comparisons, inferred hypotheses, correct actions, or replay were supplied to the circuit.
 
 Each condition starts from the same circuit and presentation schedule per seed. Two additional fixed, randomly wired sensory neurons can signal the observed positive or negative outcome. They are present in every circuit and are used only during the post-outcome window. The motor links receive the actual reward immediately in every condition. Sensory eligibility is sampled either immediately or after four ticks and used for reward updates in batches of 16:
 
@@ -661,12 +848,7 @@ The opt-in [temporal lattice](brain/temporal_plasticity.py) extends the existing
 
 Both use local neural activity and the existing scalar outcome, without a rule, inferred comparison, or externally selected action. The existing reward-credit rule still assigns feedback to eligible sensory connections without proving that each contributed to the choice. Thus it can stabilise irrelevant or incorrect connections. Facilitation here applies only to sensory-to-hidden connections; recurrent connections are fixed, while motor connections still learn from actual outcome feedback. The original APIs and experiments do not enable these mechanisms by default.
 
-```sh
-python3 -m experiments.temporal_memory --seeds 631 641 643 647 --episodes 2048 --delays 2 10
-python3 -m experiments.temporal_memory --seeds 631 641 643 647 --episodes 0 --delays 2 5 10 20 40 --conditions control short
-```
-
-The runner crosses facilitation on/off with stability on/off using the same initial wiring, training schedule, and budget for each condition. Each circuit gets 2,048 trials of the original delayed-matching task, 2,048 of a reversed outcome rule, and 2,048 after the original rule returns. Conditions generate their own outcomes from their own actions. Frozen checkpoints score disjoint held-out pairs, their swapped order, and practice pairs; all symbols also appear in practice. A missing motor spike is incorrect under either rule. These are exploratory repeated probes, not a separate untouched final set.
+The retired runner crossed facilitation on/off with stability on/off using the same initial wiring, training schedule, and budget for each condition. Each circuit got 2,048 trials of the original delayed-matching task, 2,048 of a reversed outcome rule, and 2,048 after the original rule returned. Conditions generated their own outcomes from their own actions. Frozen checkpoints scored disjoint held-out pairs, their swapped order, and practice pairs; all symbols also appeared in practice. A missing motor spike was incorrect under either rule. These were exploratory repeated probes, not a separate untouched final set.
 
 The memory diagnostic presents every ordered symbol pair with learning frozen, then repeats the same presentation while clearing **only** facilitation immediately before the second symbol. It counts changed hidden spike patterns and motor actions, with motor randomness matched. These pairs include practice and held-out examples, so this is an ablation of a neural mechanism, not a generalisation score. Both presentations of a symbol use the same sensory neuron: facilitation naturally favours repeated use of that neuron, an architectural inductive bias. It does not show learned comparison between separate sensory channels, unseen symbols, or simultaneous travelers in relational XOR. There is no replay or learned choice about what to remember.
 
@@ -706,7 +888,17 @@ python3 -m experiments.games.delayed_report
 python3 -m experiments.games.delayed_report --seeds 107 118 129 156 203 305 --delays 12 31 101
 ```
 
-The game shows a synthetic sign for one tick, waits, and gives the same go cue for either response. The sign's learned associations drive its word neuron and a fixed synapse to a three-cell ring. A spike circulates in the ring, and every phase can drive a readout neuron when the go sensor also fires. Two motor synapses start with equal weights at each readout and learn a randomly assigned response from scalar feedback. The runner presents pixels and go cues, resets activity at trial boundaries, scores motor outcomes, and observes spikes for diagnostics. It never reissues a recognized word as sensory input. [Circuit wiring](brain/recurrent_readout.py) · [Game protocol](experiments/games/delayed_report.py)
+The current runner presents a synthetic sign and a later report cue to a
+growing `SpikingBrain` with recurrent context. It learns the randomized
+reporting mapping from scalar environmental outcomes; it has no separate
+hand-wired ring or `recurrent_readout` implementation. The former
+`brain/recurrent_readout.py` circuit has been removed. [Current game
+protocol](experiments/games/delayed_report.py)
+
+> **Historical measurements:** The following protocol, ring-circuit
+> descriptions and score table are from the removed hand-wired
+> `recurrent_readout` version. They are retained as history and are not
+> reproducible results for the current runner.
 
 Each phase teaches two picture-to-word associations with supplied labels, then trains actions for 128 reward trials. The second pair shares a pixel with the first pair and gets its own action mapping. The old signs receive no refresher training. Evaluation freezes weights and uses a held-out pair of pixels for each sign, four unseen clutter pixels, and delays beyond the training range of zero to four extra ticks. A one-pixel distractor from the other sign arrives after the original sign. The alternative condition presents a full competing sign instead. The scoring counts abstention as an incorrect response.
 
@@ -838,11 +1030,12 @@ The guard is calibrated to the existing supervised sign circuit, where the paire
 
 Two independent brains share a lobby, a foraging grove, a key vault and an inspection bench. Each has its own lattice, synapses, eligibility, initialization, exploration RNG and sleep clock. A sees the grove species and bench pair. B sees the vault rune. The agents exchange the same four initially arbitrary tokens. They can also remain silent. The simulator delivers the public result of an action and the shared reward at these cooperative stations. An opt-in prisoners-choice station instead supplies individual points.
 
-Each agent now defaults to a `SpikingBrain` with shared sensory relays across
-its action menus. Add `--legacy-brain` to reproduce the historical
-menu-isolated cooperative-controller results below. `experiments.games all`
-still runs the other historical games with their own controllers; it does not
-transfer one brain between them.
+Each agent defaults to a `SpikingBrain` with shared sensory relays across
+its action menus. The former menu-isolated cooperative controller and its
+`--legacy-brain` option have been removed; historical results below are not
+reproducible from this branch. `experiments.games all` runs the shared-neural
+standalone games with fresh brains; it does not transfer one brain between
+them.
 
 ```sh
 python3 -m experiments.games playground --seeds 17 29 --trace
@@ -850,21 +1043,22 @@ python3 -m experiments.games playground --seeds 17 29 --station-only
 python3 -m experiments.games playground --seeds 17 29 --condition controls --stranger-swap --different-rules
 python3 -m experiments.games playground --seeds 47 59 --condition controls --stranger-swap
 python3 -m experiments.games playground --seeds 47 59 --stranger-swap --different-rules
-python3 -m experiments.games playground --seeds 17 29 47 59 --raw-traits
-python3 -m experiments.games playground --seeds 17 29 47 59 --intrinsic
 python3 -m experiments.games all --seeds 17 --rounds 40
 ```
+
+Traveler traits are sensory inputs by default; `--raw-traits` is not a
+supported current CLI option. Historical invocations using that flag are not
+runnable as written.
 
 | Option | Effect |
 | --- | --- |
 | `--rounds N` | 1,200 training turns per seed by default. A turn is one lobby negotiation or one activity (one prisoner round when enabled). Failed attempts and sleep turns advance the clock. |
 | `--warmup-rounds N` | Zero by default. Before free play, the same pair practices in rotating blocks of 15 activities per enabled station, without lobby entry or depletion. Sleeping turns advance the same clock but do not count as practice; with the default three stations, 450 activities give each 150. The grove uses its initial rule during practice. |
-| `--basic-training [N]` | Opt-in fixed curriculum before free choice; bare flag uses 150. Public station practice gives each agent N attempts, followed by N private attempts per station, N raw bench attempts and N partner-introduction attempts: 11N practice turns, plus sleep interruptions. Enabling prisoners choice adds N three-round matches, making 14N practice turns. Cannot combine with staged warmup, frozen-only runs or station-only runs. |
+| `--basic-training [N]` | Opt-in fixed curriculum before free choice; bare flag uses 150. `BASIC_TRAINING_STAGES` has public and private stages for each of three stations plus partner introduction (six station-stage allocations + N introduction = 7N nominal attempts). Public stages alternate actors and therefore take 2N simulator turns per station; the current scheduler runs 10N curriculum turns total before sleep interruptions. Enabling prisoners choice adds N three-round matches (3N rounds). Cannot combine with staged warmup, frozen-only runs or station-only runs. |
 | `--depletion-turns N` | A depleted station recovers after 12 lobby turns by default; this can be changed independently of practice. |
 | `--signal-ticks N` | Three simultaneous, two-way channel ticks per turn by default. Set one tick to test a single exchange with input traces still available across turns. |
 | `--protocol original` | Use one simultaneous exchange in the lobby and one signal from the agent with the private cue at each station. The two-way conversation stays the default. |
 | `--plasticity MODE` | Selects the cooperative learner's credit-assignment rules. Experimental modes include `symmetric`, `covariance`, `value` and `precision-aversive`. Value plasticity requires action-centered credit. |
-| `--legacy-brain` | Use the historical menu-isolated cooperative controller instead of the default shared-relay brain. |
 | `--rewards SCHEME` | `task-outcome` (default) makes entry neutral and charges 0.20 for a missed safe patch. `legacy` restores the +0.25 entry reward and neutral misses. `neutral-entry` and `missed-harvest` isolate one change each. |
 | `--spotlight` | One awake agent sees a private cue highlighting a randomly chosen ready station. A productive completion at a cooperative station earns a shared +0.25 bonus; prisoner points remain unchanged. |
 | `--prisoners-choice` | Add a fourth station with three-round simultaneous cooperate/betray matches and individual points. Disabled by default. Match payoffs receive no spotlight or legacy intrinsic bonus. |
@@ -874,14 +1068,17 @@ python3 -m experiments.games all --seeds 17 --rounds 40
 | `--sleep-every N --sleep-turns N --sleep-offsets A B` | Every 16 turns by default, first at turn 16 for A and turn 8 for B. Sleep lasts two turns. A period of zero disables sleep. |
 | `--stranger-swap --recovery-rounds N --rules-seed N` | Train independent pairs under shared rules from seed 910. Clone and exchange partners, adapt for 1,200 turns by default, then repeat with the reunited originals. |
 | `--different-rules` | Also exchange partners trained with their original per-seed world rules. Each stranger pair plays under A's rules. |
-| `--raw-traits` | Give the inspector the hair, eyes, feet and clothes of both travelers. The simulator scores hair equality. The sensory stream contains each traveler's traits and position. |
-| `--intrinsic` | Add up to 0.16 to terminal feedback from the agent's own absolute reward prediction error. The reward metrics continue to use environmental reward. |
-| `--curiosity MODE` | `none` (default), `novelty`, or `progress` applies an experimental local relay signal during terminal credit. Cannot be combined with the legacy `--intrinsic` bonus. |
+| `--curiosity MODE` | `none` (default), `novelty`, or `progress` applies an experimental local signal through brain plasticity during terminal credit. |
 | `--credit MODE` | `relay` (default) shares predictions across a relay's motor contacts. `action` puts separate reward and curiosity predictors on each contact and enables prediction-error credit. |
 | `--exploration MODE` | `standard` (default) uses 0.22 of the drive spread as a temperature floor. `broad` uses 0.5. `homeostatic` adds learned motor-rate inhibition. `terminal-homeostatic` and `reward-homeostatic` adapt inhibition from terminal outcomes. `leaky-homeostatic` discounts old motor inhibition. `local-homeostatic` stores that inhibition on the active contacts. Frozen evaluation uses learned inhibition and disables exploration noise and adaptation. |
 | `--frozen` | Skip practice and use fixed weights throughout the run. Normal training already includes frozen probes and channel ablations. Seeded ordering resolves exact tied motor drives. |
 | `--station-only` | Practice each station with a fresh pair and no lobby or depletion. Cooperative trials retain the legacy shortcut omitting sleep occupancy. Prisoner practice uses the real clock and pauses/resumes matches; N counts played prisoner rounds, excluding sleep interruptions. |
 | `--trace` | Show sample observations at signaling and commitment, token deliveries, actions, consequences, feedback and sleep. Each agent receives only its own observations. |
+
+The old `--intrinsic` external prediction-error bonus is not supported. Its
+historical measurements are identified below and are not current CLI results.
+The supported `--curiosity` modes remain local brain-plasticity signals, not
+an external reward bonus.
 
 ### Prisoners choice: declarations and competing individual objectives
 
@@ -1163,7 +1360,12 @@ a quiet alteration of these baseline payoffs.
 
 - [Spiking policy](brain/cooperative.py). Raw marks and all co-present pairs activate fixed sensory pathways with no outcome-based feature selection. Relays excite the available motor pool, where the lattice selects a spike through competition. One pool handles signals throughout the playground. The non-signaling pools correspond to the effectors available for that interaction. Reward changes the eligible synapses through a normalized local update. Earlier firing remains eligible at a discount of 0.82 per later decision, allowing a station outcome to affect its preceding lobby choices and signal.
 - [Environment](experiments/games/playground.py). On each conversation tick, both agents select their emissions before either sees that tick's delivery. Each agent receives pulses through its own input channel. The current task cues remain available during the exchange and the brain can respond to recent pulses. Entry is neutral under the default rewards. The station result supplies the activity reward. Mismatches, attempts to enter the same depleted station, and attempts to enter while the partner sleeps still cost 0.25. Six successful cooperative outcomes deplete a station for twelve subsequent lobby turns. Correctly ignoring a toxic patch counts toward the six and earns zero food reward. The environment publicly indicates when a partner is asleep. The awake agent can still signal, wait or attempt entry. Sleep that starts before a station activity interrupts that entry.
-- [Motor eligibility](brain/motor.py) tags the chosen effector and can tag a witnessed effector. After a physical move, the observer can credit its own equivalent effector using its own view of the scene. A matching lobby commitment already credits both agents' own actions. Each awake brain also receives the public outcome directly and carries it into its next decision, including when witnessing is disabled. Agents receive their own private cues and the tokens delivered by the configured channel.
+- [Motor eligibility](brain/motor.py) tags an agent's own chosen effector;
+  witnessed effectors are not tagged or directly credited. A matching lobby
+  commitment credits the agents' own actions. Each awake brain also senses the
+  public outcome for its next decision, including when witnessing is disabled.
+  Agents receive their own private cues and the tokens delivered by the
+  configured channel.
 - [Synaptic consolidation](brain/sleep_replay.py) supplies labile and stable contacts and experience-dependent weakening. At sleep, the brain walks its own recently changed contacts and consolidates labile gains. The scheduler and changed-contact queue are simulator and Python bookkeeping. This is local synaptic consolidation without assembly replay, prototype clustering or structural pruning. The contacts keep a small positive floor. Existing `ActionMemory`, `SleepMemory`, `PlanningBrain`, `ContextAttention`, wake veto and surprise replay were reviewed. The playground uses motor eligibility and synaptic consolidation for the learning path. Relay encoding and effector menus are designed parts of the architecture.
 - [Controls and probes](experiments/games/playground_report.py). Practice uses Gumbel noise in the motor competition. The base temperature decays from 0.32 to a floor of 0.065, with a floor relative to the current drive spread to retain exploration when weights diverge. Unknown contacts start near a neutral weight, and positive or negative reinforcement shifts motor drive. Frozen probes disable the noise and weight updates. Explicit silence is a firing motor action. A tied drive and a quiet motor readout have their own counts. The shuffled channel resamples from each recipient's previous transmitted-token frequencies and preserves silence.
 - Staged practice is an externally scheduled experimental control, not an acquired station preference. It retains each agent's separate weights, eligibility, exploration stream and sleep schedule. Practice is interrupted when either agent sleeps; free play resumes on the same clock. A schedule with no shared awake time is rejected. Frozen post-warmup probes use the initial grove rule, and final probes use the reversed rule; directional ablations do not train either brain.
@@ -1222,7 +1424,12 @@ Matched-rule swaps hold both the safe species and vault mapping fixed while neur
 
 No pair met the all-station recovery criterion. The matched-rule collapse was consistent with incompatible station preferences in the lobby. Fresh seed 47 retained 24/24 balanced bench performance after reunion despite losing access to it through lobby coordination. The different-rule trials also yielded zero recovered pairs. Their initial stranger lobby results were 0/152 for each development pair and 76/76 for each fresh pair. Seeds 17 and 29 happened to share a vault permutation and differed in their second grove rule. Seeds 47 and 59 differed in both. Transfer remained poorly sampled because both of those stranger pairs stayed with the grove.
 
-Raw-trait bench probes yielded 48/96, the same accuracy as the comparison-cue bench in the four corresponding normal runs. This supplies no evidence of relational learning. The optional prediction-error bonus yielded two successful switches while the previous station remained ready across four runs, compared with 28 in normal play. It gave no evidence of improved exploration or of deliberate departure from predictable activities.
+Raw-trait bench probes yielded 48/96, the same accuracy as the comparison-cue
+bench in four historical runs. This supplies no evidence of relational
+learning. In an earlier protocol, the now-removed external prediction-error
+bonus yielded two successful switches while the previous station remained
+ready across four runs, compared with 28 in normal play. This old result does
+not describe a current option or establish deliberate exploration.
 
 The two-seed normal trace took roughly 1.7 seconds, isolated evaluation roughly 1 second, and each cohort's controls and swaps roughly 7–10 seconds in the local Python 3.14 environment. The complete unit suite passed 79 tests. The next experiment can use staged exposure to every activity as an explicit control, then freeze the same pair in free play. That would test whether the integrated lattice can retain conventions that this lobby rarely lets it practice.
 
@@ -1230,9 +1437,20 @@ The two-seed normal trace took roughly 1.7 seconds, isolated evaluation roughly 
 
 This experiment used the channels from before multi-tick conversation.
 
-After both lobby commitments are made, each awake agent sees the partner's commitment and the public result. At an activity, the signaller sees the partner use a key, sort the travelers or choose to eat or ignore the patch. The observer learns from the signed public reward and retains the observed action and public outcome for its next turn. Observation uses the observer's own sensory context. In the grove, an ignored patch appears as `ignored` regardless of whether it was safe. Disconnecting the token channel still permits seeing public moves.
+After both lobby commitments are made, each awake agent can sense the
+partner's commitment and public result. At an activity, the observer sees a
+key, gate or eat/ignore action and its visible outcome. Current witnessed
+actions and outcomes are sensory inputs only; no direct motor credit is
+assigned to the observed effector. In the grove, an ignored patch appears as
+`ignored` regardless of whether it was safe. Disconnecting the token channel
+still permits seeing public moves.
 
-The `no-observation` control removes these cues and the corresponding observational synaptic updates. It keeps ordinary token delivery, direct reward, and credit for the observer's own actions. Frozen masking removes the latest witnessed action and outcome while retaining the same scene, received token and seeded motor ordering. This tests whether those observations changed a commitment. The balanced station probes start without a preceding witnessed move.
+The `no-observation` control removes these sensory cues. It keeps ordinary
+token delivery, environmental feedback and credit for the agent's own
+actions. Frozen masking removes the latest witnessed action and outcome while
+retaining the same scene, received token and seeded motor ordering. The tables
+below are historical results from the earlier direct observed-action-credit
+path; they do not measure the current sensory-only observation protocol.
 
 ```sh
 python3 -m experiments.games playground --seeds 17 29 47 59 --trace
@@ -1271,7 +1489,7 @@ In the first conversation runs, both isolated vault pairs achieved 24/36 with bo
 | --- | --- |
 | 1–3 · Runner, architecture and environment | `playground` runs standalone and through `all`. Both agents keep independent lattices, plasticity, brain-owned input traces, exploration streams and sleep state while switching stations. |
 | 4–8 · Channel, lobby and stations | The original protocol reproduces the station information roles and one-way signal path. The current conversation protocol supports replies in both directions without changing who can see the private scene. Grove reversal, all lobby outcomes, six-success depletion, twelve-turn recovery, vault permutations, balanced bench probes and raw traits are covered. |
-| 9–11 · Learning, sleep and switching | Motor eligibility learns from own moves and watched results. Both hear public outcomes even with witnessing off. Only the learning agents modify weights. Fixed asynchronous sleep and local labile/stable consolidation are implemented. Saturation-triggered sleep is optional and unevaluated in this playground. Station switching and the optional prediction-error bonus are measured separately. |
+| 9–11 · Learning, sleep and switching | Motor eligibility learns from each agent's own moves. Watched actions/outcomes are sensory observations, with no direct motor credit. Both agents hear public outcomes even with witnessing off. Local labile/stable consolidation remains; the removed external `--intrinsic` bonus is not a current feature. Supported `--curiosity` modes operate through local brain plasticity. |
 | 12–13 · Controls and swaps | Normal and mutual are the same experiment. Disconnected, shuffled, observation-off, stable partner and uniform random have matched seeds. Matched-rule and different-rule swaps clone the original brains. The latter deterministically advances a world seed if adjacent partners would have identical rules. Frozen compatibility and lexicons are measured before and after adaptation, including reunion. |
 | 14–15 · Diagnostics | The report includes a lobby lexicon grouped by public readiness, station lexicons, ties, silence, causal substitutions, station coverage, reward per turn, sleep activity, growth and pruning counts. A candidate contextual token must be selective across activities for the same agent and pass a station-level signal sensitivity check. That criterion identifies candidates for testing. |
 | 16–17 · CLI and tests | The trace shows private cues as diagnostics, each emission, delivery, move, outcome, reward and sleep. Tests cover timing, privacy, direct shared outcomes, depletion, recovery, freeze, observation and swap isolation. |
@@ -1285,8 +1503,6 @@ python3 -m experiments.games playground --seeds 17 29 --protocol original --trac
 python3 -m experiments.games playground --seeds 17 29 --station-only
 python3 -m experiments.games playground --seeds 17 29 --condition controls --stranger-swap --different-rules
 python3 -m experiments.games playground --seeds 47 59 --condition controls --stranger-swap --different-rules
-python3 -m experiments.games playground --seeds 17 29 47 59 --raw-traits
-python3 -m experiments.games playground --seeds 17 29 47 59 --intrinsic
 python3 -m experiments.games all --seeds 17 --rounds 40
 python3 -m unittest discover -s tests
 ```
@@ -1457,7 +1673,16 @@ The next comparison holds the environment, rewards, sleep, exploration and budge
 
 The planned comparison uses 1,800 staged activities (600 per station), 3,600 free-play turns, spotlight and 24-turn depletion. Development seeds are 17 and 29; seeds 71 and 83 are held out from the choice of mechanisms and budget. Run all four variants on both cohorts without selecting seeds or tuning on the held-out results. Compare the same pair's frozen held-out station performance against `mute-a`, `mute-b`, disconnected and shuffled channels; measure fixed-ready spotlight substitution and capture, depletion attempts, visits, untrained performance, and old-rule retention. Repeat training with disconnected channels and include random-policy controls. Results are descriptive, not a significance test, and longer staged practice is explicitly externally scheduled.
 
-As a separate harder-input follow-up, compare `combined` with `aversive` (selected from development observations) using the same four seeds and budget with `--raw-traits`. The bench then supplies the two travelers' raw traits, not their equality; the existing neural encoding represents all single marks and co-present pairs. This measures learning under harder sensory input from the start, not transfer from the original bench or generalisation to unseen task rules.
+> **Historical, not runnable as written:** The harder-input follow-up used the
+> removed `--raw-traits` option. The current CLI supplies raw traveler traits
+> by default, so that old invocation does not reproduce a separate condition.
+> Its results are retained as historical measurements, not current evidence.
+
+The former follow-up compared `combined` with `aversive` using the same four
+seeds and budget. The bench supplied both travelers' raw traits, not their
+equality; the neural encoding represented single marks and co-present pairs.
+This tested learning under harder sensory input from the start, not transfer
+from the original bench or generalisation to unseen task rules.
 
 After inspecting the first two cohorts, a separate confirmation compares only `combined` and `aversive` on playground seeds 97, 109, 127 and 131, with the same staged and free-play budgets. This is a new-seed confirmation of a selected variant, not additional blinded evidence for the other variants.
 
@@ -1486,7 +1711,11 @@ In the selected-variant confirmation, all four new-seed aversive pairs scored 36
 
 The aversive pairs captured 127/384 fixed-ready spotlight offers, both with the trained channel intact and with it disconnected; token substitution changed 0/384 listener commitments. Independently disconnected-trained pairs captured 88/384, but different trained policies are a confound. Competitive seed 71 showed 48/96 listener substitutions changing commitment, yet capture was 30/96 both intact and disconnected. Neither observation establishes useful lobby signaling.
 
-In the harder raw-traits follow-up, both combined and aversive pairs scored 45/96 at the frozen bench, versus 48/96 for their disconnected ablations. The aversive seed 17 did score 36/36 on the new-rule grove, versus 12/36 disconnected, but the four-pair result does not establish reliable raw-trait comparison or transfer.
+In the historical harder-input follow-up, both combined and aversive pairs
+scored 45/96 at the frozen bench, versus 48/96 for their disconnected
+ablations. The aversive seed 17 scored 36/36 on the new-rule grove, versus
+12/36 disconnected, but the four-pair result does not establish reliable
+raw-trait comparison or transfer.
 
 Under the separately scheduled reversal control, all four aversive pairs reached 36/36 on the new grove rule after 1,800 additional activities (600 per station), with vault 24–36/36 and bench 24/24; disconnecting reduced these to 12/36, 12/36 and 12/24 respectively. Two reached 36/36 on the new grove by the 900-activity checkpoint; seeds 29 and 71 did so by 1,800. The prior grove rule then scored 12/36 in every pair. The frozen probes provide no distinguishing seasonal cue, so the two contradictory rules cannot both be correct for the same observation; this old-rule loss is not by itself evidence of a general catastrophic-forgetting defect. The other station conventions remained above chance. Under combined plasticity only seed 71 reached 36/36 on the new grove, and only one pair had above-chance vault accuracy after 1,800 further activities.
 
@@ -1512,7 +1741,6 @@ for mode in combined aversive competitive aversive-competitive; do
 done
 python3 -m experiments.games playground --seeds 17 29 71 83 --warmup-rounds 1800 --rounds 3600 --plasticity combined --spotlight --depletion-turns 24 --condition random
 for mode in combined aversive; do
-  python3 -m experiments.games playground --seeds 17 29 71 83 --warmup-rounds 1800 --rounds 3600 --plasticity "$mode" --spotlight --depletion-turns 24 --raw-traits
   python3 -m experiments.games playground --seeds 97 109 127 131 --warmup-rounds 1800 --rounds 3600 --plasticity "$mode" --spotlight --depletion-turns 24
 done
 ```
@@ -1572,15 +1800,16 @@ The choice and outcome prediction use the existing spiking policy, but these pre
 The [choice experiment](experiments/games/curiosity.py) provides three arbitrarily labeled locations: a familiar activity always pays +1, a learnable activity pays +1 or -1 according to a binary cue and action, and a noisy activity pays an independent random +1 or -1. Location labels and the learnable action mapping are randomized from each seed. The brain receives only observations and scalar outcomes, not the location categories or correct action. Equal-exposure runs force the schedule and omit lobby decisions; free-choice runs let the brain choose a location. Both use `aversive` plasticity and no sleep. Held-out probes freeze learning and replace training clutter. The external experiment labels activities and computes accuracy only for evaluation.
 
 ```sh
-python3 -m experiments.games.curiosity --seeds 17 29 47 59 71 83 97 109 --episodes 1800 --transfer-rounds 300 --schedule free --legacy-brain
-python3 -m experiments.games.curiosity --seeds 17 29 47 59 71 83 97 109 --episodes 1800 --transfer-rounds 300 --schedule balanced --legacy-brain
+# Current shared-brain protocol; it does not reproduce the archived scores below.
+python3 -m experiments.games.curiosity --seeds 17 29 47 59 71 83 97 109 --episodes 1800 --transfer-rounds 300 --schedule free
+python3 -m experiments.games.curiosity --seeds 17 29 47 59 71 83 97 109 --episodes 1800 --transfer-rounds 300 --schedule balanced
 ```
 
-The historical results below used the menu-isolated controller. The runner now
-defaults to `SpikingBrain`, accepts a caller-supplied shared brain with matching
-configuration, and retains that original controller through `--legacy-brain`.
-Fresh transfer controls use the same configured architecture, but do not
-reproduce an injected brain's earlier experiences or all of its wiring.
+The historical results below used the menu-isolated controller and are not
+reproduced by the commands above: the current runner uses `SpikingBrain` and no
+longer exposes that controller or the `--legacy-brain` switch. Fresh transfer
+controls use the same configured architecture, but do not reproduce an
+injected brain's earlier experiences or all of its wiring.
 
 With balanced exposure, seeds 17, 29, 47 and 59, 1,800 episodes and 300
 transfer rounds, shared and legacy controllers both scored 8/8 on each
@@ -1691,7 +1920,7 @@ The subsequent implementation pass adds opt-in, general-purpose mechanisms while
 - `--credit action` stores separate intermediate/terminal reward predictions, curiosity predictions and fast/slow error traces on each source-to-motor synapse. The same sensory relay can therefore learn different reward statistics for different motor outputs. These are local analog synaptic fields, not a separately demonstrated spiking critic or an environment rule table.
 - `--exploration broad` increases the relative Gumbel temperature floor from 0.22 to 0.5 times the drive spread for every effector. It introduces neither a preferred action nor shared randomness. On a deterministic 1,000-choice diagnostic with one strong and two weak motors, weak choices increased from 22 to 205.
 - `--plasticity symmetric` gives positive feedback the same unhabituated, normalized direct update budget that aversive feedback already gives negative outcomes. It retains existing prediction-error credit, habituation and consolidation. A frequent contact given 75% positive outcomes collapsed near the labile floor under aversive credit; the symmetric variant retained weight above 0.2 and still weakened under sustained negative feedback. This is a scripted plasticity control, not a cognitive benchmark result.
-- `--plasticity covariance` uses signed eligibility: presynaptic relay activity tags each motor's firing minus its local exponentially averaged firing rate (rate 0.02). The average starts uniformly, updates only during learning, and stays separate for each contact. Reward-centered credit strengthens correlated firing and weakens anticorrelated contacts. This variant uses relay-centered reward prediction and accumulated eligibility but omits hit-based habituation; it rejects `--credit action`, which would remove the action/reward covariance being measured. Witnessed actions retain the existing positive observational-credit path and must be controlled separately.
+- `--plasticity covariance` uses signed eligibility: presynaptic relay activity tags each motor's firing minus its local exponentially averaged firing rate (rate 0.02). The average starts uniformly, updates only during learning, and stays separate for each contact. Reward-centered credit strengthens correlated firing and weakens anticorrelated contacts. This variant uses relay-centered reward prediction and accumulated eligibility but omits hit-based habituation; it rejects `--credit action`, which would remove the action/reward covariance being measured. Witnessed actions are sensory observations and receive no direct motor credit.
 - `--plasticity value --credit action` calibrates labile efficacy to the contact's learned terminal return: `clip(0.12 + 0.12 * prediction, 0.012, LABILE_LIMIT)`, plus any configured local curiosity bonus. Intermediate feedback updates a separate predictor without overwriting terminal efficacy. Repeated negative feedback can still contradict stable efficacy after labile weight reaches its floor. This opt-in analog critic control did not solve negotiation by itself.
 - `--exploration homeostatic` gives every motor an initially zero local inhibition bias. Learning-time firing changes it by `0.01 * (fired - 1 / motor_count)`, bounded by the group's motor count. Bias supplies inhibitory/excitatory current scaled by the group's mean incoming drive; exploration temperature uses the resulting drive spread. Sleep preserves biases, and frozen choices use them without updating them. This mechanism applies identically to all effector groups, without identifying stations, signals, partners or correct actions. Its uniform firing-rate set point is an inductive bias, not a task solution, and may interfere with naturally skewed action frequencies.
 
@@ -1745,13 +1974,22 @@ PYTHONPATH=. python3 "$RUNNER" --plasticity aversive --exploration homeostatic -
 
 `--basic-training` implements an initial **shared-CooperativeBrain** curriculum, not a wrapper that runs unrelated game scripts and pretends their separate memories trained this pair.
 
-1. **Public station practice:** grove, vault and coarse-cue bench. Each agent gets N own action attempts with the raw station observation publicly visible; actors alternate. Rewards remain environmental outcomes. Both may emit arbitrary signals, but communication is not necessary here.
-2. **Private station practice:** N attempts at each station using its existing asymmetric sensory interface and actual partner transmissions.
-3. **Raw private bench:** N attempts with the existing raw travelers, without a supplied comparison cue. Failure is allowed.
-4. **Partner introduction:** N joint-choice attempts. An environmental private spotlight alternates between agents; arbitrary emissions are followed by simultaneous choices. The environment rewards selecting the highlighted door together, without telling either brain what to emit or how to interpret a partner.
-5. **Free choice:** the same pair enters the normal persistent lobby, with unchanged task rewards, depletion, sleep and reversal behavior.
+1. **Public station practice:** grove, vault and bench. Each public stage alternates actors and gives each agent N action attempts with the public station observation. Rewards remain environmental outcomes. Both may emit arbitrary signals, but communication is not necessary here.
+2. **Private station practice:** N attempts at each of the three stations using its existing asymmetric sensory interface and actual partner transmissions. The private bench stage uses raw traveler traits; there is no separate raw-bench stage or supplied comparison cue.
+3. **Partner introduction:** N joint-choice attempts. An environmental private spotlight alternates between agents; arbitrary emissions are followed by simultaneous choices. The environment rewards selecting the highlighted door together, without telling either brain what to emit or how to interpret a partner.
+4. **Free choice:** the same pair enters the normal persistent lobby, with unchanged task rewards, depletion, sleep and reversal behavior.
 
-The schedule makes one fixed pass through each supported toy/difficulty. A "pass" is a practice block, not one observation and not "repeat until solved." With N=150, there are 1,650 completed practice attempts plus logged sleep interruptions. Incorrect attempts count toward the budget. There is no mastery gate, adaptive station choice, hidden answer, dialect translation or shared memory. Public coarse bench categories remain external sensory scaffolding; success there is not evidence of neural relational comparison.
+`BASIC_TRAINING_STAGES` defines seven stage entries: public and private
+practice for each of three stations (six N-sized allocations) plus N
+partner-introduction attempts, or 7N nominal stage allocations. Public stages
+alternate between two agents and therefore use 2N simulator turns per station;
+the current scheduler runs 10N completed curriculum turns before sleep
+interruptions (6N public, 3N private and N introduction). Enabling prisoners
+choice adds N three-round matches (3N played rounds). Incorrect attempts
+count toward the budget. The schedule makes one fixed pass through each
+supported stage, not "repeat until solved." There is no mastery gate,
+adaptive station choice, hidden answer, dialect translation or shared memory.
+Raw traveler traits are sensory input; no equality cue is supplied.
 
 The curriculum preserves brain objects, synapses, predictors, motor biases and continuous sleep clocks. Fresh training pairs automatically prepare before their first free-play run when the option is enabled. Explicitly supplied adults and frozen probes do not automatically repeat preparation. Evaluation keeps untrained baselines untrained and uses held-out clutter; it does not promote a failed level to success. Reports give each stage's observed outcomes, post-training directional/channel probes and raw-bench frozen accuracy. Existing commands retain zero basic training by default.
 
@@ -1763,11 +2001,27 @@ python3 -m experiments.games playground --basic-training \
   --rounds 12000 --seeds 17 29 47 59
 ```
 
-Matched-budget controls replace `--basic-training` with `--warmup-rounds 1650`, add `--condition disconnected`, or omit `--exploration homeostatic`. These separate curriculum structure, transmitted communication, extra exposure and motor homeostasis. A successful introductory exercise is not proof of autonomous lobby negotiation, raw-trait reasoning, stranger understanding or learning what is worth learning.
+Matched-budget controls can replace `--basic-training 150` with
+`--warmup-rounds 1500` (10N completed curriculum turns), add
+`--condition disconnected`, or omit `--exploration homeostatic`. These
+separate curriculum structure, transmitted communication and motor
+homeostasis. A successful introductory exercise is not proof of autonomous
+lobby negotiation, raw-trait reasoning, stranger understanding or learning
+what is worth learning.
 
-#### Basic-training evaluation
+#### Historical basic-training evaluation
 
-Each condition below ran on development seeds 17/29 and fresh seeds 47/59 with 12,000 free-play turns, aversive plasticity, private spotlight and depletion duration 24. The curriculum and matched staged control both have 1,650 practice attempts on the same uninterrupted sleep clock. Scores are final frozen **grove / vault / coarse bench**, with denominators **36 / 36 / 24**.
+> **Historical curriculum:** The measurements below used the former schedule
+> with a separate raw-bench stage and 1,650 practice attempts at `N=150`.
+> Current `BASIC_TRAINING_STAGES` and its 10N turn schedule differ; the old
+> scores are not results for the current curriculum. No rerun under the
+> current schedule is reported here.
+
+Each historical condition ran on development seeds 17/29 and fresh seeds
+47/59 with 12,000 free-play turns, aversive plasticity, private spotlight and
+depletion duration 24. The former curriculum and matched staged control each
+had 1,650 practice attempts on the same uninterrupted sleep clock. Scores are
+final frozen **grove / vault / coarse bench**, with denominators **36 / 36 / 24**.
 
 | Condition | Seed 17 | Seed 29 | Seed 47 | Seed 59 |
 | --- | --- | --- | --- | --- |
@@ -1897,11 +2151,22 @@ The first interleaved protocol gave each pair 6,000 annex trials, half the block
 
 The full playground provides a separate transfer check. With 150 trials per basic-training stage and 12,000 subsequent free-play turns, ordinary homeostasis exceeded the fixed-action baseline at all three stations in **4/4** development pairs. Leaky homeostasis did so in **1/4**. Leaky final grove/vault/coarse-bench counts were **24/24/12, 36/36/24, 24/36/24 and 12/36/24**, with denominators 36, 36 and 24. The grove's always-ignore baseline is 24/36.
 
-As a separate regression check, the legacy integrated sign-and-navigation experiment on seed 107 retained **12/12** old signs with use-dependent learning versus **4/12** with standard decay. Both learned **12/12** new signs and scored **32/32** on direct navigation. With use-dependent retention, the picture drove the changed goal on **12/12** probes and **0/12** after the word relay was cut. This experiment uses a different controller.
+As a separate historical regression check, the scaffolded integrated sign-and-navigation experiment on seed 107 retained **12/12** old signs with use-dependent learning versus **4/12** with standard decay. Both learned **12/12** new signs and scored **32/32** on direct navigation. With use-dependent retention, the picture drove the changed goal on **12/12** probes and **0/12** after the word relay was cut. This was a different, scaffolded controller; these scores are not neural capabilities demonstrated by the current shared brain and cannot be reproduced from this branch.
 
-#### Shared-lattice delayed readout pilot
+#### Shared-lattice delayed readout pilot (archived circuit)
 
-The [signal memory circuit](brain/signal_memory.py) connects a fixed recurrent ring for each input pulse to existing sensory receptors in each agent's motor lattice. A read spike releases activity from the ring. When the recalled pulse coincides with a live sensory mark, it can activate that pair's already-trained receptor. Existing plastic relays and competing motor neurons determine the final choice. The evaluator copies trained brains, writes the final delivered pulse once, advances empty ticks and supplies the read spike and live context. The ring is the sole source of the remembered pulse on the delayed path. The ring wiring, timing, and matching of circuit inputs to the existing receptors are designed for the pilot.
+The historical signal-memory circuit (`brain/signal_memory.py`, removed from
+this branch) connected a fixed recurrent ring for each input pulse to existing
+sensory receptors in each agent's motor lattice. A read spike released activity
+from the ring. When the recalled pulse coincided with a live sensory mark, it
+could activate that pair's already-trained receptor. Existing plastic relays
+and competing motor neurons determined the final choice. The evaluator copied
+trained brains, wrote the final delivered pulse once, advanced empty ticks and
+supplied the read spike and live context. The ring was the sole source of the
+remembered pulse on the delayed path. The ring wiring, timing, and matching of
+circuit inputs to the existing receptors were designed for the pilot. These
+results are preserved as historical measurements, not reproducible from this
+branch or evidence for the current shared brain.
 
 - **One room:** Normal exchanges scored **288/288** before and after adding the dormant circuit. Using only the final pulse immediately scored **276/288**. At delays of 0, 12, 31 and 101 ticks, the intact circuit reproduced all 288 immediate final-pulse motor choices. Cutting recurrence preserved all choices at zero delay and dropped performance to **96/288** from 12 ticks onward. Withholding the read spike also gave **96/288**.
 - **Two perceptually distinct rooms:** The same six pairs that practiced both mappings scored **768/864** with full exchanges and **756/864** with only the final pulse. Intact recurrence again reproduced every immediate final-pulse choice through 101 ticks. At 101 ticks, cutting recurrence or withholding the read spike yielded **276/864**.
@@ -1950,12 +2215,15 @@ python3 -m experiments.games.delayed_coordination --train-delay 12 --annex-trial
   --sleep-every 16 --component-probes --delays 101 --seeds 17 29
 python3 -m experiments.games playground --basic-training 150 --plasticity aversive \
   --exploration leaky-homeostatic --spotlight --depletion-turns 24 --rounds 12000 --seeds 17 29 47 59
-python3 -m experiments.integrated_brain --continuous --seeds 107
 ```
 
-Use `--sleep-every 0` for the no-sleep control. The full software suite currently passes 162 tests.
+Use `--sleep-every 0` for the no-sleep control. A historical software-suite
+run at the time of this record passed 162 tests; that count is not a current
+test result.
+The historical `--legacy` mode for the integrated-brain command has been
+removed.
 
-### Learned temporal context in one lattice
+### Learned temporal context in one lattice (archived circuit)
 
 The [temporal-context runner](experiments/games/temporal_context.py) tests whether
 the brain can select conflicting actions from two preceding event orders even
@@ -1965,18 +2233,21 @@ when the decision-time observation and action menu are identical. `amber` then
 `door:closed` and `switch:ready` query in both cases. It receives only the
 environment's scalar action outcome, not a room ID or context label.
 
-[TemporalReservoir](brain/temporal_context.py) adds 48 `CreditRelay` neurons to
-the existing `CooperativeBrain.lattice`. Sparse random sensory projections
-activate those cells; recurrent links among them carry the transient state
-created by recent activity. Coactive recurrent contacts receive a local Hebbian
-update, and outcome-modulated motor synapses use the existing brain learning
-rule. The task adds no context lookup table, separate policy, saved weight set,
-or episodic history buffer. `brain.sleep()` consolidates dirty synapses through
-the existing sleep mechanism. The runner resets transient activity between
-episodes, blocks motor firing before the query, assigns the environmental
-reward, and controls when sleep occurs. The 48-cell capacity, initial random
-projection, phase gate, and episode reset are fixed experimental scaffolding;
-the network does not discover its own reservoir size or the event alphabet.
+The historical `TemporalReservoir` (`brain/temporal_context.py`, removed from
+this branch) added 48 `CreditRelay` neurons to the `CooperativeBrain.lattice`.
+Sparse random sensory projections activated those cells; recurrent links
+among them carried transient state created by recent activity. Coactive
+recurrent contacts received a local Hebbian update, and outcome-modulated
+motor synapses used the existing brain learning rule. The task added no
+context lookup table, separate policy, saved weight set, or episodic history
+buffer. `brain.sleep()` consolidated dirty synapses through the existing
+sleep mechanism. The runner reset transient activity between episodes,
+blocked motor firing before the query, assigned environmental reward, and
+controlled when sleep occurred. The 48-cell capacity, initial random
+projection, phase gate, and episode reset were fixed experimental scaffolding;
+the network did not discover its own reservoir size or the event alphabet.
+These results document the removed recurrent circuit and are not reproducible
+from this branch or evidence for the current shared brain.
 
 The following results describe the historical **potentiation-only** rule,
 before the recurrent-plasticity follow-up below. The first four seeds

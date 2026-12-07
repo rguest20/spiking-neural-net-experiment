@@ -129,84 +129,42 @@ class DelayedCoordinationTests(TestCase):
         self.assertEqual(relay_contacts(retained[0], key)[target].weight, 0.15)
         self.assertEqual(link.weight, 0.5)
 
-    def test_recurrent_pulse_only_reactivates_its_own_contextual_receptors(self):
-        from brain.cooperative import CooperativeBrain
-        from experiments.games.delayed_coordination import attach
-        from experiments.games.playground import ENTRIES
-
-        brain = CooperativeBrain((ENTRIES,), 17)
-        for location in ("room:first", "room:second"):
-            for pulse in ("heard:0", "heard:1"):
-                brain._encode(frozenset({location, pulse}), ENTRIES, grow=True)
-        memory = attach(brain)
-        cue = frozenset({"room:first"})
-        inputs = brain._encode(cue, ENTRIES, grow=False)
-        delayed_relay = brain.lattice.nodes[brain.receptors[ENTRIES, ("heard:1", "room:first")]].neighbours[0]
-        competing_relay = brain.lattice.nodes[brain.receptors[ENTRIES, ("heard:0", "room:first")]].neighbours[0]
-        wrong_context = brain.lattice.nodes[brain.receptors[ENTRIES, ("heard:1", "room:second")]].neighbours[0]
-        for delay in (0, 12, 31, 101):
-            brain.lattice.reset_activity()
-            memory.write(brain.lattice, "heard:1")
-            for _ in range(delay):
-                brain.lattice.tick()
-                self.assertNotIn(delayed_relay, brain.lattice.spikes)
-            memory.read(brain.lattice, cue, inputs)
-            self.assertIn(delayed_relay, brain.lattice.spikes)
-            self.assertNotIn(competing_relay, brain.lattice.spikes)
-            self.assertNotIn(wrong_context, brain.lattice.spikes)
-
-    def test_delayed_control_preserves_original_pair_and_reads_no_python_token_trace(self):
+    def test_delayed_probes_compare_recurrent_and_activity_reset_controls_without_training(self):
         from experiments.games.delayed_coordination import delayed_probes
 
         config = Config(exploration="leaky-homeostatic")
         sim = game(17, config)
         practice(sim, Random(17), 0, 6, sleep_every=2)
         examples = probe_scenes(17, 2)
-        before = [(agent.rng.getstate(), len(agent.lattice.nodes), agent.incoming_activity.copy())
+        before = [(agent.rng.getstate(), len(agent.lattice.nodes),
+                   tuple((source, target, link.weight)
+                         for source, node in agent.lattice.nodes.items()
+                         for target, link in node.links.items()))
                   for agent in sim.agents]
         results = delayed_probes(sim.agents, config, examples, 19, (12,))
-        self.assertEqual(results["delays"][12]["intact_same_choice"], len(examples))
-        self.assertEqual(before, [(agent.rng.getstate(), len(agent.lattice.nodes), agent.incoming_activity)
+        self.assertEqual(set(results["delays"][12]),
+                         {"recurrent", "recurrent_same_choice", "activity_reset", "activity_reset_same_choice"})
+        self.assertTrue(all(0 <= results["delays"][12][name] <= len(examples)
+                            for name in ("recurrent_same_choice", "activity_reset_same_choice")))
+        self.assertEqual(before, [(agent.rng.getstate(), len(agent.lattice.nodes),
+                                   tuple((source, target, link.weight)
+                                         for source, node in agent.lattice.nodes.items()
+                                         for target, link in node.links.items()))
                                   for agent in sim.agents])
 
-    def test_delayed_learning_only_credits_the_pulse_activated_in_the_lattice(self):
+    def test_task_specific_signal_memory_circuit_api_is_removed(self):
+        import importlib.util
         from brain.cooperative import CooperativeBrain
-        from experiments.games.delayed_coordination import attach, delayed_choice
-        from experiments.games.playground import ENTRIES
+        from experiments.games import delayed_coordination
 
-        for cut in (False, True):
-            brain = CooperativeBrain((ENTRIES,), 17)
-            memory = attach(brain, cut=cut)
-            cue = frozenset({"room:first"})
-            action = delayed_choice(brain, memory, "heard:1", cue, 12, learn=True)
-            target = brain.controllers[ENTRIES].motors[ENTRIES.index(action)]
-            sources = {
-                pulse: brain.lattice.nodes[brain.receptors[ENTRIES, (pulse, "room:first")]].neighbours[0]
-                for pulse in ("heard:0", "heard:1")
-            }
-            active = brain.lattice.nodes[sources["heard:1"]].links[target]
-            silent = brain.lattice.nodes[sources["heard:0"]].links[target]
-            before = active.weight, silent.weight
-            self.assertEqual((sources["heard:1"], target) in brain.eligibility, not cut)
-            self.assertNotIn((sources["heard:0"], target), brain.eligibility)
-            self.assertFalse(brain.incoming_activity)
-            brain.feedback(1, terminal=True)
-            if cut:
-                self.assertEqual(active.weight, before[0])
-            else:
-                self.assertGreater(active.weight, before[0])
-            self.assertEqual(silent.weight, before[1])
+        self.assertFalse(hasattr(CooperativeBrain, "choose_recalled_signal"))
+        self.assertFalse(hasattr(delayed_coordination, "attach"))
+        self.assertIsNone(importlib.util.find_spec("brain.signal_memory"))
 
-    def test_context_receptors_can_grow_after_a_second_memory_circuit_is_attached(self):
-        from brain.cooperative import CooperativeBrain
-        from experiments.games.delayed_coordination import attach, delayed_choice
-        from experiments.games.playground import ENTRIES
+    def test_delayed_training_runs_through_recurrent_signal_presentation(self):
+        from experiments.games.delayed_coordination import train_delayed_actions
 
-        brain = CooperativeBrain((ENTRIES,), 17)
-        first = attach(brain)
-        second = attach(brain)
-        other_writers = {brain.lattice.nodes[position].neighbours for position in second.writers.values()}
-        cue = frozenset({"room:first"})
-        delayed_choice(brain, first, "heard:0", cue, 12, learn=True)
-        self.assertTrue(set(first.contexts.values()).isdisjoint(second.writers.values()))
-        self.assertEqual(other_writers, {brain.lattice.nodes[position].neighbours for position in second.writers.values()})
+        config = Config(exploration="leaky-homeostatic")
+        sim = game(17, config)
+        choose = train_delayed_actions(sim.agents, 2)
+        practice(sim, Random(18), 0, 2, sleep_every=0, choose_actions=choose)

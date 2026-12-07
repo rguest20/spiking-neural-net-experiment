@@ -6,7 +6,6 @@ from random import Random
 
 from brain import SpikingBrain
 from brain.lattice import CONTEXT_MODES
-from brain.temporal_context import TemporalReservoir
 from experiments import relational_games
 from experiments.games import dungeon, foraging, inspection
 from experiments.games import temporal_context as temporal
@@ -18,7 +17,7 @@ from rule_crossing.simulator import Crossing, GATES
 
 def run(seed: int, crossing_trials: int, temporal_trials: int, playground_rounds: int, *,
         isolated: bool = False, relational_trials: int = 0, refresh_trials: int = 0, relay_copies: int = 1,
-        reservoir_cells: int = 48, context_mode: str = "off", include_foraging: bool = False,
+        context_mode: str = "off", include_foraging: bool = False,
         dungeon_episodes: int = 0, inspection_repetitions: int = 0):
     if min(crossing_trials, temporal_trials, playground_rounds) < 1:
         raise ValueError("all training budgets must be positive")
@@ -30,35 +29,33 @@ def run(seed: int, crossing_trials: int, temporal_trials: int, playground_rounds
         raise ValueError("dungeon episodes must be nonnegative")
     if inspection_repetitions < 0:
         raise ValueError("inspection repetitions must be nonnegative")
-    options = {"plasticity": "aversive", "exploration": "leaky-homeostatic", "context_mode": context_mode}
+    options = {"plasticity": "aversive", "exploration": "leaky-homeostatic", "context_mode": context_mode,
+               "recurrent_context": True}
     crossing_brain = SpikingBrain((GATES,), seed + 1000, relay_copies=relay_copies, **options)
     temporal_brain = (SpikingBrain((temporal.MENU,), seed + 2000, relay_copies=relay_copies, **options)
                       if isolated else crossing_brain)
     temporal_brain.register_action_group(temporal.MENU)
-    reservoir = TemporalReservoir.attach(temporal_brain, temporal.MENU, seed ^ 0x314159, cells=reservoir_cells)
     _, held_out = Crossing(1, "single", seed).parties()
     crossing_world = Crossing(1, "single", seed)
 
-    def probe(*, cut=False):
+    def probe(*, reset=False):
         crossing_probe = deepcopy(crossing_brain)
         crossing_probe.rng.seed(seed + 5001)
         crossing_hits = 0
         for party in held_out:
-            action = crossing_probe.choose(frozenset(channels(party, comparisons=False)), GATES, learn=False)
+            action = crossing_probe.choose(frozenset(channels(party)), GATES, learn=False)
             crossing_hits += action is not None and crossing_world.attempt(party, action)
         temporal_probe = deepcopy(temporal_brain)
-        if cut:
-            reservoir.disconnect_recurrence(temporal_probe)
-        temporal_score = temporal.summarize(temporal.evaluate(temporal_probe, reservoir, seed + 5000))
+        temporal_score = temporal.summarize(temporal.evaluate(
+            temporal_probe, seed + 5000, reset_before_query=reset))
         return {"crossing": (crossing_hits, len(held_out)),
                 "temporal": (temporal_score["correct"], temporal_score["trials"])}
 
     rng = Random(seed + 6000)
     scores = {"untrained": probe()}
-    crossing_report = play(Crossing(1, "single", seed), seed, episodes=crossing_trials, hidden=64,
-                           plastic_features=True, comparisons=False, brain=crossing_brain)
+    crossing_report = play(Crossing(1, "single", seed), seed, episodes=crossing_trials, brain=crossing_brain)
     scores["after_crossing"] = probe()
-    temporal.train(temporal_brain, reservoir, rng, temporal_trials)
+    temporal.train(temporal_brain, rng, temporal_trials)
     scores["after_temporal"] = probe()
     config = Config(rounds=playground_rounds, sleep_every=0, plasticity=options["plasticity"],
                     exploration=options["exploration"])
@@ -75,7 +72,7 @@ def run(seed: int, crossing_trials: int, temporal_trials: int, playground_rounds
     simulator = game(seed + 9000, config, rules=rules, agents=agents)
     simulator.run(reversal=False)
     scores["after_playground"] = probe()
-    scores["reservoir_inputs_cut"] = probe(cut=True)
+    scores["context_reset"] = probe(reset=True)
     social_after = balanced(seed + 8000, simulator.agents, config, rules, season=False,
                             probe_seed=seed + 8100)["hits"]
     result = {"scores": scores, "crossing_training": crossing_report, "social_before": social_before,
@@ -84,11 +81,9 @@ def run(seed: int, crossing_trials: int, temporal_trials: int, playground_rounds
         relational_brain = (SpikingBrain((GATES,), seed + 1000, relay_copies=relay_copies, **options)
                             if isolated else social_brain)
         result["matching"] = relational_games.run_paired(
-            "matching", seed, relational_trials, 32, comparisons=False, brain=relational_brain)
-        delayed_reservoir = TemporalReservoir.attach(
-            relational_brain, GATES, seed ^ 0x314159, cells=reservoir_cells)
+            "matching", seed, relational_trials, brain=relational_brain)
         result["delayed"] = relational_games.run_delayed(
-            seed, relational_trials, 32, 2, brain=relational_brain, reservoir=delayed_reservoir)
+            seed, relational_trials, 2, brain=relational_brain)
         matching_world = Crossing(6, "relational-xor", seed)
         _, matching_held_out = relational_games.paired_pools(matching_world, "matching")
         result["matching_after_delayed"] = (
@@ -100,8 +95,7 @@ def run(seed: int, crossing_trials: int, temporal_trials: int, playground_rounds
         result["social_after_relational"] = balanced(
             seed + 8000, simulator.agents, config, rules, season=False, probe_seed=seed + 8100)["hits"]
         if refresh_trials:
-            play(Crossing(1, "single", seed), seed, episodes=refresh_trials, hidden=64,
-                 plastic_features=True, comparisons=False, brain=crossing_brain)
+            play(Crossing(1, "single", seed), seed, episodes=refresh_trials, brain=crossing_brain)
             scores["after_refresh"] = probe()
             result["matching_after_refresh"] = (
                 relational_games.paired_score(relational_brain, matching_world, matching_held_out, "matching",
@@ -190,8 +184,6 @@ def main():
                         help="additional crossing trials after relational training (default: disabled)")
     parser.add_argument("--relay-copies", type=int, default=1,
                         help="plastic relay copies per sensory channel (default: 1)")
-    parser.add_argument("--reservoir-cells", type=int, default=48,
-                        help="cells in each recurrent reservoir (default: 48)")
     parser.add_argument("--context-mode", choices=CONTEXT_MODES, default="off",
                         help="experimental activity tags and context modulation (default: off)")
     parser.add_argument("--foraging", action="store_true", help="continue into the shared-neural foraging game")
@@ -208,8 +200,6 @@ def main():
         parser.error("refresh trials must be nonnegative and require relational training")
     if args.relay_copies < 1:
         parser.error("relay copies must be positive")
-    if args.reservoir_cells < 4:
-        parser.error("each reservoir needs at least four cells")
     if args.dungeon_episodes < 0:
         parser.error("dungeon episodes must be nonnegative")
     if args.inspection_repetitions < 0:
@@ -218,12 +208,11 @@ def main():
         for isolated in (False, True):
             result = run(seed, args.crossing_trials, args.temporal_trials, args.playground_rounds,
                          isolated=isolated, relational_trials=args.relational_trials, refresh_trials=args.refresh_trials,
-                         relay_copies=args.relay_copies, reservoir_cells=args.reservoir_cells,
+                         relay_copies=args.relay_copies,
                          context_mode=args.context_mode, include_foraging=args.foraging,
                          dungeon_episodes=args.dungeon_episodes, inspection_repetitions=args.inspection_repetitions)
             print(f"\nseed {seed}: {'isolated controls' if isolated else 'one shared brain per agent'}", flush=True)
             print(f"  context: {args.context_mode}; relay copies: {args.relay_copies}; "
-                  f"reservoir cells: {args.reservoir_cells}; "
                   f"final nodes: {result['network_nodes']}", flush=True)
             for phase, scores in result["scores"].items():
                 print(f"  {phase}: crossing {scores['crossing'][0]}/{scores['crossing'][1]}, "
