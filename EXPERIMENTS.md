@@ -1017,6 +1017,66 @@ In the curriculum, `full-alarm` matched `full`. Its simple skill scored
 8/8/8 post and final at both budgets. Its 512-trial foraging training
 utility was -6, +36 and +37, versus -11, +23 and +43.
 
+**Relief from avoided punishment.** Choosing `ignore` (outcome 0) while the
+critic predicts a negative outcome gives a positive error, so ignoring is
+reinforced. This could plausibly cement avoidance. It was measured over six
+seeds and three 90-day foraging seasons, with two scratch-only actor
+interventions. The critic was unchanged in both. In one, a null outcome
+taught the actor nothing (relief-gated). In the other, the actor learned from
+the raw outcome rather than the error.
+
+- *Relief is mostly aimed correctly.* In the full brain, the mean error after
+  ignoring was +0.101 for a currently toxic species and +0.028 for a safe one.
+  In reward-only brains it was +0.069 and +0.056.
+- *Removing relief reduced avoidance:* the season-3 ignore rate fell from
+  0.89 to 0.68–0.70.
+- *But removing it worsened foraging.* Safe and toxic eating after the switch
+  rose together, from 0.11 / 0.25 to 0.28–0.29 / 0.34–0.39. Net utility fell
+  from -18.2 to -19.5 (relief-gated) and -23.3 (raw outcome) in the full
+  brain, and from -13.3 to -24.7 (relief-gated) in reward-only brains.
+
+Relief is legitimate advantage learning and protects against toxic food. The
+limiting problem is that the brain cannot tell which species is safe *now*.
+A context inferred from recent outcomes, so that predictions become
+season-specific, is the indicated next mechanism. Removing relief is not.
+
+**Surprise-scaled exploration** (`surprise_exploration`, opt-in, default 0).
+Instead of a fixed exploration floor, the controller's learning-time
+exploration temperature is multiplied by `1 + gain × surprise`. Surprise of
+either sign counts. The reward system tracks fast (rate 0.2) and slow (rate
+0.02) running averages of unsigned prediction error, and the context lesion
+clears them.
+
+Two forms of the surprise signal were compared:
+
+- *Volatility* (default form): fast minus slow, floored at 0. This is
+  unexpected uncertainty, so irreducible outcome noise does not keep
+  exploration high.
+- *Absolute*: the fast average itself.
+
+The gain was 3.0, chosen a priori. Results over six seeds:
+
+| Condition | Foraging net | After switch: eats safe / toxic | Exploration multiplier before → after switch | Overlapping masks (/32) |
+| --- | --- | --- | --- | --- |
+| default | -18.2 | 0.11 / 0.25 | 1.00 → 1.00 | 24.2 |
+| volatility | -21.7 | 0.10 / 0.23 | 1.20 → 1.33 | 24.5 |
+| absolute | -26.8 | 0.20 / 0.32 | 2.27 → 2.63 | 24.2 |
+
+The simple task was unaffected, at 47–48/48 in every condition.
+
+It did not help, for two verified reasons.
+
+- *The foraging rule change is nearly invisible to a surprise detector.* By
+  the switch the brain mostly ignores food, ignoring yields small errors, and
+  volatility barely rises. The exploration trap hides the evidence that
+  would release it.
+- *The 1111 report failure is stationary.* It fails identically every time,
+  so volatility stays low. Absolute surprise raised noise everywhere, which
+  increased indiscriminate eating without rescuing 1111. This agrees with the
+  earlier broad-exploration diagnostic.
+
+It remains an opt-in comparison.
+
 **Decision.** Punishment strength trades discrimination for faster unlearning;
 it does not supply a missing capability. Adaptive alarm remains an opt-in
 comparison, not a default. Faster reversal under unannounced rule changes

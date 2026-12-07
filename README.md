@@ -152,7 +152,8 @@ whose never-excitatory motor contacts learn evidence *against* actions. It
 separates overlapping patterns presented at the decision; see
 [overlapping patterns](EXPERIMENTS.md#overlapping-patterns-inhibitory-readout-and-bias-credit).
 Opt-in `reward_alarm_gain` amplifies learning from unexpected punishment after
-recent surprising failures. It was a mixed result; see
+recent surprising failures. It was a mixed result. Opt-in `surprise_exploration` scales exploration noise
+by recent unexpected prediction error; it did not help. See
 [punishment strength](EXPERIMENTS.md#punishment-strength-and-adaptive-alarm). Pass
 `reward_pairing_decay=None, reward_tag_capture=0.0,
 reward_reconsolidation=False, predictive_associations=False,

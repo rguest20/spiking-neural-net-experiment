@@ -247,7 +247,7 @@ class CooperativeBrain:
                 0.065, (max(effective.values()) - min(effective.values())) *
                 (0.5 if self.broad_exploration else 0.22),
                 0.32 / (1 + self.decisions / 150) ** 0.65,
-            )
+            ) * self._exploration_scale()
             currents = {
                 motor: (currents or {}).get(motor, 0.0) +
                 temperature * -log(-log(max(1e-15, self.rng.random())))
@@ -286,6 +286,10 @@ class CooperativeBrain:
                     self.lattice.nodes[source].hits += 1
             self._accumulate_eligibility(self._remember(controller, sources, winner))
         return None if winner is None else menu[controller.motors.index(winner)]
+
+    def _exploration_scale(self):
+        """Multiplier on motor exploration noise during learning."""
+        return 1.0
 
     def _readout_sources(self):
         """Presynaptic cells driving the motor readout, with their current factor."""

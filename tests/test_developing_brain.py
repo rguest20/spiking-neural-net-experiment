@@ -76,6 +76,30 @@ class DevelopingBrainTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SpikingBrain((MENU,), 17, systems=("replay",), inhibitory_readout=True)
 
+    def test_surprise_scaled_exploration_tracks_unexpected_errors(self):
+        brain = SpikingBrain((MENU,), 17, systems=("reward",), surprise_exploration=3.0)
+        self.assertEqual(brain._exploration_scale(), 1.0)
+        reward = brain.lattice.reward_system
+        for _ in range(4):
+            brain.choose(frozenset({"A"}), MENU, learn=True)
+            brain.feedback(-1.0, terminal=True)
+        surprised = brain._exploration_scale()
+        self.assertGreater(surprised, 1.0)
+        self.assertAlmostEqual(surprised, 1.0 + 3.0 * reward.volatility)
+        absolute = SpikingBrain((MENU,), 17, systems=("reward",), surprise_exploration=3.0,
+                                surprise_mode="absolute")
+        absolute.lattice.reward_system.surprise_fast = 0.5
+        self.assertAlmostEqual(absolute._exploration_scale(), 2.5)
+        clone = copy.deepcopy(brain)
+        clone.ablate_context()
+        self.assertEqual(clone._exploration_scale(), 1.0)
+        self.assertEqual(SpikingBrain((MENU,), 17, systems=("reward",))._exploration_scale(), 1.0)
+        for options in ({"surprise_exploration": -1.0}, {"surprise_exploration": 1.0, "surprise_mode": "x"}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                SpikingBrain((MENU,), 17, systems=("reward",), **options)
+        with self.assertRaises(ValueError):
+            SpikingBrain((MENU,), 17, systems=("replay",), surprise_exploration=1.0)
+
     def test_continuous_state_and_outcome_credit(self):
         def tagged_brain():
             brain = SpikingBrain((MENU,), 17, systems=SYSTEMS)

@@ -437,3 +437,18 @@ eating after the switch rose from 0.11 to 0.33 (fixed) and 0.40 (alarm).
 - *The curriculum was unchanged:* `full-alarm` matched `full`.
 
 The alarm stays opt-in.
+
+**Relief is not the cause of avoidance.** Positive errors after ignoring a
+predicted-bad food were about 3.6 times larger for toxic than for safe species
+in the full brain. Removing relief from the actor reduced avoidance but
+raised toxic eating as much as safe eating. Net foraging utility fell in
+every variant, for example from -18.2 to -19.5 or -23.3 in the full brain.
+The missing capability is knowing which species is currently safe.
+
+**Surprise-scaled exploration did not release the traps.** Volatility,
+meaning recent unsigned error above its usual level, barely rose after the
+foraging switch: the exploration multiplier went from 1.20 to 1.33, because
+an avoiding brain receives few surprising outcomes. The stationary 1111
+report failure does not raise volatility at all. Raw unsigned error raised
+noise everywhere (about 2.5 times), worsening foraging from -18.2 to -26.8
+without fixing 1111.

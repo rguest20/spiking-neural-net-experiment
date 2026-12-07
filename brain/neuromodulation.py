@@ -95,6 +95,9 @@ class NeuralRewardSystem:
             raise ValueError("alarm_gain must be finite and nonnegative")
         self.alarm_gain = float(alarm_gain)
         self.alarm = 0.0
+        # Fast and slow running averages of unsigned prediction error.
+        self.surprise_fast = 0.0
+        self.surprise_slow = 0.0
         self.prediction_decay = float(prediction_decay)
         self.sources: set[Position] = set()
         self._pre: dict[Position, int] = {}
@@ -115,6 +118,11 @@ class NeuralRewardSystem:
             ))
 
     @property
+    def volatility(self) -> float:
+        """Unexpected uncertainty: recent unsigned error above its usual level."""
+        return max(0.0, self.surprise_fast - self.surprise_slow)
+
+    @property
     def predicted_reward(self) -> float:
         """Signed, bounded activity of the two reward cells at the last tick."""
         return self._prediction[0] - self._prediction[1]
@@ -132,6 +140,8 @@ class NeuralRewardSystem:
         self._teacher.clear()
         self._teacher_delivered.clear()
         self.alarm = 0.0
+        self.surprise_fast = 0.0
+        self.surprise_slow = 0.0
 
     def register_source(self, source: Position) -> None:
         node = self.lattice.nodes.get(source)
@@ -299,6 +309,9 @@ class NeuralRewardSystem:
         self.last_prediction_error = float(reward) - self.predicted_reward
         if not self._learning:
             return 0
+        error = abs(self.last_prediction_error)
+        self.surprise_fast += 0.2 * (error - self.surprise_fast)
+        self.surprise_slow += 0.02 * (error - self.surprise_slow)
         actor_gain = 1.0
         if self.alarm_gain:
             self.alarm += 0.1 * (max(0.0, -self.last_prediction_error) - self.alarm)

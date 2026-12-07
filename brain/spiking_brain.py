@@ -41,7 +41,8 @@ class SpikingBrain(CooperativeBrain):
                  reward_pairing_decay: float | None = 0.5, reward_tag_capture: float = 1.0,
                  reward_reconsolidation: bool = True, readout_decay: float | None = None,
                  predictive_associations: bool = True, inhibitory_readout: bool = False,
-                 bias_credit: bool = True, reward_alarm_gain: float = 0.0, **options):
+                 bias_credit: bool = True, reward_alarm_gain: float = 0.0,
+                 surprise_exploration: float = 0.0, surprise_mode: str = "volatility", **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -97,6 +98,15 @@ class SpikingBrain(CooperativeBrain):
                 or not isfinite(reward_alarm_gain) or reward_alarm_gain < 0):
             raise ValueError("reward_alarm_gain must be finite and nonnegative")
         self.reward_alarm_gain = float(reward_alarm_gain)
+        if (isinstance(surprise_exploration, bool) or not isinstance(surprise_exploration, Real)
+                or not isfinite(surprise_exploration) or surprise_exploration < 0):
+            raise ValueError("surprise_exploration must be finite and nonnegative")
+        if surprise_exploration and "reward" not in systems:
+            raise ValueError("surprise-scaled exploration needs neural prediction errors")
+        if surprise_mode not in ("volatility", "absolute"):
+            raise ValueError("surprise_mode must be 'volatility' or 'absolute'")
+        self.surprise_exploration = float(surprise_exploration)
+        self.surprise_mode = surprise_mode
         associative = associative or bool(systems)
         if associative and recurrent_context:
             raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
@@ -431,6 +441,19 @@ class SpikingBrain(CooperativeBrain):
         inhibitor.neighbours += (position,)
         inhibitor.forge_link(position, -0.15)
         self._association_relays.append(position)
+
+    def _exploration_scale(self):
+        """Raise motor exploration noise while recent outcomes are surprising.
+
+        ``volatility`` uses recent unsigned error above its usual level
+        (unexpected uncertainty); ``absolute`` uses the recent unsigned error
+        itself. Either sign of surprise counts.
+        """
+        if not self.surprise_exploration or not isinstance(self.lattice, DevelopingLattice):
+            return 1.0
+        system = self.lattice.reward_system
+        surprise = system.volatility if self.surprise_mode == "volatility" else system.surprise_fast
+        return 1.0 + self.surprise_exploration * surprise
 
     def _readout_sources(self):
         """Include a decaying slow synaptic current from recently fired sensory relays.
