@@ -288,6 +288,31 @@ class NeuralRewardSystemTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.circuit(reconsolidate=1)
 
+    def test_inhibitory_readout_obeys_dales_law_and_learns_against_punished_actions(self):
+        from brain.inhibitory_readout import ReadoutInterneuron
+        lattice, system, _ = self.circuit(decay=0.99, critic_decay=0.9, pairing_decay=0.5, tag_capture=1.0)
+        interneuron_position = (-7, 0)
+        interneuron = ReadoutInterneuron((), inhibitory=True, refractory_ticks=0)
+        lattice.add_node(interneuron_position, interneuron)
+        for motor in (MOTOR, OTHER_MOTOR):
+            interneuron.connect_motor(motor)
+        system.register_actor_source(interneuron_position)
+        self.assertNotIn(POSITIVE_REWARD, interneuron.links)
+        link = interneuron.links[MOTOR]
+        for reward in (-1, -1, 1):
+            self.step(lattice, system, stimulus={SOURCE, interneuron_position})
+            self.step(lattice, system, currents={MOTOR: 2, OTHER_MOTOR: -2, PEER: -2})
+            before = link.weight
+            system.feedback(reward, lattice.context_clock)
+            self.assertLessEqual(link.weight, 0.0)
+            if reward < 0:
+                self.assertLess(link.weight, before)
+            else:
+                self.assertGreater(link.weight, before)
+        self.assertEqual(interneuron.links[OTHER_MOTOR].weight, 0.0)
+        with self.assertRaises(ValueError):
+            system.register_actor_source(MOTOR)
+
     def test_pairing_decay_validation_and_default(self):
         _, system, _ = self.circuit(decay=0.99)
         self.assertEqual(system.pairing_decay, system.decay)

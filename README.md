@@ -143,16 +143,23 @@ has recent input of its own, and weakens when it drives an unsupported target
 during an observation. This made A→B→C partial-cue recall reliable and
 reduced pattern completion between overlapping patterns. Opt-in slow
 readout currents (`readout_decay=0.5`) let recently active relays keep
-driving motor decisions for a few ticks. Pass
+driving motor decisions for a few ticks.
+
+The always-present observation channel also learns action priors
+(`bias_credit=True`, actor credit only). Opt-in feedforward inhibitory
+readout (`inhibitory_readout=True`) grows one interneuron per sensory channel
+whose never-excitatory motor contacts learn evidence *against* actions. It
+separates overlapping patterns presented at the decision; see
+[overlapping patterns](EXPERIMENTS.md#overlapping-patterns-inhibitory-readout-and-bias-credit). Pass
 `reward_pairing_decay=None, reward_tag_capture=0.0,
-reward_reconsolidation=False, predictive_associations=False` to reproduce
-the earlier rules. See the
+reward_reconsolidation=False, predictive_associations=False,
+bias_credit=False` to reproduce the earlier rules. See the
 [credit-assignment investigation](EXPERIMENTS.md#simple-acquisition-credit-assignment-investigation)
 [foraging reversal](EXPERIMENTS.md#foraging-reversal-and-reconsolidation)
 and [pattern completion](EXPERIMENTS.md#16-action-report-pattern-completion-and-evidence-gated-association).
 
 ```sh
-python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 128 --conditions baseline full full-legacy-credit full-no-reconsolidation full-no-predictive no-short-term no-reward no-replay no-prediction
+python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 128 --conditions baseline full full-legacy-credit full-no-reconsolidation full-no-predictive full-no-bias-credit full-inhibitory no-short-term no-reward no-replay no-prediction
 python3 -m experiments.simple_learning --seeds 17 29 47 59 61 67 --intervals 4 32 --conditions associative reward reward-legacy-credit reward-pairing-only reward-capture-only full full-legacy-credit
 python3 -m experiments.neural_scaling --features 32 128 512 2048 --ticks 256
 ```

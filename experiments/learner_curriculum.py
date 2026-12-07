@@ -44,6 +44,8 @@ CONDITIONS = (
     "full-no-reconsolidation",
     "baseline-no-predictive",
     "full-no-predictive",
+    "full-no-bias-credit",
+    "full-inhibitory",
 )
 SYSTEMS = {
     "baseline": (),
@@ -56,6 +58,8 @@ SYSTEMS = {
     "full-no-reconsolidation": ("short-term", "reward", "replay", "prediction"),
     "baseline-no-predictive": (),
     "full-no-predictive": ("short-term", "reward", "replay", "prediction"),
+    "full-no-bias-credit": ("short-term", "reward", "replay", "prediction"),
+    "full-inhibitory": ("short-term", "reward", "replay", "prediction"),
 }
 # Every other neural-reward condition uses the brain's default credit rules.
 # These comparisons restore the earlier rules in full, or remove one default:
@@ -63,10 +67,13 @@ SYSTEMS = {
 # or gating of recurrent association by each target's recent sensory evidence.
 CONDITION_OPTIONS = {
     "full-legacy-credit": {"reward_pairing_decay": None, "reward_tag_capture": 0.0,
-                           "reward_reconsolidation": False, "predictive_associations": False},
+                           "reward_reconsolidation": False, "predictive_associations": False,
+                           "bias_credit": False},
     "full-no-reconsolidation": {"reward_reconsolidation": False},
     "baseline-no-predictive": {"predictive_associations": False},
     "full-no-predictive": {"predictive_associations": False},
+    "full-no-bias-credit": {"bias_credit": False},
+    "full-inhibitory": {"inhibitory_readout": True},
 }
 PHASES = ("simple_consequence", "immediate_report", "delayed_report", "tone_transition",
           "foraging", "detour", "dungeon", "immediate_reversal")
@@ -165,7 +172,7 @@ def _tone_populations(brain):
         receptor = brain.receptors.get((TONE_MENU, (f"tone:{tone}",)))
         if receptor is None:
             continue
-        relay, = lattice.nodes[receptor].neighbours
+        relay = (-1, receptor[1])
         populations["sensory_relays"][tone] = relay
         if prediction is not None and relay in prediction.feature_nodes:
             populations["fast_sequence_cells"][tone] = prediction.feature_nodes[relay]

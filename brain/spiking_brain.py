@@ -8,6 +8,7 @@ from random import Random
 from .associative import AssociativeLattice, AssociativeRelay, InhibitoryRelay, SensoryEvidence
 from .cooperative import CooperativeBrain, CreditRelay
 from .developing import DevelopingLattice, SYSTEMS
+from .inhibitory_readout import ReadoutInterneuron
 from .lattice import Position, SpikingLattice, SpikingNode
 from .motor import MotorController
 
@@ -39,7 +40,8 @@ class SpikingBrain(CooperativeBrain):
                  associative: bool = False, systems: tuple[str, ...] = (),
                  reward_pairing_decay: float | None = 0.5, reward_tag_capture: float = 1.0,
                  reward_reconsolidation: bool = True, readout_decay: float | None = None,
-                 predictive_associations: bool = True, **options):
+                 predictive_associations: bool = True, inhibitory_readout: bool = False,
+                 bias_credit: bool = True, **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -80,6 +82,17 @@ class SpikingBrain(CooperativeBrain):
             raise ValueError("predictive_associations must be a boolean")
         # Evidence-gated recurrent association applies only to associative relays.
         self.predictive_associations = predictive_associations and (associative or bool(systems))
+        if not isinstance(inhibitory_readout, bool):
+            raise ValueError("inhibitory_readout must be a boolean")
+        if inhibitory_readout and "reward" not in systems:
+            raise ValueError("inhibitory readout learns only through the neural reward system")
+        self.inhibitory_readout = inhibitory_readout
+        self._interneurons: list[Position] = []
+        if not isinstance(bias_credit, bool):
+            raise ValueError("bias_credit must be a boolean")
+        # The always-present observation channel can learn action priors and,
+        # with inhibition, evidence for the absence of other features.
+        self.bias_credit = bias_credit
         associative = associative or bool(systems)
         if associative and recurrent_context:
             raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
@@ -141,7 +154,7 @@ class SpikingBrain(CooperativeBrain):
         self._configure_controller(self.controllers[menu])
         for key, receptor in self._shared_receptors.items():
             for copy in self._receptor_copies[receptor]:
-                relay_position, = self.lattice.nodes[copy].neighbours
+                relay_position = (-1, copy[1])
                 relay = self.lattice.nodes[relay_position]
                 if not isinstance(relay, CreditRelay):
                     raise TypeError(f"shared receptor {copy} has no credit relay")
@@ -150,6 +163,9 @@ class SpikingBrain(CooperativeBrain):
                     relay.forge_link(motor, 0.12 + self.initialization.choice((-0.002, 0.0, 0.002)))
                     relay.links[motor].prediction.activity_average = 1 / len(motors)
             self.receptors[menu, key] = receptor
+        for position in self._interneurons:
+            for motor in motors:
+                self.lattice.nodes[position].connect_motor(motor)
         if isinstance(self.lattice, DevelopingLattice):
             for motor in motors:
                 self.lattice.register_motor(motor)
@@ -355,6 +371,9 @@ class SpikingBrain(CooperativeBrain):
                     relay.links[target].prediction.activity_average = 1 / len(controller.motors)
             self.lattice.add_node(copy, sensor)
             self.lattice.add_node(relay_position, relay)
+            if (not key and self.bias_credit and isinstance(self.lattice, DevelopingLattice)
+                    and self.lattice.reward_system is not None):
+                self.lattice.reward_system.register_actor_source(relay_position)
             if self.associative and key:
                 if isinstance(self.lattice, AssociativeLattice) and self.lattice.evidence is not None:
                     relay.evidence = self.lattice.evidence
@@ -362,10 +381,24 @@ class SpikingBrain(CooperativeBrain):
                 self._connect_associative_relay(relay_position)
                 if isinstance(self.lattice, DevelopingLattice):
                     self.lattice.register_relay(relay_position)
+                if self.inhibitory_readout:
+                    self._grow_interneuron(sensor, copy[1], motors)
         self._shared_receptors[key] = position
         self._receptor_copies[position] = positions
         for available_menu in self.controllers:
             self.receptors[available_menu, key] = position
+
+    def _grow_interneuron(self, sensor, column, motors):
+        """Feedforward inhibition: the channel's sensor drives a cell with silent inhibitory readout."""
+        position = (-7, column)
+        interneuron = ReadoutInterneuron((), inhibitory=True, refractory_ticks=0)
+        self.lattice.add_node(position, interneuron)
+        for motor in motors:
+            interneuron.connect_motor(motor)
+        sensor.neighbours += (position,)
+        sensor.forge_link(position, 1.1, plastic=False)
+        self.lattice.reward_system.register_actor_source(position)
+        self._interneurons.append(position)
 
     def _connect_associative_relay(self, position):
         relay = self.lattice.nodes[position]
@@ -406,7 +439,8 @@ class SpikingBrain(CooperativeBrain):
             return sources
         clock = self.lattice.context_clock
         for position, tick in self.lattice.last_spike_ticks.items():
-            if position in sources or not isinstance(self.lattice.nodes.get(position), AssociativeRelay):
+            if position in sources or not isinstance(self.lattice.nodes.get(position),
+                                                      (AssociativeRelay, ReadoutInterneuron)):
                 continue
             factor = self.readout_decay ** (clock - tick)
             if factor >= 0.01:

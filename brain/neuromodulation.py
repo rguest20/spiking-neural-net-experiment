@@ -11,6 +11,7 @@ from math import isfinite
 from numbers import Real
 
 from .cooperative import CreditRelay
+from .inhibitory_readout import InhibitorySynapse, ReadoutInterneuron
 from .lattice import Position, SpikingLattice, SpikingNode
 from .sleep_replay import LABILE_LIMIT, ReplaySynapse
 
@@ -136,6 +137,20 @@ class NeuralRewardSystem:
             node.forge_link(position, 0.0)
         self.sources.add(source)
 
+    def register_actor_source(self, source: Position) -> None:
+        """Enrol a cell for actor credit only, without outcome-predictor contacts.
+
+        Used for feedforward inhibitory interneurons and for the always-present
+        observation channel, which would otherwise teach both reward cells to
+        respond to every cue and cancel the signed prediction.
+        """
+        node = self.lattice.nodes.get(source)
+        if not isinstance(node, CreditRelay) or node.fixed_infrastructure:
+            raise ValueError("actor sources must be plastic credit relays")
+        if node.inhibitory and not isinstance(node, ReadoutInterneuron):
+            raise ValueError("inhibitory actor sources must be readout interneurons")
+        self.sources.add(source)
+
     def discard_removed_contacts(self, edges: Iterable[Edge]) -> None:
         """Forget explicitly ablated contacts before a shared dirty set is consumed."""
         removed = set(edges)
@@ -169,6 +184,12 @@ class NeuralRewardSystem:
     def _eligible_link(self, source: Position, target: Position) -> ReplaySynapse | None:
         node = self.lattice.nodes.get(source)
         target_node = self.lattice.nodes.get(target)
+        if isinstance(node, ReadoutInterneuron):
+            link = node.links.get(target)
+            if (target not in self.motors or not isinstance(link, InhibitorySynapse) or not link.plastic
+                    or not all(isfinite(value) and value >= 0 for value in (link.labile, link.stable))):
+                return None
+            return link
         if (not isinstance(node, CreditRelay) or node.inhibitory or node.fixed_infrastructure
                 or target_node is None or target_node.inhibitory):
             return None
@@ -229,6 +250,9 @@ class NeuralRewardSystem:
         if link is None or not change:
             return False
         before = (link.labile, link.stable, link.contradictions, link.weight)
+        if isinstance(link, InhibitorySynapse):
+            # The same error moves the effective weight; for inhibition that is the opposite magnitude.
+            change = -change
         link.labile = min(LABILE_LIMIT, max(0.0, link.labile + change))
         if change < 0 and link.stable > link.labile and self.reconsolidate:
             # A reactivated, contradicted memory becomes labile: the

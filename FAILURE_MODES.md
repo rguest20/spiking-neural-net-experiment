@@ -392,3 +392,29 @@ See the
   with evidence gating (-11/-10/-19). The seasonal probe shows no systematic
   deficit, so that earlier gain is fragile rather than established.
 - Quiet-time replay can no longer potentiate recurrent associations.
+
+## Follow-up: overlapping patterns, inhibition and bias credit
+
+See [the investigation](EXPERIMENTS.md#overlapping-patterns-inhibitory-readout-and-bias-credit).
+
+**Verified, with the lights present at the decision:**
+
+- Under neural reward the bias channel never learned, so "nothing present"
+  could not be reported. Bias credit, now the default and enrolled for actor
+  credit only, fixed this.
+- Opt-in feedforward inhibitory readout, together with bias credit, raised
+  the full stack from 19.8 to 29.5/32 on overlapping masks over six seeds.
+  The disjoint control stayed at 32/32.
+- With bias credit, 512-trial foraging was net-positive on two of three seeds
+  again.
+
+**Still failing:**
+
+- *The curriculum's delayed (bell) report* stays around 11–20/32. Pattern
+  completion during the delay makes subsets look like the superset; this
+  needs selective, completion-resistant working memory. Bias credit made the
+  full stack worse on that delayed task (14.2 → 10.8).
+- *Exploration traps* persist: a strongly dispreferred action keeps only
+  about a 1% chance.
+- *Inhibitory readout* has no curriculum benefit yet and adds about 85
+  neurons, so it remains opt-in.

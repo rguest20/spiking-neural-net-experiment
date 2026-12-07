@@ -874,6 +874,106 @@ observation window are fixed numerical choices, not learned. Gating depends
 on each relay having a dedicated sensor, which is true of the current
 singleton encoder.
 
+### Overlapping patterns: inhibitory readout and bias credit
+
+```sh
+python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 128 --rest-ticks 256 --conditions full full-legacy-credit full-no-bias-credit full-inhibitory
+```
+
+**Question.** Excitatory-only readout cannot let a present feature count
+*against* an action. Does learned inhibition separate overlapping patterns?
+
+**Protocol (scratch harness).** One learner sees only the report task, with
+the lights present at the decision (`choose` on the lights). It trains for
+1,536 trials and is probed frozen 8 times per mask, giving 32 probes. Six
+seeds were used. Four disjoint single-light masks serve as a control.
+
+**Mechanism: feedforward inhibitory readout** (`inhibitory_readout=True`,
+opt-in, requires `"reward"`). Each experienced sensory channel grows an
+interneuron. It is driven by the same sensor as its relay, so it fires on the
+same tick, in parallel with the relay rather than after it, as in
+feedforward inhibition.
+
+Its motor contacts obey Dale's law: they are never excitatory, start at zero
+and change only through neuromodulated three-factor credit. A punished action
+after the feature was present strengthens inhibition, and a rewarded one
+weakens it. Interneurons enrol for actor credit only; they have no
+outcome-predictor contacts and no local Hebbian learning. They also connect
+to motors of menus registered later.
+
+**Finding during the trace: the bias channel never learned under neural
+reward.** The always-present observation relay was not a credit source, so
+every report's bias contact stayed at its initial 0.12. A "nothing present"
+pattern (mask 0000) therefore tied across all 16 reports; earlier 0000
+successes were tie-break luck. The legacy credit rule does train this channel.
+
+`bias_credit=True`, now the default with `"reward"`, enrols the bias relay
+for actor credit only. A first version also gave it outcome-predictor
+contacts. Because the bias accompanies every cue, both reward-predicting
+cells then learned to fire for every cue and cancelled the signed prediction
+to 0, failing the cue-valence software test. Actor-only enrolment fixed this.
+
+**Results**, frozen trained masks out of 32. Per-mask detail with both
+mechanisms in `full`: 0101 and 1010 are correct on every seed, 0000 is 6–8
+out of 8, and 1111 is 8 out of 8 on five of six seeds.
+
+| Learner | neither | + bias credit (default) | + bias credit and inhibition |
+| --- | --- | --- | --- |
+| reward only | 12.3 | 19.0 | 22.5 |
+| full | 19.8 | 25.5 | **29.5** (30, 24, 32, 30, 30, 31) |
+
+The disjoint control scored 32/32 in every condition, except one `full`
+default seed at 30. Without bias credit, inhibition alone reached 14.8
+(reward) and 23.5 (full).
+
+A trace of a plateaued learner without bias credit showed the remaining trap
+on 1111. Its report had lost all excitatory support, and every light
+inhibited it, so exploration (about 1% for a strongly dispreferred action)
+almost never sampled it again. The broad-exploration controller, used only as
+a diagnostic, helped slightly: 17.3 → 19.0 for reward and 21.0 → 23.3 for
+full.
+
+**Simple task** (six seeds, acquired / relearned / retained):
+`full-inhibitory` scored 48.0 / 47.5 / 48.0 and 48.0 / 47.8 / 48.0 at 32-tick
+intervals, with every held-out probe 16/16. The default `full` scored
+47.8 / 47.2 / 46.5 and 47.3 / 47.3 / 47.3. Reward-only learners scored 48
+everywhere. Without bias credit, the reward-only held-out lamp/background
+probes at 4-tick delays fell to 8/16 on most seeds; with it they were 16/16.
+
+**The delayed (bell) report remains unsolved.** In the curriculum's version
+the lights precede a bell, and the decision comes two ticks later. All
+conditions stayed between 10.8 and 20.0/32 (mean), even with opt-in slow
+readout. One seed reached 32/32 with inhibition plus slow readout.
+
+Typical learners answered 0000 and 1111 correctly and reported 0101 and 1010
+as 1111. Pattern completion during the delay makes subsets resemble the
+superset by decision time, while the interneurons' direct evidence has decayed
+to a quarter strength. Bias credit made the full stack worse here
+(14.2 → 10.8): with near-identical decision-time input, the learned prior
+dominates. This needs selective, completion-resistant working memory, not a
+readout change.
+
+**Curriculum** (seeds 17/29/47). `full-legacy-credit` still reproduced the
+original results exactly. The simple skill scored 8/8/8 post and final for
+`full`, `full-no-bias-credit` and `full-inhibitory` at both budgets.
+
+Foraging training utility at 512 trials:
+
+- `full` (bias credit): -11, +23, +43.
+- `full-no-bias-credit`: -11, -10, -19.
+- `full-inhibitory`: -10, -17, +53.
+
+`full` recorded one dungeon win (1/30, seed 29, 512 trials), the first in this
+curriculum; it is anecdotal. Reports, delayed reports, tone prediction,
+detour and reversal were essentially unchanged. Inhibitory readout added
+about 85 interneurons (434/426/430 neurons at 128 trials).
+
+**Decision.** Bias credit is a fix of an oversight. It helped the report,
+held-out probes and foraging, so it is the default with a legacy switch.
+Inhibitory readout gives a verified, specific gain for overlapping patterns
+present at the decision. It has no curriculum benefit yet, because that
+curriculum's report is the delayed version, so it remains opt-in.
+
 ### CPU scaling and GPU decision
 
 ```sh

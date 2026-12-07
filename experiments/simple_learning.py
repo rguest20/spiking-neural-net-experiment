@@ -34,27 +34,35 @@ CONDITIONS = {
     "associative-no-predictive": (),
     "reward-no-predictive": ("reward",),
     "full-no-predictive": FULL,
+    "reward-no-bias-credit": ("reward",),
+    "full-no-bias-credit": FULL,
+    "reward-inhibitory": ("reward",),
+    "full-inhibitory": FULL,
     "full-minus-reward": ("short-term", "replay", "prediction"),
 }
-# Neural reward credit is (pairing window decay, tag capture, reconsolidation).
-# The brain's default is (0.5, 1.0, True); these scientific comparisons remove
-# components or restore the earlier shared-clock rule, which tags every recent
-# relay and leaves consolidated contacts almost immune to negative errors.
-CREDIT = {
-    "legacy-credit": (None, 0.0, False),
-    "pairing-only": (0.5, 0.0, False),
-    "capture-only": (None, 1.0, False),
-    "no-reconsolidation": (0.5, 1.0, False),
+# Brain defaults are used unless a condition's suffix removes one mechanism,
+# restores the earlier rules in full, or adds opt-in inhibitory readout.
+LEGACY = {"reward_pairing_decay": None, "reward_tag_capture": 0.0, "reward_reconsolidation": False,
+          "predictive_associations": False, "bias_credit": False}
+OPTIONS = {
+    "legacy-credit": LEGACY,
+    "pairing-only": {**LEGACY, "reward_pairing_decay": 0.5, "predictive_associations": True,
+                     "bias_credit": True},
+    "capture-only": {**LEGACY, "reward_tag_capture": 1.0, "predictive_associations": True,
+                     "bias_credit": True},
+    "no-reconsolidation": {"reward_reconsolidation": False},
+    "no-predictive": {"predictive_associations": False},
+    "no-bias-credit": {"bias_credit": False},
+    "inhibitory": {"inhibitory_readout": True},
 }
 
 
 def make_brain(seed, condition):
-    credit = next((value for suffix, value in CREDIT.items() if condition.endswith(suffix)),
-                  (0.5, 1.0, True))
-    return SpikingBrain((MENU,), seed, associative=True, systems=CONDITIONS[condition],
-                        reward_pairing_decay=credit[0], reward_tag_capture=credit[1],
-                        reward_reconsolidation=credit[2],
-                        predictive_associations=not condition.endswith(("no-predictive", "legacy-credit")))
+    options = next((value for suffix, value in OPTIONS.items() if condition.endswith(suffix)), {})
+    if "reward" not in CONDITIONS[condition]:
+        options = {key: value for key, value in options.items()
+                   if key in ("predictive_associations",)}
+    return SpikingBrain((MENU,), seed, associative=True, systems=CONDITIONS[condition], **options)
 
 
 def credit_selectivity(brain, state, phase, action):

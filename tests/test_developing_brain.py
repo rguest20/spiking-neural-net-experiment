@@ -5,6 +5,7 @@ from unittest.mock import patch
 from brain import SpikingBrain
 from brain.cooperative import CreditRelay
 from brain.developing import SYSTEMS
+from brain.neuromodulation import POSITIVE_REWARD
 from brain.lattice import SpikingLattice
 from brain.prediction import PredictionCircuit
 from brain.sleep_replay import ReplaySynapse
@@ -55,6 +56,25 @@ class DevelopingBrainTests(unittest.TestCase):
         self.assertEqual((legacy.pairing_decay, legacy.tag_capture, legacy.reconsolidate), (0.99, 0.0, False))
         with self.assertRaises(ValueError):
             SpikingBrain((MENU,), 17, systems=SYSTEMS, reward_reconsolidation=None)
+
+    def test_bias_credit_and_inhibitory_readout_growth(self):
+        brain = SpikingBrain((MENU,), 17, systems=("reward",), inhibitory_readout=True)
+        reward = brain.lattice.reward_system
+        bias = (-1, brain.receptors[MENU, ()][1])
+        self.assertIn(bias, reward.sources)
+        self.assertNotIn(POSITIVE_REWARD, brain.lattice.nodes[bias].links)
+        self.assertNotIn(bias, SpikingBrain((MENU,), 17, systems=("reward",),
+                                            bias_credit=False).lattice.reward_system.sources)
+        self.assertFalse(brain._interneurons)
+        brain.sense(frozenset({"A"}), MENU, learn=True)
+        interneuron = (-7, brain.receptors[MENU, ("A",)][1])
+        self.assertIn(interneuron, brain._interneurons)
+        self.assertIn(interneuron, brain.lattice.spikes)
+        self.assertTrue(all(link.weight == 0.0 for link in brain.lattice.nodes[interneuron].links.values()))
+        brain.register_action_group(("inspect", "pass"))
+        self.assertEqual(len(brain.lattice.nodes[interneuron].links), len(MENU) + 2)
+        with self.assertRaises(ValueError):
+            SpikingBrain((MENU,), 17, systems=("replay",), inhibitory_readout=True)
 
     def test_continuous_state_and_outcome_credit(self):
         def tagged_brain():
