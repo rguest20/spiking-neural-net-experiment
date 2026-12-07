@@ -474,3 +474,6 @@ Adding leaky-homeostatic exploration gave +25.2.
 
 Inferring a latent context, and letting it regulate fast versus slow
 learning, remains the open problem.
+Volatility-gating the fast gain kept 90-day foraging positive on every seed
+(+12.0) and partly restored overlapping-mask discrimination (20.7 versus
+18.0/32 for the fixed gain; the default is 25.5).

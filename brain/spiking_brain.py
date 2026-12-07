@@ -43,7 +43,7 @@ class SpikingBrain(CooperativeBrain):
                  predictive_associations: bool = True, inhibitory_readout: bool = False,
                  bias_credit: bool = True, reward_alarm_gain: float = 0.0,
                  surprise_exploration: float = 0.0, surprise_mode: str = "volatility",
-                 reward_fast_gain: float = 0.0, **options):
+                 reward_fast_gain: float = 0.0, reward_fast_volatility: bool = False, **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -112,6 +112,9 @@ class SpikingBrain(CooperativeBrain):
                 or not isfinite(reward_fast_gain) or reward_fast_gain < 0):
             raise ValueError("reward_fast_gain must be finite and nonnegative")
         self.reward_fast_gain = float(reward_fast_gain)
+        if not isinstance(reward_fast_volatility, bool):
+            raise ValueError("reward_fast_volatility must be a boolean")
+        self.reward_fast_volatility = reward_fast_volatility
         associative = associative or bool(systems)
         if associative and recurrent_context:
             raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
@@ -149,7 +152,8 @@ class SpikingBrain(CooperativeBrain):
                                      reward_tag_capture=self.reward_tag_capture,
                                      reward_reconsolidation=self.reward_reconsolidation,
                                      reward_alarm_gain=self.reward_alarm_gain,
-                                     reward_fast_gain=self.reward_fast_gain)
+                                     reward_fast_gain=self.reward_fast_gain,
+                                     reward_fast_volatility=self.reward_fast_volatility)
         if self.associative:
             return AssociativeLattice(nodes={}, context_mode=context_mode)
         return super()._make_lattice(context_mode)

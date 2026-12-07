@@ -358,6 +358,21 @@ class NeuralRewardSystemTest(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 self.circuit(**options)
 
+    def test_volatility_gated_fast_memory_is_quiet_without_surprise(self):
+        def fast_after(volatility):
+            lattice, system, _ = self.circuit(decay=0.99, critic_decay=0.9, pairing_decay=0.5,
+                                              fast_gain=10.0, fast_volatility=True)
+            system.surprise_fast, system.surprise_slow = volatility, 0.0
+            self.pair(lattice, system)
+            system.feedback(-1, lattice.context_clock)
+            return lattice.nodes[SOURCE].links[MOTOR].fast
+
+        quiet, alarmed = fast_after(0.0), fast_after(1.0)
+        self.assertLess(alarmed, quiet)
+        self.assertGreater(abs(alarmed), 0)
+        with self.assertRaises(ValueError):
+            self.circuit(fast_volatility=1)
+
     def test_pairing_decay_validation_and_default(self):
         _, system, _ = self.circuit(decay=0.99)
         self.assertEqual(system.pairing_decay, system.decay)

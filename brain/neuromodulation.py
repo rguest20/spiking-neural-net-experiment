@@ -50,6 +50,8 @@ class NeuralRewardSystem:
     either direction, and it decays toward zero by ``fast_decay`` per learning
     tick. Recent outcomes therefore dominate briefly over the slower weight.
     The scientific context lesion clears it. Zero disables it.
+    With ``fast_volatility`` the gain is scaled by ``min(1, 3 * volatility)``,
+    so fast memory engages only while recent errors exceed their usual level.
     ``alarm_gain`` scales actor learning from worse-than-predicted outcomes by
     ``1 + alarm_gain * alarm``, where ``alarm`` is a running average of recent
     unexpected badness. Predicted punishment and positive surprise are not
@@ -63,7 +65,7 @@ class NeuralRewardSystem:
         prediction_decay: float = 0.8, critic_decay: float | None = None,
         pairing_decay: float | None = None, tag_capture: float = 0.0,
         reconsolidate: bool = False, alarm_gain: float = 0.0,
-        fast_gain: float = 0.0, fast_decay: float = 0.99,
+        fast_gain: float = 0.0, fast_decay: float = 0.99, fast_volatility: bool = False,
     ) -> None:
         for name, value in (("rate", rate), ("critic_rate", critic_rate)):
             if not isinstance(value, Real) or not isfinite(value) or value <= 0:
@@ -109,6 +111,9 @@ class NeuralRewardSystem:
             raise ValueError("fast_decay must be finite and in (0, 1)")
         self.fast_gain = float(fast_gain)
         self.fast_decay = float(fast_decay)
+        if not isinstance(fast_volatility, bool):
+            raise ValueError("fast_volatility must be a boolean")
+        self.fast_volatility = fast_volatility
         self.fast_links: dict[Edge, int] = {}
         # Fast and slow running averages of unsigned prediction error.
         self.surprise_fast = 0.0
@@ -315,7 +320,8 @@ class NeuralRewardSystem:
             change = -change
         link.labile = min(LABILE_LIMIT, max(0.0, link.labile + change))
         if self.fast_gain and target in self.motors and isinstance(link, CreditSynapse):
-            link.fast = max(-LABILE_LIMIT, min(LABILE_LIMIT, link.fast + self.fast_gain * change))
+            gain = self.fast_gain * (min(1.0, 3.0 * self.volatility) if self.fast_volatility else 1.0)
+            link.fast = max(-LABILE_LIMIT, min(LABILE_LIMIT, link.fast + gain * change))
             self.fast_links[source, target] = self._tick
         if change < 0 and link.stable > link.labile and self.reconsolidate:
             # A reactivated, contradicted memory becomes labile: the

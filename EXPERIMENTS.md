@@ -1171,6 +1171,18 @@ did not make net utility positive.
 - *Short seasons remain negative* (30 days: about -2), though much less so
   than the default.
 
+**Volatility-gated fast memory** (`reward_fast_volatility=True`). The fast
+gain is scaled by `min(1, 3 × volatility)`, so fast memory engages only while
+recent unsigned errors exceed their usual level. This only partly resolved
+the trade-off.
+
+| Condition | 90-day net | 60-day net | Overlapping masks (/32) |
+| --- | --- | --- | --- |
+| default | -20.2 | -19.7 | 25.5 |
+| fixed fast gain 10 | +17.7 (6/6 positive) | +0.5 | 18.0 |
+| volatility-gated fast gain 10 | +12.0 (6/6 positive) | +1.8 | 20.7 |
+| volatility-gated + leaky-homeostatic | +13.3 | -8.5 | 21.3 |
+
 **Decision.** Fast synaptic memory is the first mechanism here that lets the
 brain profit under unannounced rule changes. With 90-day seasons it was
 positive on every seed. It remains opt-in because it costs stationary fine

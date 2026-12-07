@@ -30,6 +30,9 @@ CONDITIONS = {
     "full-fast10": (FULL, {"reward_fast_gain": 10.0}),
     "full-fast10-local-homeostatic": (FULL, {"reward_fast_gain": 10.0, "exploration": "local-homeostatic"}),
     "full-fast10-leaky-homeostatic": (FULL, {"reward_fast_gain": 10.0, "exploration": "leaky-homeostatic"}),
+    "full-volatile-fast10": (FULL, {"reward_fast_gain": 10.0, "reward_fast_volatility": True}),
+    "full-volatile-fast10-leaky-homeostatic": (FULL, {"reward_fast_gain": 10.0, "reward_fast_volatility": True,
+                                                       "exploration": "leaky-homeostatic"}),
 }
 
 
