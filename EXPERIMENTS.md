@@ -1551,6 +1551,95 @@ curriculum.
 
 The scaling table and other earlier CPU measurements predate integration.
 
+### Dungeon: temporal-difference learning and novelty
+
+**Question.** Can the brain find the torch and win the dungeon? Winning from
+the courtyard needs a six-step chain within ten moves: take the red key,
+move east, take the torch, unlock, move east, open. The only feedback is +1
+for treasure, otherwise -1 at the end.
+
+On the dungeon stage alone (three seeds × 512 episodes) the integrated
+default took the torch in 0.26 of episodes, versus 0.35 for a random policy,
+and won 1 of 1,536. It did not improve with training. The previous default
+won 3 of 1,536; random won 0.
+
+**Mechanism 1: temporal-difference value learning** (`reward_td=True`,
+opt-in).
+
+- At each learning decision, the reward cells' incoming drive from the
+  active sources, `min(1, Σ weights)` per valence, gives a graded value of
+  the new state.
+- The TD error `intrinsic + γ·V(now) − V(previous decision)` teaches the
+  actor through its existing long-lived tags. It teaches the critic through
+  a snapshot of the previous decision's source traces, so the new state's
+  cells do not take credit for the old state's error.
+- An observed outcome closes the chain with `r − V(last decision)`, and the
+  outcome consumes it. Episode labels are not used.
+
+**Mechanism 2: novelty curiosity** (`novelty_gain=κ`, opt-in, requires TD).
+Each sensory feature relay habituates, with novelty `1 / (1 + exposures/5)`.
+The most novel active feature adds `κ × novelty` as intrinsic reward inside
+the TD error. With `novelty_value=False` it teaches only the actor.
+
+**Discounting bias.** With γ = 0.9 the critic correctly learned that every
+state leads to failure (value about -0.52), but each step then produced a
+uniform positive error, `0.9·(−0.52) + 0.52 ≈ +0.05`. That reinforced
+whatever was done, and the policy collapsed onto one action ("west" in
+3,542 of about 3,800 decisions). Every chain is closed by an observed
+outcome, so undiscounted TD (γ = 1, the default `td_discount`) is
+appropriate here and removed the collapse.
+
+**Results**, 3,072 episodes on the dungeon stage's three training starts,
+then the strict frozen panel: a deterministic greedy policy, unfamiliar
+scenery, 30 episodes from three starts.
+
+| Condition | Seeds that learned | Wins per 1,024 episodes (learners) | Frozen panel |
+| --- | --- | --- | --- |
+| integrated default (no TD) | 0/6 | 0–2 | 0/30 on all six seeds |
+| **TD** | **2/6** (29, 59) | 5 → 71 → 173 and 5 → 103 → 185 | **10/30** on both learners; 0 elsewhere |
+| TD + novelty in value (κ 0.5 or 1.0) | 0/3 each | early deep exploration, then collapse | 0/30 |
+| TD + actor-only novelty (κ 0.5 or 1.0) | 0/3 each | no collapse, no wins | 0/30 |
+
+On the TD learners, door opening rose from 0.05–0.06 to 0.28–0.29 and vault
+entry from about 0.02 to 0.26–0.27. Non-learning TD seeds still increased
+torch-taking; for example seed 67 rose from 0.26 to 0.59. TD also left the
+simple task intact, at 47–48/48 in every regime with the integrated
+defaults.
+
+**Frozen behaviour by start**, for both learning seeds:
+
+| Start | Frozen wins | Typical policy |
+| --- | --- | --- |
+| courtyard | **10/10** | take (red key) → east → unlock → take (torch) → east → open |
+| hallway with a blue key | 0/10 | repeats `unlock` with the wrong key |
+| garden with a blue key | 0/10 | repeats `unlock` |
+
+From the courtyard the learners execute the optimal six-step plan
+perfectly. From the blue-key starts they learned "in the hallway, unlock"
+without conditioning on the key's colour. Those starts need seven- or
+eight-step chains (go back west and take the red key) that were rarely, if
+ever, completed during training.
+
+**Novelty findings.** With novelty in the value, the critic came to expect
+the bonus. Once states habituated, the vanished bonus produced negative
+errors that suppressed exploration: torch-taking fell to 0.03–0.05.
+Actor-only novelty avoided that collapse but still did not lead to the door
+and vault. Simple feature novelty is not useful curiosity here; something
+closer to learning progress or prediction error about action consequences
+may be needed.
+
+**Interpretation.** Temporal-difference bootstrapping is the mechanism that
+turns rare successes into a learned multi-step plan. It does so only when
+early exploration happens to produce a few wins, which occurred on two of six
+seeds. TD and novelty remain opt-in; they have not been evaluated across the
+whole curriculum, whose dungeon stage is only 128–512 episodes long.
+
+Next steps:
+
+- exploration that reliably produces first successes;
+- key-colour conditioning (room × key conjunctions) for the longer chains;
+- evaluation of TD in the full curriculum.
+
 ### CPU scaling and GPU decision
 
 ```sh

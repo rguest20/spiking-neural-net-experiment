@@ -44,6 +44,7 @@ CONDITIONS = {
     "full-fast": FULL,
     "full-seasonal-bundle": FULL,
     "full-integrated": FULL,
+    "full-integrated-td": FULL,
     "full-minus-reward": ("short-term", "replay", "prediction"),
 }
 # Brain defaults are used unless a condition's suffix removes one mechanism,
@@ -65,12 +66,13 @@ OPTIONS = {
     "seasonal-bundle": {"reward_fast_gain": 10.0, "conjunctions": True, "reward_attention": True,
                         "conjunction_fast_consolidation": 0.1},
     "integrated": INTEGRATED_OPTIONS,
+    "integrated-td": {**INTEGRATED_OPTIONS, "reward_td": True},
 }
 
 
 def make_brain(seed, condition):
     options = next((value for suffix, value in OPTIONS.items() if condition.endswith(suffix)), {})
-    if "reward" in CONDITIONS[condition] and not condition.endswith("integrated"):
+    if "reward" in CONDITIONS[condition] and not condition.endswith(("integrated", "integrated-td")):
         # Named conditions are defined relative to the pre-integration defaults.
         options = {**PREVIOUS_DEFAULTS, **options}
     if "reward" not in CONDITIONS[condition]:

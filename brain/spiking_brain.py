@@ -48,7 +48,9 @@ class SpikingBrain(CooperativeBrain):
                  reward_fast_gain: float | None = None, reward_fast_volatility: bool = False,
                  conjunctions: bool | None = None, reward_attention: bool | None = None,
                  conjunction_fast_consolidation: float | None = None, sensory_memory: int | None = None,
-                 memory_action_reset: bool | None = None, **options):
+                 memory_action_reset: bool | None = None, reward_td: bool = False,
+                 td_discount: float = 1.0, novelty_gain: float = 0.0, novelty_value: bool = True,
+                 **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -160,6 +162,25 @@ class SpikingBrain(CooperativeBrain):
         self.sensory_memory = sensory_memory
         self.memory_action_reset = memory_action_reset
         self._memory_cells: list[Position] = []
+        if not isinstance(reward_td, bool):
+            raise ValueError("reward_td must be a boolean")
+        if reward_td and "reward" not in systems:
+            raise ValueError("temporal-difference learning needs the neural reward system")
+        if (isinstance(novelty_gain, bool) or not isinstance(novelty_gain, Real)
+                or not isfinite(novelty_gain) or novelty_gain < 0):
+            raise ValueError("novelty_gain must be finite and nonnegative")
+        if novelty_gain and not reward_td:
+            raise ValueError("novelty enters learning through the temporal-difference error")
+        if (isinstance(td_discount, bool) or not isinstance(td_discount, Real)
+                or not isfinite(td_discount) or not 0 <= td_discount <= 1):
+            raise ValueError("td_discount must be finite and in [0, 1]")
+        self.reward_td = reward_td
+        self.td_discount = float(td_discount)
+        self.novelty_gain = float(novelty_gain)
+        if not isinstance(novelty_value, bool):
+            raise ValueError("novelty_value must be a boolean")
+        self.novelty_value = novelty_value
+        self._exposures: dict[Position, int] = {}
         associative = associative or bool(systems)
         if associative and recurrent_context:
             raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
@@ -200,7 +221,8 @@ class SpikingBrain(CooperativeBrain):
                                      reward_fast_gain=self.reward_fast_gain,
                                      reward_fast_volatility=self.reward_fast_volatility,
                                      reward_attention=self.reward_attention,
-                                     reward_fast_consolidation=self.conjunction_fast_consolidation)
+                                     reward_fast_consolidation=self.conjunction_fast_consolidation,
+                                     reward_td=self.reward_td, reward_td_discount=self.td_discount)
         if self.associative:
             return AssociativeLattice(nodes={}, context_mode=context_mode)
         return super()._make_lattice(context_mode)
@@ -249,6 +271,23 @@ class SpikingBrain(CooperativeBrain):
         if isinstance(self.lattice, DevelopingLattice):
             for motor in motors:
                 self.lattice.register_motor(motor)
+
+    def motor_step(self, menu, *, learn):
+        if learn and self.reward_td:
+            self._bootstrap()
+        return super().motor_step(menu, learn=learn)
+
+    def _bootstrap(self):
+        """Temporal-difference step, with intrinsic reward from habituating sensory novelty."""
+        intrinsic = 0.0
+        active = [relay for relay in self._association_relays if relay in self.lattice.spikes]
+        if self.novelty_gain and active:
+            novelty = max(1.0 / (1.0 + self._exposures.get(relay, 0) / 5.0) for relay in active)
+            intrinsic = self.novelty_gain * novelty
+        for relay in active:
+            self._exposures[relay] = self._exposures.get(relay, 0) + 1
+        self.lattice.reward_system.bootstrap(self.lattice.context_clock, self.lattice.spikes, intrinsic,
+                                             intrinsic_value=self.novelty_value)
 
     def feedback(self, reward: float, *, terminal: bool):
         if isinstance(self.lattice, DevelopingLattice) and self.lattice.reward_system is not None:

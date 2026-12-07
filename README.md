@@ -123,7 +123,12 @@ credit, fast synaptic memory with consolidation, and sensory working memory
 cleared by action. Pass `PREVIOUS_DEFAULTS` from `brain.developing` to
 reproduce the pre-integration brain; see
 [integrated default](EXPERIMENTS.md#integrated-default) and
-[selective working memory](EXPERIMENTS.md#selective-working-memory). They add heterogeneous
+[selective working memory](EXPERIMENTS.md#selective-working-memory).
+Opt-in temporal-difference learning (`reward_td=True`) lets value propagate
+through multi-step tasks. On two of six seeds it learned the dungeon's
+six-step plan from the courtyard; see
+[dungeon](EXPERIMENTS.md#dungeon-temporal-difference-learning-and-novelty).
+Opt-in novelty curiosity (`novelty_gain`) did not help. They add heterogeneous
 synaptic facilitation/depression, spike-based reward prediction with
 elapsed-time neural eligibility, a fast temporal population coupled to slower
 sensory plasticity, internally initiated spontaneous replay and actual-motor

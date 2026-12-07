@@ -556,3 +556,27 @@ See [selective working memory](EXPERIMENTS.md#selective-working-memory) and
 - *Mechanisms interfere when combined.* The integrated brain scores below
   each mechanism's isolated peak, and it uses about 1.75 times as many
   neurons.
+
+## Follow-up: dungeon, temporal-difference learning and curiosity
+
+See [the experiment](EXPERIMENTS.md#dungeon-temporal-difference-learning-and-novelty).
+
+**Verified.** Undiscounted TD bootstrapping turned rare lucky wins into a
+learned plan on two of six seeds. Wins per 1,024 episodes rose from 5 to
+about 180, and the frozen greedy policy executed the optimal six-step plan
+from the courtyard 10/10 times, including taking the torch. Without TD:
+0/6 seeds, 0/30 frozen.
+
+**Still failing.**
+
+- *Most seeds never complete the chain often enough* for TD to propagate
+  value (4/6 seeds).
+- *Blue-key starts fail:* the learners repeat `unlock` with the wrong key,
+  never conditioning on the key's colour, and the longer chains are never
+  learned.
+- *Simple novelty curiosity hurt or did nothing.* With novelty in the
+  value, the critic came to expect the bonus and exploration collapsed
+  after habituation. Actor-only novelty led to no wins.
+- *A discount below 1* produced a uniform positive TD error under uniformly
+  negative values, collapsing the policy onto one action; γ = 1 removed
+  this.

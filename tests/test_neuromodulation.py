@@ -403,6 +403,30 @@ class NeuralRewardSystemTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self.circuit(fast_consolidation=value)
 
+    def test_td_bootstrap_chains_values_and_outcomes_close_the_chain(self):
+        lattice, system, _ = self.circuit(decay=0.99, critic_decay=0.9, pairing_decay=0.5, td=True,
+                                          td_discount=1.0)
+        lattice.nodes[PEER].links[POSITIVE_REWARD].weight = 0.6
+        self.step(lattice, system, stimulus={SOURCE})
+        system.bootstrap(lattice.context_clock, {SOURCE})
+        self.assertEqual(system._td_value, 0.0)
+        self.step(lattice, system, currents={MOTOR: 2, OTHER_MOTOR: -2, PEER: -2})
+        link = lattice.nodes[SOURCE].links[MOTOR]
+        before = link.weight
+        system.bootstrap(lattice.context_clock, {PEER})
+        self.assertAlmostEqual(system.last_td_error, 0.6)
+        self.assertGreater(link.weight, before)
+        system.feedback(0.0, lattice.context_clock)
+        self.assertAlmostEqual(system.last_prediction_error, -0.6)
+        self.assertIsNone(system._td_value)
+        system.bootstrap(lattice.context_clock, {PEER}, intrinsic=0.3)
+        self.assertEqual(system.td_updates, 1)
+        system.reset_activity()
+        self.assertIsNone(system._td_value)
+        for options in ({"td": 1}, {"td_discount": 1.5}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.circuit(**options)
+
     def test_pairing_decay_validation_and_default(self):
         _, system, _ = self.circuit(decay=0.99)
         self.assertEqual(system.pairing_decay, system.decay)

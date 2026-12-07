@@ -169,6 +169,23 @@ class DevelopingBrainTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SpikingBrain((MENU,), 17, systems=("replay",), sensory_memory=4)
 
+    def test_novelty_habituates_and_enters_the_td_error(self):
+        brain = SpikingBrain((MENU,), 17, systems=("reward",), reward_td=True, novelty_gain=1.0)
+        reward = brain.lattice.reward_system
+        errors = []
+        for _ in range(12):
+            brain.choose(frozenset({"A"}), MENU, learn=True)
+            errors.append(reward.last_td_error)
+        self.assertGreater(errors[1], errors[-1])
+        relay = (-1, brain.receptors[MENU, ("A",)][1])
+        self.assertEqual(brain._exposures[relay], 12)
+        for options in ({"novelty_gain": 0.5}, {"reward_td": True, "novelty_gain": -1.0},
+                        {"reward_td": True, "td_discount": 2.0}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                SpikingBrain((MENU,), 17, systems=("reward",), **options)
+        with self.assertRaises(ValueError):
+            SpikingBrain((MENU,), 17, systems=("replay",), reward_td=True)
+
     def test_continuous_state_and_outcome_credit(self):
         def tagged_brain():
             brain = SpikingBrain((MENU,), 17, systems=SYSTEMS)

@@ -59,6 +59,12 @@ class NeuralRewardSystem:
     dominates credit over one whose outcomes conflict. ``fast_consolidation``
     moves that fraction of the fast component into the labile weight after
     each outcome, only for registered consolidating sources.
+    ``td`` adds temporal-difference bootstrapping. At each decision the
+    reward cells' incoming drive from the active sources gives a graded value
+    of the new state. The error ``intrinsic + td_discount * value - previous
+    value`` then teaches actor contacts through their existing tags, and the
+    previous state's sources through a snapshot of their critic traces. An
+    observed outcome closes the chain with ``reward - previous value``.
     ``alarm_gain`` scales actor learning from worse-than-predicted outcomes by
     ``1 + alarm_gain * alarm``, where ``alarm`` is a running average of recent
     unexpected badness. Predicted punishment and positive surprise are not
@@ -74,6 +80,7 @@ class NeuralRewardSystem:
         reconsolidate: bool = False, alarm_gain: float = 0.0,
         fast_gain: float = 0.0, fast_decay: float = 0.99, fast_volatility: bool = False,
         attention: bool = False, fast_consolidation: float = 0.0,
+        td: bool = False, td_discount: float = 0.9,
     ) -> None:
         for name, value in (("rate", rate), ("critic_rate", critic_rate)):
             if not isinstance(value, Real) or not isfinite(value) or value <= 0:
@@ -131,6 +138,18 @@ class NeuralRewardSystem:
         self.outcome_stats: dict[Edge, tuple[float, float]] = {}
         self.fast_consolidation = float(fast_consolidation)
         self.consolidating_sources: set[Position] = set()
+        if not isinstance(td, bool):
+            raise ValueError("td must be a boolean")
+        if (isinstance(td_discount, bool) or not isinstance(td_discount, Real)
+                or not isfinite(td_discount) or not 0 <= td_discount <= 1):
+            raise ValueError("td_discount must be finite and in [0, 1]")
+        self.td = td
+        self.td_discount = float(td_discount)
+        self._td_value: float | None = None
+        self._td_pred = [0.0, 0.0]
+        self._td_traces: dict[Position, float] = {}
+        self.last_td_error = 0.0
+        self.td_updates = 0
         self.fast_links: dict[Edge, int] = {}
         # Fast and slow running averages of unsigned prediction error.
         self.surprise_fast = 0.0
@@ -179,6 +198,9 @@ class NeuralRewardSystem:
         self.alarm = 0.0
         self.surprise_fast = 0.0
         self.surprise_slow = 0.0
+        self._td_value = None
+        self._td_pred = [0.0, 0.0]
+        self._td_traces = {}
         for source, target in self.fast_links:
             link = self.lattice.nodes.get(source, None)
             link = link.links.get(target) if link is not None else None
@@ -376,32 +398,32 @@ class NeuralRewardSystem:
             association_dirty.add(target)
         return True
 
-    def feedback(self, reward: float, tick: int) -> int:
-        """Apply signed prediction error and train reward cells from an outcome."""
-        if (not isinstance(reward, Real) or not isfinite(reward)
-                or not -1 <= reward <= 1):
-            raise ValueError("reward must be finite and in [-1, 1]")
-        if not self._valid_tick(tick) or tick < self._tick:
-            raise ValueError("feedback cannot precede the last neural tick")
-        # A caller may advance time without observations, but cannot create
-        # reward-cell spikes during those unobserved ticks.
-        elapsed = tick - self._tick
-        if elapsed:
-            self._prediction = [value * self.prediction_decay ** elapsed for value in self._prediction]
-            self._tick = tick
-        self.feedback_count += 1
-        self.last_prediction_error = float(reward) - self.predicted_reward
-        if not self._learning:
-            return 0
-        error = abs(self.last_prediction_error)
-        self.surprise_fast += 0.2 * (error - self.surprise_fast)
-        self.surprise_slow += 0.02 * (error - self.surprise_slow)
-        actor_gain = 1.0
-        if self.alarm_gain:
-            self.alarm += 0.1 * (max(0.0, -self.last_prediction_error) - self.alarm)
-            if self.last_prediction_error < 0:
-                actor_gain += self.alarm_gain * self.alarm
+    def _critic_traces(self, tick: int) -> dict[Position, float]:
+        traces: dict[Position, float] = {}
+        for source, pre_tick in tuple(self._pre.items()):
+            elapsed = tick - pre_tick
+            value = self.critic_decay ** elapsed
+            if source not in self.lattice.nodes or (
+                    value < 1e-6 and self.pairing_decay ** elapsed < 1e-6):
+                del self._pre[source]
+            elif value >= 1e-6:
+                traces[source] = value
+        return traces
 
+    def _critic_error(self, traces: dict[Position, float], target: float, predicted) -> int:
+        total = max(1.0, sum(traces.values()))
+        updates = 0
+        for source, trace in traces.items():
+            for index, cell in enumerate((POSITIVE_REWARD, NEGATIVE_REWARD)):
+                desired = max(0.0, target if index == 0 else -target)
+                error = desired - predicted[index]
+                updates += self._change(source, cell, self.critic_rate * error * trace / total)
+        return updates
+
+    def _actor_error(self, error: float, tick: int, actor_gain: float = 1.0, *,
+                     outcome: float | None = None) -> int:
+        """Apply a signed teaching error to tagged contacts; an outcome also captures tags."""
+        reward = 0.0 if outcome is None else outcome
         active: dict[Edge, float] = {}
         totals: dict[Position, float] = {}
         for edge, (value, tagged_tick) in tuple(self.eligibility.items()):
@@ -422,9 +444,9 @@ class NeuralRewardSystem:
         for (source, target), value in weighted.items():
             polarity = -1.0 if target == NEGATIVE_REWARD else 1.0
             gain = 1.0 if target in (POSITIVE_REWARD, NEGATIVE_REWARD) else actor_gain
-            change = gain * self.rate * self.last_prediction_error * polarity * value / max(1.0, totals[target])
+            change = gain * self.rate * error * polarity * value / max(1.0, totals[target])
             updates += self._change(source, target, change)
-        if self.attention:
+        if self.attention and outcome is not None:
             for edge in active:
                 if edge[1] in self.motors:
                     mean, square = self.outcome_stats.get(edge, (0.0, 0.0))
@@ -441,23 +463,84 @@ class NeuralRewardSystem:
                 else:
                     self.eligibility[edge] = remaining * value, tick
 
-        traces: dict[Position, float] = {}
-        for source, pre_tick in tuple(self._pre.items()):
-            elapsed = tick - pre_tick
-            value = self.critic_decay ** elapsed
-            if source not in self.lattice.nodes or (
-                    value < 1e-6 and self.pairing_decay ** elapsed < 1e-6):
-                del self._pre[source]
-            elif value >= 1e-6:
-                traces[source] = value
-        total = max(1.0, sum(traces.values()))
-        critic_updates = 0
-        for source, trace in traces.items():
-            for index, target in enumerate((POSITIVE_REWARD, NEGATIVE_REWARD)):
-                desired = max(0.0, float(reward) if index == 0 else -float(reward))
-                error = desired - self._prediction[index]
-                change = self.critic_rate * error * trace / total
-                critic_updates += self._change(source, target, change)
+        return updates
+
+    def value_of(self, sources) -> tuple[float, float]:
+        """Graded valence drive the reward cells would receive from these sources."""
+        drive = [0.0, 0.0]
+        for source in sources:
+            node = self.lattice.nodes.get(source)
+            if node is None or source not in self.sources:
+                continue
+            for index, cell in enumerate((POSITIVE_REWARD, NEGATIVE_REWARD)):
+                link = node.links.get(cell)
+                if link is not None:
+                    drive[index] += max(0.0, link.weight)
+        return min(1.0, drive[0]), min(1.0, drive[1])
+
+    def bootstrap(self, tick: int, sources, intrinsic: float = 0.0, *, intrinsic_value: bool = True) -> int:
+        """Temporal-difference step at a decision, before its action is taken.
+
+        With ``intrinsic_value=False`` the intrinsic reward teaches the actor
+        only, so outcome predictions never come to expect it.
+        """
+        if not self.td or not self._learning:
+            return 0
+        if not isfinite(intrinsic):
+            raise ValueError("intrinsic reward must be finite")
+        pred = self.value_of(sources)
+        value = pred[0] - pred[1]
+        updates = 0
+        if self._td_value is not None:
+            target = self.td_discount * value
+            self.last_td_error = intrinsic + target - self._td_value
+            updates += self._actor_error(self.last_td_error, tick)
+            updates += self._critic_error(self._td_traces, target + (intrinsic if intrinsic_value else 0.0),
+                                          self._td_pred)
+            self.td_updates += 1
+        self._td_value = value
+        self._td_pred = list(pred)
+        self._td_traces = self._critic_traces(tick)
+        self.reward_updates += updates
+        return updates
+
+    def feedback(self, reward: float, tick: int) -> int:
+        """Apply signed prediction error and train reward cells from an outcome."""
+        if (not isinstance(reward, Real) or not isfinite(reward)
+                or not -1 <= reward <= 1):
+            raise ValueError("reward must be finite and in [-1, 1]")
+        if not self._valid_tick(tick) or tick < self._tick:
+            raise ValueError("feedback cannot precede the last neural tick")
+        # A caller may advance time without observations, but cannot create
+        # reward-cell spikes during those unobserved ticks.
+        elapsed = tick - self._tick
+        if elapsed:
+            self._prediction = [value * self.prediction_decay ** elapsed for value in self._prediction]
+            self._tick = tick
+        self.feedback_count += 1
+        self.last_prediction_error = float(reward) - (
+            self._td_value if self.td and self._td_value is not None else self.predicted_reward)
+        if not self._learning:
+            return 0
+        error = abs(self.last_prediction_error)
+        self.surprise_fast += 0.2 * (error - self.surprise_fast)
+        self.surprise_slow += 0.02 * (error - self.surprise_slow)
+        actor_gain = 1.0
+        if self.alarm_gain:
+            self.alarm += 0.1 * (max(0.0, -self.last_prediction_error) - self.alarm)
+            if self.last_prediction_error < 0:
+                actor_gain += self.alarm_gain * self.alarm
+
+        updates = self._actor_error(self.last_prediction_error, tick, actor_gain, outcome=float(reward))
+
+        traces = self._critic_traces(tick)
+        predicted = self._prediction
+        if self.td and self._td_value is not None:
+            traces, predicted = self._td_traces, self._td_pred
+        critic_updates = self._critic_error(traces, float(reward), predicted)
+        if self.td:
+            self._td_value = None
+            self._td_traces = {}
         self.critic_updates += critic_updates
         updates += critic_updates
         self.reward_updates += updates
