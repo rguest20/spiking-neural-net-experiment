@@ -974,6 +974,55 @@ Inhibitory readout gives a verified, specific gain for overlapping patterns
 present at the decision. It has no curriculum benefit yet, because that
 curriculum's report is the delayed version, so it remains opt-in.
 
+### Punishment strength and adaptive alarm
+
+**Question.** Is there too little punishment for failure, by analogy with
+pain or embarrassment, and would a stronger success signal help?
+
+**Fixed gains (scratch diagnostic, six seeds, defaults at the time).** Actor
+learning from negative or positive outcomes was scaled three-fold.
+
+- *Stronger punishment* helped foraging after a season switch: safe-species
+  eating rose from 0.15 to 0.51 and three seeds finished net-positive.
+- *It did not help where the failure is not signal strength.* Overlapping
+  masks fell from 20.3 to 16.0/32. The legacy-credit simple task stayed near
+  chance, because a louder but non-selective signal is still non-selective.
+- *Three-fold reward* caused compulsive eating, with net foraging -38 to -57.
+  This is reward overvaluation, not an environment exploit.
+
+**Mechanism tested: adaptive alarm** (`reward_alarm_gain`, opt-in, default
+0). The reward system keeps a running average (rate 0.1 per outcome) of
+unexpected badness, `max(0, -prediction error)`. Actor learning from
+worse-than-predicted outcomes is scaled by `1 + gain × alarm`. Positive
+surprise is never amplified, the critic is unchanged, and the scientific
+context lesion clears the alarm. A gain of 2.0 (at most three-fold) was
+chosen a priori.
+
+| Six seeds, current defaults | Foraging net over 3 × 90-day seasons (mean) | After switch: eats safe / toxic | Overlapping masks at decision (/32) | Simple task |
+| --- | --- | --- | --- | --- |
+| default | -18.2 | 0.11 / 0.25 | 25.5 | 47–48 |
+| fixed three-fold punishment | **-4.5** | 0.33 / 0.27 | 22.0 | 48 |
+| adaptive alarm | -10.5 | **0.40** / 0.34 | 21.0 | 47–48 |
+
+Alarm made the learner try the newly safe species most often and reduced food
+avoidance: the season-3 ignore rate was 0.43–0.88, versus 0.77–0.96 by
+default. But it also ate more toxic food, so it discriminated less well than
+the fixed gain.
+
+Both punishment variants **hurt overlapping-pattern discrimination**. The
+hardest mask keeps producing surprising failures, so amplified punishment
+deepens its exploration trap.
+
+In the curriculum, `full-alarm` matched `full`. Its simple skill scored
+8/8/8 post and final at both budgets. Its 512-trial foraging training
+utility was -6, +36 and +37, versus -11, +23 and +43.
+
+**Decision.** Punishment strength trades discrimination for faster unlearning;
+it does not supply a missing capability. Adaptive alarm remains an opt-in
+comparison, not a default. Faster reversal under unannounced rule changes
+probably needs context inferred from recent outcomes, and escape from
+exploration traps, more than a stronger punishment signal.
+
 ### CPU scaling and GPU decision
 
 ```sh

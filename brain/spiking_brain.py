@@ -41,7 +41,7 @@ class SpikingBrain(CooperativeBrain):
                  reward_pairing_decay: float | None = 0.5, reward_tag_capture: float = 1.0,
                  reward_reconsolidation: bool = True, readout_decay: float | None = None,
                  predictive_associations: bool = True, inhibitory_readout: bool = False,
-                 bias_credit: bool = True, **options):
+                 bias_credit: bool = True, reward_alarm_gain: float = 0.0, **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -93,6 +93,10 @@ class SpikingBrain(CooperativeBrain):
         # The always-present observation channel can learn action priors and,
         # with inhibition, evidence for the absence of other features.
         self.bias_credit = bias_credit
+        if (isinstance(reward_alarm_gain, bool) or not isinstance(reward_alarm_gain, Real)
+                or not isfinite(reward_alarm_gain) or reward_alarm_gain < 0):
+            raise ValueError("reward_alarm_gain must be finite and nonnegative")
+        self.reward_alarm_gain = float(reward_alarm_gain)
         associative = associative or bool(systems)
         if associative and recurrent_context:
             raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
@@ -128,7 +132,8 @@ class SpikingBrain(CooperativeBrain):
                                      context_mode=context_mode,
                                      reward_pairing_decay=self.reward_pairing_decay,
                                      reward_tag_capture=self.reward_tag_capture,
-                                     reward_reconsolidation=self.reward_reconsolidation)
+                                     reward_reconsolidation=self.reward_reconsolidation,
+                                     reward_alarm_gain=self.reward_alarm_gain)
         if self.associative:
             return AssociativeLattice(nodes={}, context_mode=context_mode)
         return super()._make_lattice(context_mode)

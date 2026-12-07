@@ -418,3 +418,22 @@ See [the investigation](EXPERIMENTS.md#overlapping-patterns-inhibitory-readout-a
   about a 1% chance.
 - *Inhibitory readout* has no curriculum benefit yet and adds about 85
   neurons, so it remains opt-in.
+
+## Follow-up: punishment strength
+
+A stronger punishment signal is not the missing capability. See the
+[results](EXPERIMENTS.md#punishment-strength-and-adaptive-alarm).
+
+**What helped.** Fixed three-fold punishment and an adaptive alarm both sped
+up unlearning after an unannounced foraging season change. Safe-species
+eating after the switch rose from 0.11 to 0.33 (fixed) and 0.40 (alarm).
+
+**What did not.**
+
+- *Discrimination got worse.* The alarm learner ate more toxic food (0.34 vs
+  0.25), and overlapping-mask scores fell from 25.5 to 21–22/32.
+- *A three-fold success signal caused compulsive eating*, with net foraging
+  -38 to -57.
+- *The curriculum was unchanged:* `full-alarm` matched `full`.
+
+The alarm stays opt-in.

@@ -38,6 +38,8 @@ CONDITIONS = {
     "full-no-bias-credit": FULL,
     "reward-inhibitory": ("reward",),
     "full-inhibitory": FULL,
+    "reward-alarm": ("reward",),
+    "full-alarm": FULL,
     "full-minus-reward": ("short-term", "replay", "prediction"),
 }
 # Brain defaults are used unless a condition's suffix removes one mechanism,
@@ -54,6 +56,7 @@ OPTIONS = {
     "no-predictive": {"predictive_associations": False},
     "no-bias-credit": {"bias_credit": False},
     "inhibitory": {"inhibitory_readout": True},
+    "alarm": {"reward_alarm_gain": 2.0},
 }
 
 

@@ -313,6 +313,28 @@ class NeuralRewardSystemTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             system.register_actor_source(MOTOR)
 
+    def test_alarm_amplifies_only_unexpected_punishment_and_is_transient(self):
+        def change(alarm_gain, reward, alarm=0.0):
+            lattice, system, _ = self.circuit(decay=0.99, critic_decay=0.9, pairing_decay=0.5,
+                                              alarm_gain=alarm_gain)
+            system.alarm = alarm
+            self.pair(lattice, system)
+            link = lattice.nodes[SOURCE].links[MOTOR]
+            before = link.weight
+            system.feedback(reward, lattice.context_clock)
+            return link.weight - before, system
+
+        plain, _ = change(0.0, -1)
+        alarmed, system = change(2.0, -1, alarm=0.5)
+        self.assertLess(alarmed, plain)
+        self.assertGreater(system.alarm, 0.5)
+        self.assertAlmostEqual(change(2.0, 1, alarm=0.5)[0], change(0.0, 1)[0])
+        system.reset_activity()
+        self.assertEqual(system.alarm, 0.0)
+        for value in (-0.1, float("nan"), True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.circuit(alarm_gain=value)
+
     def test_pairing_decay_validation_and_default(self):
         _, system, _ = self.circuit(decay=0.99)
         self.assertEqual(system.pairing_decay, system.decay)

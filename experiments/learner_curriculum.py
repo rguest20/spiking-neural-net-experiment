@@ -46,6 +46,7 @@ CONDITIONS = (
     "full-no-predictive",
     "full-no-bias-credit",
     "full-inhibitory",
+    "full-alarm",
 )
 SYSTEMS = {
     "baseline": (),
@@ -60,6 +61,7 @@ SYSTEMS = {
     "full-no-predictive": ("short-term", "reward", "replay", "prediction"),
     "full-no-bias-credit": ("short-term", "reward", "replay", "prediction"),
     "full-inhibitory": ("short-term", "reward", "replay", "prediction"),
+    "full-alarm": ("short-term", "reward", "replay", "prediction"),
 }
 # Every other neural-reward condition uses the brain's default credit rules.
 # These comparisons restore the earlier rules in full, or remove one default:
@@ -74,6 +76,7 @@ CONDITION_OPTIONS = {
     "full-no-predictive": {"predictive_associations": False},
     "full-no-bias-credit": {"bias_credit": False},
     "full-inhibitory": {"inhibitory_readout": True},
+    "full-alarm": {"reward_alarm_gain": 2.0},
 }
 PHASES = ("simple_consequence", "immediate_report", "delayed_report", "tone_transition",
           "foraging", "detour", "dungeon", "immediate_reversal")

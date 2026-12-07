@@ -45,6 +45,10 @@ class NeuralRewardSystem:
     reactivation). False retains the legacy rule, in which the stable
     component shrinks by at most 4% after three consecutive contradictions.
     Unreactivated contacts are untouched either way.
+    ``alarm_gain`` scales actor learning from worse-than-predicted outcomes by
+    ``1 + alarm_gain * alarm``, where ``alarm`` is a running average of recent
+    unexpected badness. Predicted punishment and positive surprise are not
+    amplified; zero retains the legacy symmetric rule.
     """
 
     def __init__(
@@ -53,7 +57,7 @@ class NeuralRewardSystem:
         critic_rate: float = 0.16, decay: float = 0.9,
         prediction_decay: float = 0.8, critic_decay: float | None = None,
         pairing_decay: float | None = None, tag_capture: float = 0.0,
-        reconsolidate: bool = False,
+        reconsolidate: bool = False, alarm_gain: float = 0.0,
     ) -> None:
         for name, value in (("rate", rate), ("critic_rate", critic_rate)):
             if not isinstance(value, Real) or not isfinite(value) or value <= 0:
@@ -86,6 +90,11 @@ class NeuralRewardSystem:
         if not isinstance(reconsolidate, bool):
             raise ValueError("reconsolidate must be a boolean")
         self.reconsolidate = reconsolidate
+        if (isinstance(alarm_gain, bool) or not isinstance(alarm_gain, Real)
+                or not isfinite(alarm_gain) or alarm_gain < 0):
+            raise ValueError("alarm_gain must be finite and nonnegative")
+        self.alarm_gain = float(alarm_gain)
+        self.alarm = 0.0
         self.prediction_decay = float(prediction_decay)
         self.sources: set[Position] = set()
         self._pre: dict[Position, int] = {}
@@ -122,6 +131,7 @@ class NeuralRewardSystem:
         self._prediction = [0.0, 0.0]
         self._teacher.clear()
         self._teacher_delivered.clear()
+        self.alarm = 0.0
 
     def register_source(self, source: Position) -> None:
         node = self.lattice.nodes.get(source)
@@ -289,6 +299,11 @@ class NeuralRewardSystem:
         self.last_prediction_error = float(reward) - self.predicted_reward
         if not self._learning:
             return 0
+        actor_gain = 1.0
+        if self.alarm_gain:
+            self.alarm += 0.1 * (max(0.0, -self.last_prediction_error) - self.alarm)
+            if self.last_prediction_error < 0:
+                actor_gain += self.alarm_gain * self.alarm
 
         active: dict[Edge, float] = {}
         totals: dict[Position, float] = {}
@@ -305,7 +320,8 @@ class NeuralRewardSystem:
         updates = 0
         for (source, target), value in active.items():
             polarity = -1.0 if target == NEGATIVE_REWARD else 1.0
-            change = self.rate * self.last_prediction_error * polarity * value / max(1.0, totals[target])
+            gain = 1.0 if target in (POSITIVE_REWARD, NEGATIVE_REWARD) else actor_gain
+            change = gain * self.rate * self.last_prediction_error * polarity * value / max(1.0, totals[target])
             updates += self._change(source, target, change)
         remaining = 1.0 - self.tag_capture * min(1.0, abs(float(reward)))
         if remaining < 1.0:
