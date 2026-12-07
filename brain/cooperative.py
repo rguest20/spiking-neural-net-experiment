@@ -106,7 +106,7 @@ class CooperativeBrain:
         for row, menu in enumerate(menus, 1):
             motors = tuple((row, index) for index in range(len(menu)))
             for position in motors:
-                self.lattice.nodes[position] = SpikingNode((), threshold=0.02)
+                self.lattice.nodes[position] = SpikingNode((), threshold=0.02, fixed_infrastructure=True)
                 self.motor_bias[position] = 0.0
             self.controllers[menu] = MotorController(self.lattice, motors, self.rng, exploration=0)
         self.eligibility: dict[tuple[Position, Position], float] = {}
@@ -167,15 +167,15 @@ class CooperativeBrain:
     def _add_receptor(self, index, menu):
         position = (0, len(self.receptors))
         relay = (-1, position[1])
-        sensor = SpikingNode((relay,))
+        sensor = SpikingNode((relay,), fixed_infrastructure=True)
         sensor.forge_link(relay, 1.1, plastic=False)
         node = CreditRelay(self.controllers[menu].motors)
         for target in node.neighbours:
             node.forge_link(target, 0.12 + self.initialization.choice((-0.002, 0.0, 0.002)))
             node.links[target].prediction.activity_average = 1 / len(node.neighbours)
         self.receptors[index] = position
-        self.lattice.nodes[position] = sensor
-        self.lattice.nodes[relay] = node
+        self.lattice.add_node(position, sensor)
+        self.lattice.add_node(relay, node)
 
     def _remember(self, controller, sources, action):
         if self.covariance and action is not None:

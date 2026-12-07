@@ -2,6 +2,7 @@
 
 import argparse
 import random
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from itertools import combinations, product
@@ -50,9 +51,9 @@ class Score:
 def make_brain(seed: int, *, protect_used: bool) -> tuple[MotorController, SpikingAssociations, RecurrentReadout]:
     signs = SpikingAssociations(PIXELS, WORDS, PORTS, protect_used=protect_used)
     nodes = signs.nodes
-    nodes[GO] = SpikingNode(())
+    nodes[GO] = SpikingNode((), fixed_infrastructure=True)
     for motor in MOTORS:
-        nodes[motor] = SpikingNode((), threshold=0.04)
+        nodes[motor] = SpikingNode((), threshold=0.04, fixed_infrastructure=True)
     memory = wire_recurrent_readout(nodes, PORTS, GO)
     for output in memory.outputs:
         nodes[output].neighbours = MOTORS
@@ -108,6 +109,7 @@ def probe(
     controller: MotorController, memory: RecurrentReadout, actions: tuple[int, ...],
     group: tuple[int, int], seed: int, *, control: Control = "intact",
     competing_sign: bool = False, delays: tuple[int, ...] = PROBE_DELAYS,
+    observe_trial: Callable[[SpikingLattice, int, int, Position, Trial], None] | None = None,
 ) -> Score:
     brain = deepcopy(controller)
     brain.rng = random.Random(seed)
@@ -135,6 +137,8 @@ def probe(
             else:
                 distractor = frozenset({PIXELS[FEATURES[other][0]]})
             trial = present(brain, picture, delay, distractor=distractor, clear=clear, go=control != "no go")
+            if observe_trial is not None:
+                observe_trial(brain.lattice, label, delay, clutter, trial)
             observed_actions.append(trial.action)
             scores.trials += 1
             scores.correct += trial.action == actions[label]

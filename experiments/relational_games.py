@@ -56,9 +56,9 @@ def delayed_controller(seed: int, hidden: int) -> tuple[MotorController, dict[st
     inputs = {value: (0, index) for index, value in enumerate(SYMBOLS)}
     hidden_cells = tuple((1, index) for index in range(hidden))
     motors = ((2, 0), (2, 1))
-    nodes = {motor: SpikingNode((), threshold=0.04) for motor in motors}
+    nodes = {motor: SpikingNode((), threshold=0.04, fixed_infrastructure=True) for motor in motors}
     for cell in inputs.values():
-        nodes[cell] = SpikingNode(hidden_cells)
+        nodes[cell] = SpikingNode(hidden_cells, fixed_infrastructure=True)
         for target in hidden_cells:
             nodes[cell].forge_link(target, rng.uniform(0.25, 1.25), plastic=False)
     for cell in hidden_cells:

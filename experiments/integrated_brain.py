@@ -3,6 +3,7 @@
 import argparse
 import random
 from collections import Counter
+from contextlib import nullcontext
 from copy import deepcopy
 from itertools import combinations
 
@@ -93,7 +94,8 @@ def motor_weights(brain: MotorController) -> dict[tuple[Position, Position], flo
             for target, synapse in node.links.items() if target in MOTOR and synapse.plastic}
 
 
-def run(seed: int, protect_used: bool, episodes: int, warmup: int, *, continuous: bool = False):
+def run(seed: int, protect_used: bool, episodes: int, warmup: int, *, continuous: bool = False,
+        lattice_setup=None, observe_trained=None):
     rng = random.Random(seed + 100)
     brain = make_brain(random.Random(seed), continuous=continuous)
     signs = SpikingAssociations(PIXELS, WORDS, tuple(map(cue, range(len(WORDS)))), protect_used=protect_used)
@@ -101,20 +103,32 @@ def run(seed: int, protect_used: bool, episodes: int, warmup: int, *, continuous
     gate = SynapticWriteGate((START_CUE, *LATE_CUES), RINGS, lattice=brain.lattice, continuous=continuous)
     gate.connect(brain.lattice)
     brain.memory = gate
+    if lattice_setup is not None:
+        brain.lattice = gate.circuit = lattice_setup(brain.lattice)
+    training = brain.lattice.training_phase if lattice_setup is not None else nullcontext
+
+    def boundary():
+        if lattice_setup is not None:
+            brain.lattice.trial_boundary()
+
     brain.reset()
     useful = seed % 2
 
-    for _ in range(warmup):
-        episode(brain, signs, rng.randrange(2), 0, useful, rng, learning=True, motor_practice=True)
-    brain.rate, brain.exploration = 0.0, 0.0
-    for _ in range(800):
-        word = rng.randrange(len(WORDS))
-        # A contradictory late cue makes the outcome informative about the gate's choice.
-        episode(brain, signs, 1 - word % 2, word, useful, rng, learning=True, raw_cue=True)
-    for _ in range(12):
-        for word in OLD:
-            for picture in MASKS[word]:
-                signs.teach(brain.lattice, picture, word, preserve=frozenset(), continuous=continuous)
+    with training():
+        for _ in range(warmup):
+            episode(brain, signs, rng.randrange(2), 0, useful, rng, learning=True, motor_practice=True)
+            boundary()
+        brain.rate, brain.exploration = 0.0, 0.0
+        for _ in range(800):
+            word = rng.randrange(len(WORDS))
+            # A contradictory late cue makes the outcome informative about the gate's choice.
+            episode(brain, signs, 1 - word % 2, word, useful, rng, learning=True, raw_cue=True)
+            boundary()
+        for _ in range(12):
+            for word in OLD:
+                for picture in MASKS[word]:
+                    signs.teach(brain.lattice, picture, word, preserve=frozenset(), continuous=continuous)
+                    boundary()
 
     readings: dict[str, tuple[int, int, int]] = {}
 
@@ -126,13 +140,17 @@ def run(seed: int, protect_used: bool, episodes: int, warmup: int, *, continuous
     previous_motor_weights = motor_weights(brain)
     brain.rate, brain.exploration = 0.008, 0.08
     gate.exploration = 0.1
-    for index in range(episodes):
-        word = NEW[index % len(NEW)]
-        initial = 1 - (word % 2)
-        episode(brain, signs, initial, word, useful, rng, learning=True, teach=True)
-        if index + 1 == episodes // 2:
-            measure("Halfway")
-    measure("After new signs")
+    for start, end, label in ((0, episodes // 2, "Halfway"), (episodes // 2, episodes, "After new signs")):
+        with training():
+            for index in range(start, end):
+                word = NEW[index % len(NEW)]
+                initial = 1 - (word % 2)
+                episode(brain, signs, initial, word, useful, rng, learning=True, teach=True)
+                boundary()
+        if end or label == "After new signs":
+            measure(label)
+    if observe_trained is not None:
+        observe_trained(deepcopy(brain), signs, useful)
 
     probes = Counter()
     for initial in range(2):

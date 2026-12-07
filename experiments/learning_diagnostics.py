@@ -52,7 +52,8 @@ class DiagnosticLattice(RewardTraceLattice):
                     currents[position] = currents.get(position, 0.0) + self.pulse_boost
         spikes = super().tick(stimulus, learning=learning, competition=competition, currents=currents)
         if self.recording:
-            scores = [potentials[position] * 0.6 + self.last_drive.get(position, 0.0) for position in available]
+            scores = [potentials[position] * self.nodes[position].membrane_retention + self.last_drive.get(position, 0.0)
+                      for position in available]
             self.activity.append(TickActivity(
                 sum(position[0] == 1 for position in spikes), len(available),
                 sum(self.last_drive.get(position, 0.0) for position in self.motors),

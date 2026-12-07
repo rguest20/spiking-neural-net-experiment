@@ -294,3 +294,180 @@ Keep familiar-image recall separate from held-out recognition. Report per-word a
 | Learn image-to-word pairs | A small example manifest, training and probing commands, and learning curves for familiar and held-out pictures. |
 
 Record the Git revision, Python version, example manifest version, seeds, training order, learning-rule parameters, and probe settings with each benchmark result. Keep downloaded datasets, generated traces, and model checkpoints outside the source commits. Small deterministic fixtures can go in Git alongside the experiment they support.
+
+## Intrinsic neuronal threshold plasticity
+
+This experiment started from stable main at `4d71e5e` and used Python 3.14.7. The 162 existing tests passed both before and after exposing membrane retention, potentiation rate, and synaptic retention as node properties. The original associative spike trace and the delayed-report and delayed-matching outputs matched exactly across that change.
+
+The baseline keeps each circuit's construction thresholds. In the original unrestricted runs, the fixed treatments multiply each threshold by an independently seeded factor within ±2% or ±8%, using the same random draws at both amplitudes. The adaptive treatment starts with construction thresholds. During wake, each eligible neuron counts ticks with positive net drive and how often it fired on those ticks. After at least 32 waking ticks, the harness schedules intrinsic sleep at the next trial boundary. A neuron with at least four driven ticks in the window can move its threshold by 0.25% of its original value. A response fraction below 25% lowers the threshold and one above 75% raises it, with bounds of 90–110% of construction. A training phase also flushes the final partial window. The update uses only local drive and spikes. The harness supplies sleep timing, and the existing environments supply sensory inputs and rewards. Sleep in this experiment performs threshold updates without replay. Node identities, available connections, and the rules for synaptic learning are shared across treatments.
+
+### Frozen evaluation
+
+Each benchmark used the same six seeds per treatment and budget. Seeds 17, 19 and 23 formed the pilot group, and seeds 59, 61 and 67 formed a second group specified before the runs. Each seed trained its own circuit where the benchmark uses seeded wiring or schedules. Associative recall uses a fixed layout and training order. Delayed reporting probes held-out masks and delays of 8, 16 and 42 ticks. Delayed matching probes eight pairs per seed excluded from reward training, first with the original reward rule and then after reversing it. All probes freeze both synaptic and intrinsic learning.
+
+| Extended-budget outcome | Baseline | Fixed ±2% | Fixed ±8% | Adaptive | Adaptation frozen from start |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Association, cue A activates C after training A+B and B+C | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 |
+| Same probe with B→C links cut | 0/6 | 0/6 | 0/6 | 0/6 | 0/6 |
+| Association, cue A activates D after subsequent C+D training | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 |
+| Delayed report, old signs after training new signs | 144/144 | 0/144 | 0/144 | 0/144 | 144/144 |
+| Delayed report, new signs | 144/144 | 0/144 | 0/144 | 0/144 | 144/144 |
+| Delayed matching, original reward rule | 22/48 | 25/48 | 22/48 | 24/48 | 22/48 |
+| Delayed matching, after rule reversal | 23/48 | 23/48 | 24/48 | 21/48 | 23/48 |
+
+At both budgets, cue A continued to activate C after C+D training, then reached D through a third hop. In the greater fixed treatment, firing crossed learned B→C links in networks where the largest relative threshold gap on those links was 11.4 percentage points. The link-cut control establishes a functional contribution from B→C. The adaptive rule raised the driven cells' thresholds together in this layout, so that treatment gives limited evidence about associations across strongly differentiated neurons.
+
+Delayed-report actions failed in all three threshold-changing treatments at both budgets. At the extended budget, restoring construction thresholds on the trained networks recovered correct recognition of every new sign. Correct reports recovered to 65/144 for either fixed treatment and 127/144 for the adaptive treatment. Shuffling relative threshold changes across cells recovered 0/144, 0/144, and 20/144 respectively. Threshold placement affected how the learned circuits expressed their associations. The report circuit contains fixed relays with a threshold of 1.0 driven by links of weight 1.0, so even small increases can interrupt propagation. Restoring thresholds left a residual action deficit, consistent with altered activity during training. The construction-threshold baseline also scored 72/144 when a competing recognised sign followed the target, showing a limit of the existing retention circuit.
+
+Delayed matching scored 25/48 before training in every treatment. No treatment demonstrated reliable learning of the relation or its reversal. At the short budget, scores after the initial rule ranged from 24/48 to 27/48, and scores after reversal ranged from 23/48 to 24/48.
+
+### Activity and cost
+
+At the extended budget, 20–24 of 53 delayed-report neurons and 27–31 of 46 delayed-matching neurons changed thresholds on the second group of seeds. Each task's learned factors reached the 0.90 and 1.10 bounds across these runs. Across active cells in those brains, the correlation between final threshold factor and the fraction of spikes on ticks without an external pulse or current ranged from −0.36 to −0.32 for delayed report and −0.71 to −0.64 for delayed matching. These correlations mix prewired cell populations and do not establish specialisation for persistent activity.
+
+The table gives per-run medians for the extended-budget second seed group. Timing runs include instrumentation and were separate from Python allocation tracing. Transmissions count training-time traversals of synapses. In the association task, training resets between single-tick paired presentations, so propagation is exercised during probes.
+
+| Benchmark and treatment | Training ms | Evaluation ms | Sleep ms | Active nodes / total | Active synapses / final total | Transmissions | Intrinsic updates | Peak traced KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Association, baseline | 9.3 | 0.66 | 0.003 | 8/48 | 0/96 | 0 | 0 | 58.6 |
+| Association, adaptive | 9.4 | 0.66 | 0.020 | 8/48 | 0/96 | 0 | 64 | 62.0 |
+| Delayed report, baseline | 52.6 | 16.60 | 0.088 | 49/53 | 80/80 | 27,424 | 0 | 237.0 |
+| Delayed report, adaptive | 41.8 | 12.40 | 0.386 | 44/53 | 70/80 | 12,816 | 345 | 234.2 |
+| Delayed matching, baseline | 432.7 | 2.43 | 0.185 | 46/46 | 580/580 | 1,351,413 | 0 | 186.2 |
+| Delayed matching, adaptive | 495.2 | 2.43 | 1.579 | 46/46 | 580/580 | 1,368,379 | 705 | 189.4 |
+
+The delayed-report treatment did less propagation as it lost the ability to report. The adaptive delayed-matching run took about 14% longer during training with similar numbers of transmissions. The additional wake work scales with driven positions, and the additional sleep work scales with positions driven during the window.
+
+Keep the construction-threshold defaults. These threshold treatments produced no reliable net benefit and substantially degraded an established capability. The combined treatment, learned membrane integration, and learned synaptic retention remain untested. Room acquisition and return, selective memory, isolated delayed credit, and cooperative communication were outside this threshold pilot. An independent membrane-retention treatment would test temporal integration without modifying firing thresholds, and a circuit sensitivity control could quantify how much propagation margin the delayed-report relays require.
+
+Run `python3 -m experiments.intrinsic_plasticity` with `--benchmark association`, `--benchmark delayed-report`, or `--benchmark delayed-matching`. Use budgets of 32 and 128, 128 and 512, or 512 and 2048 respectively. This command reproduces the longer delayed-report run on the second group of seeds.
+
+```sh
+python3 -m experiments.intrinsic_plasticity --benchmark delayed-report \
+  --budget 512 --seeds 59 61 67 \
+  --treatments baseline modest greater adaptive adaptive-frozen \
+  --include-fixed-infrastructure \
+  --output /tmp/intrinsic-delayed-report.json
+```
+
+Use `--measure-memory` on a separate run for peak traced allocations. Each JSON record includes the treatment, seed, budget, frozen probe results, resource counters, and per-neuron initial and final threshold factors and spike counts.
+
+### Why delayed reporting regressed
+
+Several fixed connections in the recognition and recurrent-memory paths deliver exactly 1.0 to a cell whose construction threshold is also 1.0. The baseline cell fires on equality. In seed 59, a sign excited its recognition relay with net drive 1.0 on tick 2. The relay started at zero membrane potential and was ready to fire. At an adaptive threshold of 1.0025 it stayed silent. With thresholds altered only in the memory ring, the same sign reached the ring before a successor failed on the same 1.0 drive. One missed spike ends the ring's activity for that trial.
+
+The sleep controller itself can alternate a relay between passing and blocking. During the first sign-training block, the excitatory relay at `(3, 0)` fired on all six driven ticks in the first window, so sleep raised its threshold from 1.0 to 1.0025. It fired on zero of the six driven ticks in the next window, so sleep brought the threshold back to 1.0. The cycle repeated at wake ticks 99 and 132, with the same trace in all six seeds. A smaller positive rate would still cross this circuit's zero-margin boundary.
+
+Frozen probes used the same seeds, signs, and delays as the pilot. All six seeds and each of the two budgets reproduced the original regression and full-restoration scores. The table reports correct new-sign actions at the extended budget.
+
+| Frozen intervention | Fixed ±2% | Fixed ±8% | Adaptive |
+| --- | ---: | ---: | ---: |
+| Treatment as trained | 0/144 | 0/144 | 0/144 |
+| Baseline-trained synapses with treatment thresholds | 0/144 | 0/144 | 0/144 |
+| Baseline-trained synapses with treatment threshold increases applied only at fixed-link targets with zero construction margin | 0/144 | 0/144 | 0/144 |
+| Treatment-trained synapses with only those threshold increases capped at construction values | 65/144 | 65/144 | 127/144 |
+| Treatment-trained synapses with all construction thresholds restored | 65/144 | 65/144 | 127/144 |
+| Construction thresholds and baseline-trained readout-to-motor weights | 144/144 | 144/144 | 144/144 |
+
+The selective cap restored recognition and the expected readout spike on all 144 probes. Isolating altered thresholds to the rings on a baseline-trained network reduced ring activity at the go cue to 12/144 for either fixed treatment and 36/144 for the adaptive treatment. Recognition stayed at 144/144 in that control. Port thresholds could also block the handoff. Isolating threshold changes just to the final readout, go, or motor group produced no loss of correct reports.
+
+There was also an effect on training. Across 3,072 new-sign reward trials at the extended budget, the two corresponding readouts fired 3,072 times in baseline training, zero times in either fixed treatment, and 26 times in the adaptive treatment. A readout spike provides the eligibility for reward to change its motor links. Both weights stayed at 0.20 for every new-sign output in the fixed treatments. The motor-weight swap pinpoints the residual errors after signal propagation was restored.
+
+The separate A+B/B+C benchmark has convergent input. In the six-seed extended run, the B and C pattern cells received 1.30 drive on their recall ticks from pairs of learned links. The smallest measured drive margin across their firing thresholds was about 0.225 even with the ±8% treatment. That difference in propagation margin explains why disrupting a fixed relay in delayed report did not predict disruption of multi-hop recall in the association layout.
+
+The diagnostic restores thresholds and copies weights only in frozen counterfactuals. It logs per-tick input, membrane potential, refractory state and spikes for representative trials, along with sleep-time threshold changes and per-stage outcomes. To reproduce the extended run, use the following command.
+
+```sh
+python3 -m experiments.delayed_report_diagnostics --episodes 512 \
+  --include-fixed-infrastructure \
+  --output /tmp/delayed-report-diagnostics-512.jsonl
+```
+
+### Intrinsic plasticity with fixed relays
+
+Cell construction now marks wired infrastructure. The threshold experiment excludes these cells from innate variation, sleep-time adjustment, and the post-training threshold shuffle by default. The designation applies to the cell's intrinsic settings. Outgoing synapses on a fixed sensory or readout cell can still learn through the existing synaptic rules.
+
+In delayed report, the sensory and go inputs, recognition relays, memory ports, prewired ring, and go-gated readouts are fixed. The four cells integrating learned sensory evidence and the two motor cells remain eligible. Delayed matching fixes its sensory inputs and leaves its recurrent and motor cells eligible. The associative lattice uses the same open population as the prior experiment. The treatment uses the existing circuit declarations and local spike history without using sign identity, reward rules, or benchmark scores to choose which cells may adapt.
+
+The matched rerun used six seeds at both training budgets, with the same environmental schedules and seeded threshold draws. Both amounts of innate variation and the adaptive treatment reported **144/144** old signs after new training and **144/144** new signs at each budget, matching baseline. All 47 fixed cells in each delayed-report brain retained their original thresholds. At the extended budget, each adaptive brain changed thresholds in four to six of its six eligible cells. The competing-sign probe remained at 72/144 for all treatments. Multi-hop recall remained intact, and delayed matching and reversal showed no reliable improvement.
+
+This first protected sweep still varied the motor effector thresholds. The map labels it **Relay-only protection**. Use `--include-fixed-infrastructure` to reproduce the unrestricted regression and threshold traces. This result establishes compatibility with the existing delayed-report capability. Further behavioural or causal evidence is needed to establish useful specialisation.
+
+### Replay a neuronal map
+
+Generate the map from one or more delayed-report diagnostic JSONL files. Include both protected and unrestricted runs from the same budget and seeds to compare them.
+
+```sh
+python3 -m experiments.neuronal_map protected.jsonl unrestricted.jsonl \
+  --output neuronal-map.html
+```
+
+Open the resulting file in a browser. The map replays the recorded trial tick by tick, with a green outline for each spike. Amber and blue show raised and lowered thresholds in the selected replay profile. Select a cell to inspect its input, membrane potential, threshold and sleep history. The outcome table compares frozen probes across the selected seeds, including the control that restores construction thresholds after training.
+
+If a file preview blocks JavaScript, add `--serve 8765` to the command and open the printed localhost address in your browser.
+
+### Matched benchmark sweep
+
+The sweep compares construction thresholds, protected ±2% and ±8% innate variation, and protected sleep-time threshold adaptation. The same seeds, environmental schedules, training budgets, and frozen panels are used across treatments within each benchmark. No threshold updates are made on probe inputs. Delayed report holds out masks and delays, delayed matching holds out pairs, and cooperative coordination holds out clutter. The corridor and selective-memory probes reuse their environments and measure frozen performance on known task inputs.
+
+Fixed infrastructure retains its construction thresholds. The extended setup also marks cooperative sensory receptors, the guided signal-memory and navigation relays, the prewired selective-memory ring, and the fixed parts of the sign write gate. The cooperative circuits can grow new receptors during training. Newly added cells are enrolled at construction, so only eligible cells receive intrinsic variation. Existing outgoing synaptic learning and reward rules apply to both fixed and eligible cells. Cooperative trials apply the local threshold update at their existing 16-trial sleep boundaries. The other benchmarks use short wake windows and apply changes at their respective trial boundaries.
+
+| Frozen probe | Baseline | Fixed ±2% | Fixed ±8% | Adaptive |
+| --- | ---: | ---: | ---: | ---: |
+| Association, cue A activates D after learning C+D | 6/6 | 6/6 | 6/6 | 6/6 |
+| Delayed report, old signs after new training | 144/144 | 144/144 | 144/144 | 144/144 |
+| Delayed report, new signs | 144/144 | 144/144 | 144/144 | 144/144 |
+| Delayed matching, held-out pairs after reversal | 23/48 | 23/48 | 24/48 | 21/48 |
+| Temporal context, both learned histories | 148/288 | 150/288 | 145/288 | 148/288 |
+| Room coordination, main room after acquisition | 408/432 | 408/432 | 408/432 | 408/432 |
+| Room coordination, main room after annex training | 240/432 | 240/432 | 240/432 | 240/432 |
+| Room coordination, new annex after training | 396/432 | 396/432 | 396/432 | 396/432 |
+| Delayed coordination, return to main room at 101 ticks | 312/432 | 312/432 | 312/432 | 312/432 |
+| Delayed coordination, annex at 101 ticks | 396/432 | 396/432 | 396/432 | 396/432 |
+| Sign retention, old and new sign recall combined | 144/144 | 144/144 | 144/144 | 144/144 |
+| Sign retention, navigation with direct cues | 192/192 | 132/192 | 132/192 | 192/192 |
+| Sign retention, learned picture changes the navigation goal | 72/72 | 36/72 | 36/72 | 72/72 |
+| Selective memory, reaches goal after useful channel changes | 192/192 | 152/192 | 160/192 | 192/192 |
+| Detour with delayed credit | 600/600 | 550/600 | 500/600 | 600/600 |
+| Detour with final-action credit | 0/600 | 0/600 | 0/600 | 0/600 |
+| Corridor after beacon reversal and retraining | 600/600 | 600/600 | 600/600 | 600/600 |
+| Large association circuit, held-out recall at 3,072 signs | 5,045/12,288 | 5,041/12,288 | 5,020/12,288 | 5,045/12,288 |
+
+The simple associative route still depends on its learned B→C links. Cutting those links removed all six indirect A→C recalls for each treatment. Delayed matching stayed near chance before and after reversal. In temporal context, clearing the state reduced every treatment to 144/288, and the small intact advantage showed no consistent improvement across treatments.
+
+Fixed variation affected action learning even when sign recognition remained intact. In the integrated navigation experiment, restoring all thresholds after training left seeds 11 and 22 at 12/32 under either fixed amplitude. A matched training control that varied just the motor thresholds reproduced 12/32 on both seeds. Varying only the eligible evidence cells scored 32/32 on both seeds. Frozen restoration also failed to recover the selective-memory and delayed-credit regressions on the failing seeds checked. The selective-memory gate still scores channel choice with its existing external reward bookkeeping, and the detour's cue latch is external scaffolding. These experiments measure the impact of intrinsic thresholds on the neural circuit within each existing protocol.
+
+All four treatments lost the same amount on return to the main room after 4,096 trials per room. Disconnecting communication after the initial room reduced joint success to 132/432 in every treatment. Delayed coordination trained with a 12-tick gap. At a 101-tick evaluation gap, cutting recurrence reduced return performance from 312/432 to 120/432 in every treatment. In two extended immediate-coordination runs with 12,000 trials per room, baseline and adaptive each scored 144/144 after first-room acquisition, 120/144 on return, and 120/144 in the annex.
+
+The large benchmark used 16,384 instantiated neurons and two independent seeds. All 3,072 eligible evidence neurons changed thresholds with adaptation. At the last checkpoint, every treatment recalled 3/16 probes from the earliest signs and 15/16 from the most recent signs. The adaptive run matched baseline on overall recall. Competitive sensory encoding is existing experimental scaffolding and was fitted from the same training samples in each matched run.
+
+Across the sweep, protected sleep-time adaptation preserved the established capabilities measured here. Scores on delayed matching and temporal context showed no reliable benefit, and the large run still forgot early signs. The results support the infrastructure constraint and do not yet demonstrate useful emergent specialisation.
+
+Run the sweep with the command below. Replace the benchmark name with `association`, `delayed-report`, `delayed-matching`, `temporal-context`, `room-and-communication`, `delayed-coordination`, `sign-retention`, `selective-memory`, `delayed-credit`, `reversal`, or `scale`. Each JSONL row records the seed, treatment, scores, elapsed time, and per-lattice counts of fixed, eligible, active, and changed neurons, as well as sleep updates and synaptic transmissions.
+
+```sh
+python3 -m experiments.intrinsic_suite sign-retention \
+  --seeds 11 22 33 59 61 67 \
+  --output /tmp/intrinsic-sign-retention.jsonl
+```
+
+For the motor-only training control use `sign-retention --seeds 11 22 --treatments modest --vary-only motors`, and use `--vary-only evidence` for the complementary control.
+
+### Preserve motor effector thresholds
+
+The motor-only training control reproduces the navigation regression while the evidence-only control preserves navigation. Motor cells are the final action interface. Several motor circuits use a construction threshold of 0.04 with a reward-plastic input weight floor of 0.04. When a floor-weight input is the only drive, a small positive shift can prevent the winning action from firing. A shift can change which actions receive credit during training even if restoring the original thresholds at evaluation has no effect on the resulting policy.
+
+The tested circuits now hold effector thresholds at their construction values. The existing action competition and reward updates on incoming synapses still operate. Evidence neurons, recurrent computational neurons, and reward-learning relays remain eligible for intrinsic changes. The explicit motor-only control can still vary effector thresholds to reproduce the earlier failure.
+
+The selective-memory, delayed-credit detour, and corridor fixture have no cells eligible for intrinsic threshold changes under this boundary. They still train their existing synapses and can verify behavioural compatibility. They provide no evidence for intrinsic specialisation. The updated map shows all 49 fixed cells in delayed report and the four eligible evidence cells. The older relay-only and unrestricted recordings remain selectable.
+
+| Previously regressing frozen probe | Relay-only protection, ±2% | Relay-only protection, ±8% | Relays and effectors protected, either amplitude |
+| --- | ---: | ---: | ---: |
+| Integrated navigation with direct cues | 132/192 | 132/192 | 192/192 |
+| Integrated navigation, learned picture changes the goal | 36/72 | 36/72 | 72/72 |
+| Selective memory, reaches goal after useful channel changes | 152/192 | 160/192 | 192/192 |
+| Detour with delayed credit | 550/600 | 500/600 | 600/600 |
+
+Each regression rerun used the same six seeds and training budgets. All six eligible evidence neurons in integrated navigation retained their seeded threshold variation. Sleep-time adaptation changed two evidence thresholds per seed, matching baseline on both navigation probes.
+
+The full verification repeated 248 matched runs across 11 benchmarks and four extended room runs. The earlier outcome totals for recall, delayed matching, temporal context, reversal, and cooperative communication were reproduced. At 16,384 cells, adaptive recall again matched baseline at 5,045/12,288. Fixed ±2% and ±8% remained slightly lower at 5,041/12,288 and 5,020/12,288. All 167 software regression tests passed.

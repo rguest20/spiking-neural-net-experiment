@@ -39,7 +39,7 @@ class SignalMemory:
         if other not in self.contexts:
             row, read_column = self.go
             self.contexts[other] = (row, read_column + 1 + len(self.contexts))
-            nodes[self.contexts[other]] = SpikingNode(())
+            lattice.add_node(self.contexts[other], SpikingNode((), fixed_infrastructure=True))
         # The recalled pulse and the live context must coincide at the receptor.
         _connect(nodes, output, receptor, 0.55)
         _connect(nodes, self.contexts[other], receptor, 0.55)
@@ -64,7 +64,7 @@ def wire_signal_memory(
     writers = {pulse: (row, i) for i, pulse in enumerate(pulses)}
     go = (row, len(pulses))
     for position in (*writers.values(), go):
-        nodes[position] = SpikingNode(())
+        nodes[position] = SpikingNode((), fixed_infrastructure=True)
     recurrence = wire_recurrent_readout(nodes, tuple(writers.values()), go)
     outputs = dict(zip(pulses, recurrence.outputs, strict=True))
     memory = SignalMemory(writers, go, {}, recurrence, outputs)
