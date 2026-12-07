@@ -24,6 +24,7 @@ EMPTY = frozenset()
 
 def make_brain(
     seed: int, condition: str, *, stable_decay: float = DEFAULT_STABLE_DECAY,
+    homeostatic_topology: bool = False,
 ) -> tuple[SleepLattice, SpikingAssociations]:
     wake_limit, saturation_limit, replay = CONDITIONS[condition]
     signs = SpikingAssociations(PIXELS, WORDS, PORTS, protect_used=False)
@@ -34,7 +35,8 @@ def make_brain(
         signs.nodes[cell] = ReplayNode((*node.neighbours, *PIXELS), links=node.links, refractory_ticks=1)
     brain = SleepLattice(signs.nodes, signs.evidence, PIXELS, random.Random(seed),
                          wake_limit=wake_limit, saturation_limit=saturation_limit, replay=replay,
-                         stable_decay=stable_decay)
+                         stable_decay=stable_decay, homeostatic_topology=homeostatic_topology,
+                         topology_seed=seed ^ 0x6A09E667)
     return brain, signs
 
 
@@ -93,9 +95,10 @@ def mixed_reversal_probe(
 
 def run(
     seed: int, condition: str, rounds: int, *, reversal: bool = False, mixed_reversal: bool = False,
-    stable_decay: float = DEFAULT_STABLE_DECAY,
+    stable_decay: float = DEFAULT_STABLE_DECAY, homeostatic_topology: bool = False,
 ) -> Counter[str]:
-    brain, signs = make_brain(seed, condition, stable_decay=stable_decay)
+    brain, signs = make_brain(seed, condition, stable_decay=stable_decay,
+                              homeostatic_topology=homeostatic_topology)
     rng = random.Random(seed + 1000)
     teach(brain, signs, OLD, rng, rounds)
     if mixed_reversal:
@@ -120,6 +123,8 @@ def main():
     parser.add_argument("--conditions", nargs="+", choices=tuple(CONDITIONS), default=tuple(CONDITIONS))
     parser.add_argument("--stable-decay", type=float, default=DEFAULT_STABLE_DECAY,
                         help="stable weight lost per qualifying contradiction, zero disables weakening")
+    parser.add_argument("--homeostatic-topology", action="store_true",
+                        help="compare local sleep-time grid growth and contraction")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--reversal", action="store_true", help="swap the labels of the old signs")
     modes.add_argument("--mixed-reversal", action="store_true",
@@ -145,7 +150,8 @@ def main():
         scores = Counter()
         for seed in args.seeds:
             scores.update(run(seed, condition, args.rounds, reversal=args.reversal,
-                              mixed_reversal=args.mixed_reversal, stable_decay=args.stable_decay))
+                              mixed_reversal=args.mixed_reversal, stable_decay=args.stable_decay,
+                              homeostatic_topology=args.homeostatic_topology))
         if args.mixed_reversal:
             print(f"| {condition} | " + " | ".join(f"{scores[column]}/{count}" for column in columns) + " |")
         elif args.reversal:

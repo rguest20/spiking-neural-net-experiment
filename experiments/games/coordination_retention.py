@@ -222,6 +222,11 @@ def probe_checkpoint(reference, current, config, examples, seed, old_results, ol
     return {"pairs": results, "roles": compare_roles(reference, current, examples, old_exchange, seed)}
 
 
+def topology_summary(agents):
+    return [brain.lattice.topology.summary() if brain.lattice.topology is not None else None
+            for brain in agents]
+
+
 def branches(reference, config, examples, seed, at, budget, sleep_every, old_results, *, room_cues,
              condition="normal", phases=PHASES, diagnose_shared_contacts=False):
     annex = probe_scenes(seed, len(examples) // 6, annex=True, room_cues=room_cues)
@@ -253,12 +258,23 @@ def branches(reference, config, examples, seed, at, budget, sleep_every, old_res
                     measurements[label] = {
                         "old": scores(examples, old_held, old_results), "new": scores(new_examples, new_held),
                     }
+            measurements["topology"] = topology_summary(sim.agents)
             yield measurements
 
 
 def run(seed, config, checkpoints, *, repeats, branches_budget=0, condition="normal", sleep_every=16,
-        room_cues="shared", phases=PHASES, diagnose_shared_contacts=False):
+        room_cues="shared", phases=PHASES, diagnose_shared_contacts=False,
+        homeostatic_topology=False, topology_grid_weight=0.0,
+        topology_afferent_jitter=0.25, topology_projection_weight_scale=1.0,
+        topology_projection_growth=True):
     sim = game(seed, config, condition=condition)
+    if homeostatic_topology:
+        for brain in sim.agents:
+            brain.lattice.enable_homeostatic_topology(grid_weight=topology_grid_weight,
+                                                       seed=brain.topology_seed,
+                                                       afferent_jitter=topology_afferent_jitter,
+                                                       projection_weight_scale=topology_projection_weight_scale,
+                                                       projection_growth=topology_projection_growth)
     rng = Random(seed + 1_701)
     probe_seed = seed + 10_000
     examples = probe_scenes(probe_seed, repeats, room_cues=room_cues)
@@ -271,7 +287,8 @@ def run(seed, config, checkpoints, *, repeats, branches_budget=0, condition="nor
             old_results, old_exchange = evaluate(reference, config, examples, probe_seed)
         trained = checkpoint
         yield {"phase": "original", "practice": checkpoint,
-               **probe_checkpoint(reference, sim.agents, config, examples, probe_seed, old_results, old_exchange)}
+               **probe_checkpoint(reference, sim.agents, config, examples, probe_seed, old_results, old_exchange),
+               "topology": topology_summary(sim.agents)}
     if branches_budget:
         yield from branches(reference, config, examples, probe_seed, acquired_at, branches_budget,
                             sleep_every, old_results, room_cues=room_cues, condition=condition, phases=phases,
@@ -295,18 +312,41 @@ def main():
                         help="vary overlap of the two rooms' visible public cues")
     parser.add_argument("--diagnose-shared-contacts", action="store_true",
                         help="restore the original weights of shared receptors on frozen blocked-branch copies")
+    parser.add_argument("--homeostatic-topology", action="store_true",
+                        help="compare local sleep-time grid growth and contraction")
+    parser.add_argument("--topology-grid-weight", type=float, default=0.0,
+                        help="plastic grid-contact weight; zero avoids ungrounded links between indexed cells")
+    parser.add_argument("--topology-afferent-jitter", type=float, default=0.25,
+                        help="projection input weight variation as a fraction (default: 0.25)")
+    parser.add_argument("--topology-projection-weight-scale", type=float, default=1.0,
+                        help="copied projection output efficacy scale (default: 1.0)")
+    parser.add_argument("--topology-no-projection-growth", action="store_true",
+                        help="disable 4D/5D projection creation as a controlled ablation")
     args = parser.parse_args()
-    if min(*args.checkpoints, args.repeats) < 1 or args.branch_trials < 0 or args.sleep_every < 0:
-        parser.error("use positive checkpoints and repeats and nonnegative branch and sleep intervals")
+    if (min(*args.checkpoints, args.repeats) < 1 or args.branch_trials < 0 or args.sleep_every < 0
+            or not 0 <= args.topology_grid_weight < 1
+            or not 0 <= args.topology_afferent_jitter < 1
+            or not 0 < args.topology_projection_weight_scale <= 1):
+        parser.error("use positive checkpoints and repeats and valid nonnegative topology weights/scales")
     checkpoints = tuple(sorted(set(args.checkpoints)))
     config = Config(exploration=args.exploration, plasticity=args.plasticity, credit=args.credit)
     for seed in args.seeds:
         for result in run(seed, config, checkpoints, repeats=args.repeats, branches_budget=args.branch_trials,
                           condition=args.condition, sleep_every=args.sleep_every, room_cues=args.room_cues,
                           phases=tuple(dict.fromkeys(args.phases)),
-                          diagnose_shared_contacts=args.diagnose_shared_contacts):
+                          diagnose_shared_contacts=args.diagnose_shared_contacts,
+                          homeostatic_topology=args.homeostatic_topology,
+                          topology_grid_weight=args.topology_grid_weight,
+                          topology_afferent_jitter=args.topology_afferent_jitter,
+                          topology_projection_weight_scale=args.topology_projection_weight_scale,
+                          topology_projection_growth=not args.topology_no_projection_growth):
             print(json.dumps({"seed": seed, "exploration": args.exploration, "plasticity": args.plasticity,
                               "credit": args.credit, "condition": args.condition, "room_cues": args.room_cues,
+                              "homeostatic_topology": args.homeostatic_topology,
+                              "topology_grid_weight": args.topology_grid_weight,
+                              "topology_afferent_jitter": args.topology_afferent_jitter,
+                              "topology_projection_weight_scale": args.topology_projection_weight_scale,
+                              "topology_projection_growth": not args.topology_no_projection_growth,
                               **result}), flush=True)
 
 

@@ -96,7 +96,9 @@ class TemporalReservoir:
                     if target in fired:
                         node.potentiate(target, 0.012)
                     elif self.depression_rate:
+                        old_labile = link.labile
                         link.labile = max(0.0, link.labile - self.depression_rate)
+                        link.observe_update(link.labile - old_labile)
                         link.contradict(self.stable_decay_rate)
                         link.refresh_weight()
                     else:

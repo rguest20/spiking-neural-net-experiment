@@ -393,6 +393,111 @@ or interference. The immediate next mechanism to test is a local eligibility
 trace that can bridge more than one tick before treating a quiet target as
 negative evidence.
 
+## Homeostatic sleep-time topology experiment
+
+The `sleep-homeostatic-topology` branch tests local structural plasticity on
+the same lattice. Its base coordinates are a flat 2D grid, with an optional
+3D embedding. During sleep, nearby cells receive weak plastic contacts. A
+neuron's prediction-error trace and reversals in its own labile synapse updates
+provide a local complexity signal. Sleep projects a nearby group into 4D after
+that signal crosses an upper threshold; continued conflict can add a 5D layer.
+Projection afferents receive seeded weight variation and parent/child cells
+receive fixed lateral inhibitory contacts. A central winner-take-all variant
+was tested and removed after it damaged sign-memory retention. Copied output
+efficacy starts at the source strength. After repeated low-conflict, low-error
+experience, sleep merges their learned efficacy back into lower-dimensional
+cells and removes the extra units. Unused evidence does not decay just because
+time passes.
+
+The flat update rules are: `error_trace = 0.8 * error_trace + 0.2 *
+min(1, abs(prediction_error))`; on an update-sign reversal,
+`conflict = min(1, 0.8 * conflict + 0.35)`, otherwise `conflict *= 0.9`.
+Expansion begins at `0.40`; contraction requires three sleep cycles below
+`0.12`. Grid links default to `0.0` because current coordinates follow cell
+creation order rather than a meaningful sensory layout; an explicit nonzero
+weight can enable them for ablation. Projection links start at `0.025`, copied
+afferents vary by up to 25%, and copied outgoing efficacy defaults to 100% of
+its source. These constants are uncalibrated experimental settings.
+
+This remains an explicitly **opt-in comparison**, enabled with
+`homeostatic_topology=True` or `--homeostatic-topology`. Hysteresis thresholds,
+the 9-cell local-region limit and a 128-cell growth ceiling are fixed
+experimental controls. The implementation uses only Python's standard
+library, tuple coordinates, trace averages and threshold comparisons. It does
+not receive room identities, infer task rules, select useful features or keep
+per-room policies. Coordinate assignment, conflict thresholds and the sleep
+schedule are architectural scaffolding, so any improvement would belong to
+this hybrid design rather than an unscaffolded discovery of spatial topology.
+
+The comparison is based on `main` at `4d71e5e`, with identical seeds and frozen
+probes. Controls include temporal-order reversal, recurrent-state reset,
+recurrent-path cuts, ambiguous histories and the existing sign-memory
+retention probes. Results and capacity limits are recorded alongside the
+benchmark commands below; a higher score is not assumed in advance.
+
+Across four temporal-context seeds, clean return improved from **168/192** on
+`main` to **192/192** with topology. Reset-state and recurrent-path-cut
+controls both remained **96/192**, and the identical-history negative control
+remained **64/192**. The topology run also scored **192/192** when the mapping
+was reversed along with event order, versus **168/192** on `main`. This is a
+small clean-context gain while the ablations still show that recurrent state
+matters; it does not show improved handling of room changes.
+
+The four-seed shared-room retention probe was worse. After the original
+12,000-trial acquisition, frozen original-room accuracy fell from **288/288**
+on `main` to **216/288** with topology. After 12,000 trials on the second
+room, accuracy on that new mapping was **252/288**, below the `main` result of
+**276/288**. Both systems scored **0/288** on the old mapping after the full
+second-room branch. At the 3,000-trial checkpoint, new-room scores tied at
+**216/288** overall. This is a concrete acquisition/retention regression, not
+evidence of better room separation.
+
+All room-task agents reached 5D with eight local regions, roughly 92–96 extra
+cells per agent, and zero contractions. They repeatedly hit the region cap at
+sleep. The temporal agents also reached 5D and eight regions; only one region
+contracted in two of four seeds. The topology therefore grew under conflict
+but rarely recognized the task as habituated. In the three-seed sign-memory
+retention probe, old and new associations remained **24/24** as in the control,
+while the topology treatment increased live links and pruning substantially
+(for example, timer condition: 252 live links and 1,795 prune events versus
+72 and 96 on `main`). These counters show structural churn without a measured
+retention gain there.
+
+The original four-seed room run fell from **288/288** on `main` to
+**216/288** with grid weight `0.005`. Seed-17 ablations isolated grid wiring:
+no grid/no projections scored **72/72**, no grid with projections scored
+**72/72**, and grid-only scored **60/72**; the grid created 6,048 links per
+agent between cells placed by creation order. Those coordinates did not
+encode meaningful sensory locality, so grid weight now defaults to zero.
+
+With grid wiring disabled but the original cloned routes intact, acquisition
+scored **264/288** across four seeds. Disabling projection growth restored the
+two failing seeds (47 and 59) to **72/72**, showing that projection growth
+itself also interfered with acquisition. Seeded afferent variation and local
+inhibition without central winner-take-all scored **252/288** in the final
+four-seed run (17: 60, 29: 48, 47: 72, 59: 72). That remains below the
+**288/288** main baseline. The no-growth ablation is available through
+`--topology-no-projection-growth`.
+
+A central winner-take-all variant reached **276/288** on the room task, but
+sign-memory timer, saturation and combined-sleep results collapsed. Removing
+winner-take-all restored those sign probes to **24/24** old and new examples
+for each tested sleep condition. The room gain therefore came with unacceptable
+interference and was not retained.
+
+Contraction also had two independent implementation hazards: averaging
+opposing plastic weights could cancel both associations, and removing regions
+while iterating could skip subsequent regions. Contraction now preserves the
+stronger same-sign efficacy, refuses to collapse opposing plastic weights, and
+processes each region safely. These code fixes do not rescue the overall
+topology experiment.
+
+The decision is to keep this as an isolated, failure-bearing branch and not
+adopt it as the brain's core topology. The measured room and memory results do
+not justify the added compute and complexity. See
+[`HOMEOSTATIC_TOPOLOGY_POSTMORTEM.md`](HOMEOSTATIC_TOPOLOGY_POSTMORTEM.md) for
+the full report and limitations.
+
 ## How to interpret the evidence
 
 The preceding implementation pass contained **over 1.1 million training
@@ -407,7 +512,7 @@ attempts across 42 pair-condition runs, bringing the documented total to
 conditions to make comparisons fair; these totals must not be treated as that
 many independent observations or unique agents.
 
-The software regression suite passes **162 tests**. Passing software tests
+The software regression suite passes **176 tests**. Passing software tests
 means the simulator and specified learning updates behave as intended; it
 does not mean every cognitive benchmark passes.
 

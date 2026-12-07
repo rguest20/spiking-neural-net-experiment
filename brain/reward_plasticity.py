@@ -64,8 +64,10 @@ class RewardTraceLattice(SpikingLattice):
     def _apply_reward_update(self, edge: Edge, change: float):
         source, target = edge
         link = self.nodes[source].links[target]
+        previous = link.weight
         magnitude = min(self.max_magnitude, max(0.0, abs(link.weight) + change))
         link.weight = self.polarity[edge] * magnitude
+        link.observe_update(link.weight - previous)
 
     def apply_reward(self, trace: Mapping[Edge, float], reward: float):
         if not -1 <= reward <= 1:

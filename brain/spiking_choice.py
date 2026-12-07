@@ -143,9 +143,13 @@ class SpikingChoice:
         self._update_features(trace.features, {left: credit, right: -credit})
         for source in trace.motor_sources:
             links = nodes[source].links
+            previous = links[left].weight
+            previous_other = links[right].weight
             weight = max(-2.0, min(2.0, links[left].weight + self.motor_rate * credit))
             links[left].weight = weight
             links[right].weight = -weight
+            links[left].observe_update(weight - previous)
+            links[right].observe_update(-weight - previous_other)
 
     def _update_features(self, traces: tuple[FeatureTrace, ...], signal: dict[Position, float]):
         nodes = self.lattice.nodes
@@ -171,4 +175,6 @@ class SpikingChoice:
                     node = nodes[source]
                     node.forge_link(feature, 0.0)
                     link = node.links[feature]
+                    previous = link.weight
                     link.weight = max(-2.0, min(2.0, link.weight + change))
+                    link.observe_update(link.weight - previous)

@@ -49,7 +49,9 @@ class ReplayNode(SpikingNode):
         self.forge_link(target, 0.0)
         synapse = self.links[target]
         if isinstance(synapse, ReplaySynapse):
+            previous = synapse.labile
             synapse.labile = max(0.0, min(LABILE_LIMIT, synapse.labile + amount))
+            synapse.observe_update(synapse.labile - previous)
             if amount > 0:
                 synapse.contradictions = max(0, synapse.contradictions - 1)
             synapse.refresh_weight()
@@ -58,7 +60,9 @@ class ReplayNode(SpikingNode):
         if fired:
             for target, synapse in self.links.items():
                 if isinstance(synapse, ReplaySynapse) and target not in spikes:
+                    old_labile = synapse.labile
                     synapse.labile *= 0.95
+                    synapse.observe_update(synapse.labile - old_labile)
                     synapse.refresh_weight()
         amount = 0.25 * (fired + (trace if trace >= 0.25 else 0.0))
         if self.inhibitory or not amount:
@@ -76,6 +80,8 @@ class SleepLattice(SpikingLattice):
         primed_cells: tuple[Position, ...], rng: random.Random, *, wake_limit: int | None = None,
         saturation_limit: int | None = None, replay_count: int = 16, replay: bool = True,
         stable_decay: float = DEFAULT_STABLE_DECAY,
+        homeostatic_topology: bool = False,
+        topology_seed: int = 0,
     ):
         if (not replay_cells or set(replay_cells) & set(primed_cells)
                 or any(position not in nodes for position in (*replay_cells, *primed_cells))):
@@ -84,7 +90,9 @@ class SleepLattice(SpikingLattice):
             raise ValueError("sleep limits and replay count must be positive")
         if not 0 <= stable_decay < 1:
             raise ValueError("stable decay must be in [0, 1)")
-        super().__init__(nodes=nodes, sparse=True)
+        super().__init__(nodes=nodes, sparse=True,
+                         homeostatic_topology=homeostatic_topology,
+                         topology_seed=topology_seed)
         self.replay_cells = replay_cells
         self.replay_region = frozenset(replay_cells)
         self.priming = dict.fromkeys(primed_cells, 0.45)
@@ -156,6 +164,8 @@ class SleepLattice(SpikingLattice):
                     if synapse.weight < 0.05:
                         del node.links[target]
                         self.pruned_links += 1
+        self.sleep_topology()
+        self.replay_nodes = tuple(node for node in self.nodes.values() if isinstance(node, ReplayNode))
         self.reset_activity()
         self.wake_ticks = 0
         self.sleep_counts[reason] += 1

@@ -104,7 +104,8 @@ def evaluate_indistinguishable(brain, reservoir, seed, trials=48):
 
 
 def run(seed, *, trials, clutter, variable_gap, misleading, sleep_every=True, extensions=True,
-        plasticity="balanced", depression_rate=None, stable_decay_rate=None, normalization_scale=1.0):
+        plasticity="balanced", depression_rate=None, stable_decay_rate=None, normalization_scale=1.0,
+        homeostatic_topology=False):
     modes = {"potentiation-only", "balanced", "normalized", "balanced-normalized"}
     if plasticity not in modes:
         raise ValueError(f"plasticity must be one of {sorted(modes)}")
@@ -116,7 +117,8 @@ def run(seed, *, trials, clutter, variable_gap, misleading, sleep_every=True, ex
     stable_decay_rate = (
         DEFAULT_STABLE_DECAY_RATE if stable_decay_rate is None else stable_decay_rate
     ) if depression_enabled else 0.0
-    brain = CooperativeBrain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic")
+    brain = CooperativeBrain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
+                             homeostatic_topology=homeostatic_topology)
     reservoir = TemporalReservoir.attach(
         brain, MENU, seed ^ 0x314159,
         depression_rate=depression_rate, stable_decay_rate=stable_decay_rate,
@@ -208,7 +210,9 @@ def run(seed, *, trials, clutter, variable_gap, misleading, sleep_every=True, ex
         "sleep_enabled": sleep_every, "local_plasticity": plasticity,
         "depression_rate": depression_rate, "stable_decay_rate": stable_decay_rate,
         "outgoing_normalization": normalize_outgoing, "normalization_scale": normalization_scale,
+        "homeostatic_topology": homeostatic_topology,
         "recurrent_plasticity_state": plasticity_state,
+        "topology": brain.lattice.topology.summary() if brain.lattice.topology is not None else None,
         "first_context_before_second": first_context, "scores": panels,
         "within_sequence_rule_revision": extensions_report.get("within_sequence_rule_revision"),
         **extensions_report,
@@ -234,6 +238,8 @@ def main():
                         help="multiple of the initial outgoing labile-weight budget (default: 1.0)")
     parser.add_argument("--acquisition-only", action="store_true",
                         help="omit mapping revision and delayed revisit branches")
+    parser.add_argument("--homeostatic-topology", action="store_true",
+                        help="compare local sleep-time grid growth and contraction")
     args = parser.parse_args()
     if (args.trials < 1 or args.clutter < 0 or not 0 <= args.misleading < 0.5
             or (args.depression_rate is not None and args.depression_rate < 0)
@@ -246,7 +252,8 @@ def main():
                              sleep_every=not args.no_sleep, extensions=not args.acquisition_only,
                              plasticity=args.plasticity, depression_rate=args.depression_rate,
                              stable_decay_rate=args.stable_decay_rate,
-                             normalization_scale=args.normalization_scale)), flush=True)
+                             normalization_scale=args.normalization_scale,
+                             homeostatic_topology=args.homeostatic_topology)), flush=True)
 
 
 if __name__ == "__main__":

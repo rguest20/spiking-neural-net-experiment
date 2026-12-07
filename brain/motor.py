@@ -109,10 +109,12 @@ class MotorController:
         for (source, target), trace in self.eligibility.items():
             node = self.lattice.nodes[source]
             link = node.links[target]
+            previous = link.weight
             change = self.rate * reward * trace
             if self.learn_inhibitory and link.weight < 0:
                 floor = max(0.04, node.retention_floor)
                 link.weight = max(-1.0, min(-floor, link.weight + change))
             else:
                 link.weight = min(1.0, max(0.04, node.retention_floor, link.weight + change))
+            link.observe_update(link.weight - previous)
         self.eligibility.clear()

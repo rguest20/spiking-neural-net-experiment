@@ -65,7 +65,8 @@ class CooperativeBrain:
     """
 
     def __init__(self, menus: tuple[tuple[str, ...], ...], seed: int, *, plasticity: str = "baseline",
-                 curiosity: str = "none", credit: str = "relay", exploration: str = "standard"):
+                 curiosity: str = "none", credit: str = "relay", exploration: str = "standard",
+                 homeostatic_topology: bool = False):
         if plasticity not in PLASTICITY_MODES:
             raise ValueError(f"unknown plasticity mode {plasticity!r}")
         if curiosity not in CURIOSITY_MODES:
@@ -100,7 +101,10 @@ class CooperativeBrain:
         self.competitive = plasticity in ("competitive", "aversive-competitive")
         self.rng = Random(seed)
         self.initialization = Random(seed ^ 0x5A17)
-        self.lattice = SpikingLattice(nodes={}, sparse=True)
+        self.topology_seed = seed ^ 0x6A09E667
+        self.lattice = SpikingLattice(nodes={}, sparse=True,
+                                      homeostatic_topology=homeostatic_topology,
+                                      topology_seed=self.topology_seed)
         self.controllers = {}
         self.receptors: dict[tuple[tuple[str, ...], tuple[str, ...]], Position] = {}
         for row, menu in enumerate(menus, 1):
@@ -336,6 +340,8 @@ class CooperativeBrain:
         for key, delta in errors.items():
             node = states[key]
             setattr(node, horizon, getattr(node, horizon) + 0.1 * min(1.0, strengths[key]) * delta)
+            source = key[0] if self.action_credit else key
+            self.lattice.record_prediction_error(source, delta)
         updated = False
         for (source, target), value in trace.items():
             key = (source, target) if self.action_credit else source
@@ -361,7 +367,9 @@ class CooperativeBrain:
                     self.dirty.add((source, target))
                     updated = True
                 continue
+            previous = link.labile
             link.labile = max(0.012, min(LABILE_LIMIT, link.labile + change))
+            link.observe_update(link.labile - previous)
             if change < 0 and ((self.aversive and reward < 0) or link.stable > link.labile):
                 # More established contacts integrate contradictory experiences on a slower scale.
                 decay = 0.04 * precision[source] if self.precision_aversive else 0.04
@@ -377,7 +385,9 @@ class CooperativeBrain:
                     if other == target:
                         continue
                     alternative = node.links[other]
+                    previous = alternative.labile
                     alternative.labile = max(0.012, min(LABILE_LIMIT, alternative.labile + alternative_change))
+                    alternative.observe_update(alternative.labile - previous)
                     if alternative_change < 0 and alternative.stable > alternative.labile:
                         alternative.contradict(0.04)
                     elif alternative_change > 0:
@@ -440,4 +450,5 @@ class CooperativeBrain:
                 link.consolidate()
                 self.consolidations += 1
         self.dirty.clear()
+        self.lattice.sleep_topology()
         self.lattice.reset_activity()

@@ -20,7 +20,7 @@ def wire_recurrent_readout(
     if any(position not in nodes for position in (*inputs, read_signal)):
         raise ValueError("memory inputs and the read signal must already exist")
 
-    first_row = 1 + max(row for row, _ in nodes)
+    first_row = 1 + max(position[0] for position in nodes if len(position) == 2)
     rings = tuple(tuple((first_row + phase, index) for phase in range(3))
                   for index in range(len(inputs)))
     outputs = tuple((first_row + 3, index) for index in range(len(inputs)))

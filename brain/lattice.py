@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from math import isfinite
 
 
-Position = tuple[int, int]
+Position = tuple[int, ...]
 ROWS, COLUMNS = 4, 12
 
 
@@ -15,6 +15,19 @@ class Synapse:
     plastic: bool = True
     reinforcements: int = 0
     protection: float = 0.0
+    last_update_sign: int = 0
+    conflict_trace: float = 0.0
+
+    def observe_update(self, change: float):
+        """Retain a local trace when plastic updates repeatedly reverse direction."""
+        if not self.plastic or not change:
+            return
+        sign = 1 if change > 0 else -1
+        if self.last_update_sign and sign != self.last_update_sign:
+            self.conflict_trace = min(1.0, self.conflict_trace * 0.8 + 0.35)
+        else:
+            self.conflict_trace *= 0.9
+        self.last_update_sign = sign
 
 
 @dataclass(frozen=True)
@@ -44,6 +57,10 @@ class SpikingNode:
     adaptation_rate: float = 0.0
     adaptation_decay: float = 0.8
     adaptation: float = field(default=0.0, init=False)
+    prediction_error_trace: float = 0.0
+    topology_parent: Position | None = None
+    topology_dimension: int = 2
+    topology_neighbours: tuple[Position, ...] = ()
 
     def __post_init__(self):
         if not isfinite(self.adaptation_rate) or self.adaptation_rate < 0:
@@ -52,7 +69,7 @@ class SpikingNode:
             raise ValueError("adaptation decay must be in [0, 1)")
 
     def forge_link(self, target: Position, weight: float, *, plastic: bool = True):
-        if target not in self.neighbours:
+        if target not in self.neighbours and target not in self.topology_neighbours:
             raise ValueError(f"{target} is outside the node's neighbourhood")
         self.links.setdefault(target, Synapse(weight, plastic))
 
@@ -74,6 +91,7 @@ class SpikingNode:
     def learn(self, spikes: set[Position], excitatory_spikes: set[Position], fired: bool, trace: float):
         for target, synapse in list(self.links.items()):
             if synapse.plastic and (self.global_decay or fired) and target not in spikes:
+                old_weight = synapse.weight
                 decay = 0.95
                 if self.protect_used:
                     protection = synapse.reinforcements
@@ -82,11 +100,12 @@ class SpikingNode:
                         protection = synapse.protection
                     decay += min(0.049, protection * self.protection_rate)
                 synapse.weight = max(self.retention_floor, synapse.weight * decay)
+                synapse.observe_update(synapse.weight - old_weight)
                 if self.retention_floor == 0 and synapse.weight < 0.05:
                     del self.links[target]
         if self.inhibitory or (not fired and trace < 0.25):
             return
-        for target in self.neighbours:
+        for target in dict.fromkeys((*self.neighbours, *self.topology_neighbours)):
             if target in excitatory_spikes:
                 if fired:
                     self.potentiate(target, 0.25)
@@ -97,7 +116,9 @@ class SpikingNode:
         self.forge_link(target, 0.0)
         synapse = self.links[target]
         if synapse.plastic:
+            previous = synapse.weight
             synapse.weight = min(0.65, synapse.weight + amount)
+            synapse.observe_update(synapse.weight - previous)
             synapse.reinforcements += 1
             if self.protect_used and self.protection_decay is not None and self.protection_rate > 0:
                 synapse.protection = min(0.049 / self.protection_rate, synapse.protection + 1.0)
@@ -108,6 +129,7 @@ class SpikingLattice:
         self, retention_floor: float = 0.0, protect_used: bool = False,
         protection_rate: float = 0.01, global_decay: bool = False,
         *, nodes: dict[Position, SpikingNode] | None = None, sparse: bool = False,
+        homeostatic_topology: bool = False, topology_seed: int = 0,
     ):
         if not 0 <= retention_floor < 0.65:
             raise ValueError("retention floor must be between 0 and 0.65")
@@ -116,12 +138,15 @@ class SpikingLattice:
         self.eligibility: dict[Position, float] = {}
         self.pending: set[Position] | None = set() if sparse else None
         self.global_learners: set[Position] = set()
+        self.topology = None
         if nodes is not None:
             self.nodes = nodes
             if self.pending is not None:
                 self.pending.update(position for position, node in nodes.items()
                                     if node.potential or node.refractory or node.adaptation)
                 self.global_learners.update(position for position, node in nodes.items() if node.global_decay)
+            if homeostatic_topology:
+                self.enable_homeostatic_topology(seed=topology_seed)
             return
         self.nodes: dict[Position, SpikingNode] = {}
         for row in range(ROWS):
@@ -146,6 +171,32 @@ class SpikingLattice:
                     if not self.nodes[target].inhibitory:
                         node.forge_link(target, -0.35, plastic=False)
                         self.nodes[target].forge_link(position, 0.55, plastic=False)
+
+        if homeostatic_topology:
+            self.enable_homeostatic_topology(seed=topology_seed)
+
+    def enable_homeostatic_topology(self, **settings):
+        """Enable the experimental sleep-time topology on this live lattice."""
+        from .topology import HomeostaticTopology
+
+        if self.topology is None:
+            self.topology = HomeostaticTopology(self, **settings)
+        elif settings:
+            raise ValueError("topology settings can only be supplied when first enabled")
+        return self.topology
+
+    def sleep_topology(self):
+        """Run the topology's unsupervised sleep update when it is enabled."""
+        if self.topology is not None:
+            self.topology.sleep()
+
+    def record_prediction_error(self, position: Position, error: float):
+        if self.topology is None:
+            return
+        node = self.nodes.get(position)
+        if node is not None:
+            value = min(1.0, abs(error))
+            node.prediction_error_trace = 0.8 * node.prediction_error_trace + 0.2 * value
 
     def reset_activity(self, *, preserve: frozenset[Position] = frozenset()):
         self.spikes.intersection_update(preserve)

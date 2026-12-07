@@ -1957,3 +1957,66 @@ These results establish a narrow capability: the shared spiking lattice can
 use a short learned event order to distinguish otherwise identical queries in
 many clean trials. They do not establish robust context abstraction, long-term
 episodic memory, or learned temporal invariance.
+
+### Homeostatic sleep-time topology
+
+The experimental `sleep-homeostatic-topology` branch records nearby cells on
+a flat 2D grid (or optional 3D embedding); plastic grid contacts are disabled
+by default because these coordinates currently follow creation order. Local
+prediction error and alternating synaptic updates can cause sleep to add
+4D/5D projection cells; repeated stable experience can merge those links and
+remove the extra cells. Growth is capped at eight local regions and 128 added
+cells. The mechanism is opt-in for this comparison and uses standard-library
+Python only.
+
+Run the same temporal-context frozen probes with the topology treatment:
+
+```bash
+python3 -m experiments.games.temporal_context --seeds 17 29 47 59 \
+  --trials 12000 --acquisition-only --homeostatic-topology
+python3 -m experiments.games.coordination_retention --seeds 17 29 47 59 \
+  --checkpoints 12000 --branch-trials 12000 --phases blocked \
+  --room-cues shared --exploration leaky-homeostatic --plasticity aversive \
+  --homeostatic-topology
+python3 -m experiments.games.neural_sleep --seeds 11 22 33 --rounds 24 \
+  --conditions 'wake only' timer saturation both --homeostatic-topology
+```
+
+Use `--topology-grid-weight 0.005` on the room benchmark to reproduce the
+original grid-contact treatment; the default is `0.0`. Use
+`--topology-no-projection-growth` to run the no-growth control.
+
+The `main` controls use the same seeds and training budgets with the flag
+omitted. The comparison panels and results are summarized in
+[the research overview](RESEARCH_OVERVIEW.md). Expansion and contraction unit
+tests live in `tests/test_topology.py`.
+
+The original four-seed frozen probes, using grid weight `0.005` and identical
+parent/child routes, produced mixed results:
+
+| Probe | `main` | Topology |
+| --- | ---: | ---: |
+| Temporal clean return | 168/192 | 192/192 |
+| Temporal return after recurrent reset | 96/192 | 96/192 |
+| Original room after acquisition | 288/288 | 216/288 |
+| New room after 12,000 branch trials | 276/288 | 252/288 |
+
+The clean temporal gain did not carry over to room separation: original-room
+retention fell and the full new-room score was lower. The topology reached 5D
+and its eight-region ceiling in every room run, with no contractions. Keep this
+as a failure-bearing comparison, not a new default. A seed-17 ablation found
+that grid contacts alone reduced acquisition from 72/72 to 60/72, while
+disabling those contacts preserved 72/72 with or without projection growth.
+This is a diagnostic single-seed result; the earlier table remains the
+multi-seed result for the original `0.005` grid weight. The default is now zero.
+
+With grid contacts disabled, the original copied-route projections scored
+264/288 on acquisition. The final local-inhibition-only treatment (seeded
+afferent variation, fixed mutual inhibition, no central winner-take-all)
+scored 252/288 across the same four seeds: 60/72, 48/72, 72/72 and 72/72.
+Disabling projection growth restored seeds 47 and 59 to 72/72, confirming that
+projection growth interferes with some acquisitions. The treatment remains
+below the 288/288 main baseline. A separate winner-take-all variant reached
+276/288 in this room task but sharply damaged sign-memory retention, so it was
+removed. The topology conclusion and full controls are in
+[the postmortem](HOMEOSTATIC_TOPOLOGY_POSTMORTEM.md).

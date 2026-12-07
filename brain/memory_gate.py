@@ -27,7 +27,9 @@ class SynapticWriteGate:
         self.terminal = (6, 2 * len(rings))
         self.shared = lattice is not None
         self.continuous = continuous
-        first_row = 0 if lattice is None else 1 + max(6, max(row for row, _ in lattice.nodes))
+        first_row = 0 if lattice is None else 1 + max(
+            6, max(position[0] for position in lattice.nodes if len(position) == 2)
+        )
         self.features = tuple((first_row, index) for index in range(len(channels)))
         self.evidence = tuple((first_row + row, column) for row, column in EVIDENCE)
         self.choices = tuple((first_row + row, column) for row, column in CHOICES)
@@ -131,7 +133,9 @@ class SynapticWriteGate:
         target = 0.85 if reward > 0 else 0.45
         for source, candidate in self.eligibility:
             synapse = self.circuit.nodes[source].links[candidate]
+            previous = synapse.weight
             synapse.weight += self.rate * (target - synapse.weight)
+            synapse.observe_update(synapse.weight - previous)
         self.eligibility.clear()
         if self.continuous:
             self.circuit.spikes.add(self.terminal)
