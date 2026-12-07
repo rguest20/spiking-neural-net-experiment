@@ -17,15 +17,15 @@ PATTERNS = tuple(product(range(2), repeat=len(CHANNELS)))
 
 
 def make_brain(rng: random.Random, *, continuous: bool = False) -> MotorController:
-    nodes = {motor: SpikingNode((), threshold=0.04) for motor in MOTOR}
+    nodes = {motor: SpikingNode((), threshold=0.04, fixed_infrastructure=True) for motor in MOTOR}
     readouts = ([], [])
     for exits in range(16):
         sensor = (1, exits)
         relays = ((2, 2 * exits), (2, 2 * exits + 1))
-        nodes[sensor] = SpikingNode(relays)
+        nodes[sensor] = SpikingNode(relays, fixed_infrastructure=True)
         for bit, relay in enumerate(relays):
             readouts[bit].append(relay)
-            nodes[relay] = SpikingNode(MOTOR, threshold=1.5)
+            nodes[relay] = SpikingNode(MOTOR, threshold=1.5, fixed_infrastructure=True)
             nodes[sensor].forge_link(relay, 1.0, plastic=False)
             for motor in MOTOR:
                 nodes[relay].forge_link(motor, 0.20)

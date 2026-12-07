@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spikebrain · Neuronal map</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #101413; --panel: #161c1a; --inset: #111714; --border: #2b3731;
+    --ink: #ecf3ee; --muted: #a5b4ab; --spike: #a5f5ba; --up: #ffba78; --down: #9eb9ff;
+    --fixed: #47554e; --eligible: #778c81; --radius: 14px;
+    font: 15px/1.45 system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); }
+  main { max-width: 1320px; margin: auto; padding: 40px clamp(18px, 4vw, 60px) 48px; }
+  h1, h2, h3, p, dl, dd { margin: 0; }
+  h1 { font-size: clamp(32px, 5vw, 53px); font-weight: 590; letter-spacing: -.055em; line-height: 1.03; }
+  h2 { font-size: 17px; font-weight: 640; letter-spacing: -.02em; }
+  h3 { font-size: 14px; font-weight: 630; }
+  .page-heading { display: flex; gap: 20px; justify-content: space-between; align-items: end; flex-wrap: wrap; }
+  .brand { color: var(--spike); font-weight: 650; letter-spacing: .04em; margin-bottom: 10px; }
+  .subtitle { color: var(--muted); margin-top: 10px; }
+  .preview-help { margin-top: 18px; color: var(--up); }
+  .headline-result { border-left: 2px solid var(--spike); padding-left: 12px; }
+  .headline-result strong { display: block; font-variant-numeric: tabular-nums; }
+  .controls { display: grid; grid-template-columns: 1.4fr 1.25fr 1fr .85fr .85fr; gap: 12px; margin: 27px 0 18px; }
+  label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+  button, select, input { font: inherit; }
+  select, button { background: var(--inset); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; }
+  select { width: 100%; min-height: 40px; padding: 6px 8px; }
+  button { min-height: 36px; padding: 5px 12px; cursor: pointer; }
+  button:disabled { cursor: default; color: var(--muted); }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--down); outline-offset: 3px; }
+  .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(245px, 285px); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
+  .heading { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: baseline; justify-content: space-between; }
+  .subtle { color: var(--muted); font-size: 13px; }
+  .map-scroll { overflow: auto; margin: 15px 0 10px; padding: 4px; }
+  .map { min-width: 590px; display: grid; grid-template-columns: 112px repeat(15, 1fr); grid-auto-rows: 29px; gap: 4px; }
+  .row-label { align-self: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .region { background: var(--inset); border-radius: 5px; }
+  .neuron {
+    position: relative; display: grid; place-items: center; min-height: 0; padding: 0; border: 0; border-radius: 5px;
+    background: transparent;
+  }
+  .neuron::before {
+    content: ""; width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--fixed); background: #26332c;
+  }
+  .neuron.eligible::before { border-radius: 50%; border-color: var(--eligible); background: #304239; }
+  .neuron.raised::before { border-color: var(--up); background: #593d29; }
+  .neuron.lowered::before { border-color: var(--down); background: #35466a; }
+  .neuron.fired::after {
+    content: ""; position: absolute; inset: 3px; border: 2px solid var(--spike); border-radius: 5px;
+  }
+  .neuron[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #94a69c; background: #27332d; }
+  .neuron:hover { background: #2c3a33; }
+  .legend { display: flex; flex-wrap: wrap; gap: 7px 17px; margin: 0 0 17px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .mark { width: 11px; height: 11px; display: inline-block; border: 1px solid var(--fixed); border-radius: 3px; background: #26332c; }
+  .mark.round { border-radius: 50%; border-color: var(--eligible); background: #304239; }
+  .mark.live { border: 2px solid var(--spike); background: transparent; }
+  .mark.up { background: #593d29; border-color: var(--up); }
+  .mark.down { background: #35466a; border-color: var(--down); }
+  .transport { display: flex; gap: 12px; align-items: end; padding-top: 12px; border-top: 1px solid var(--border); }
+  .transport label { flex: 1; }
+  .transport input { margin: 3px 0; width: 100%; accent-color: var(--spike); }
+  .play { background: var(--spike); color: #122319; border-color: var(--spike); font-weight: 670; min-width: 70px; }
+  .tick-strip { height: 30px; display: flex; gap: 3px; margin: 10px 0 2px; align-items: end; }
+  .tick-strip span { flex: 1; background: #3d5c4a; border-radius: 2px 2px 0 0; }
+  .tick-strip .current { background: var(--spike); }
+  .tick-strip .go { outline: 1px solid var(--up); }
+  .inspector h2 { margin-bottom: 3px; }
+  .inspector dl { margin: 12px 0 17px; }
+  .inspector dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+  dt { font-size: 13px; color: var(--muted); }
+  dd { text-align: right; font-variant-numeric: tabular-nums; }
+  .history { margin-top: 6px; width: 100%; height: 66px; background: var(--inset); border-radius: 6px; display: block; }
+  .result { margin-top: 16px; }
+  .table-scroll { overflow: auto; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; text-align: left; white-space: nowrap; }
+  th, td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-size: 13px; font-weight: 540; }
+  td { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .score td:last-child { min-width: 116px; }
+  .score .count { display: block; font-weight: 660; }
+  .score meter { width: min(115px, 100%); height: 6px; display: block; margin-top: 4px; }
+  meter::-webkit-meter-bar { background: #2a3730; border: 0; height: 5px; }
+  meter::-webkit-meter-optimum-value { background: var(--spike); }
+  .footnote { margin-top: 11px; }
+  @media (max-width: 900px) {
+    .workspace { grid-template-columns: minmax(0, 1fr); }
+    .controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .inspector dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+  }
+  @media (max-width: 475px) {
+    main { padding-top: 24px; }
+    .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .inspector dl { grid-template-columns: minmax(0, 1fr); }
+    .card { padding: 13px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="page-heading">
+    <div>
+      <p class="brand">Spikebrain</p>
+      <h1>Neuronal map</h1>
+      <p class="subtitle">Delayed report · Spike replay, threshold changes and frozen controls</p>
+    </div>
+    <div class="headline-result"><span class="subtle">Correct frozen reports</span><strong id="summary"></strong></div>
+  </header>
+  <p class="preview-help" id="preview-help">Open this file in a browser with JavaScript enabled to use the dropdowns and spike replay.</p>
+  <section class="controls" aria-label="Run selection">
+    <label>Infrastructure<select id="policy" disabled></select></label>
+    <label>Treatment<select id="treatment" disabled></select></label>
+    <label>Trials per block<select id="budget" disabled></select></label>
+    <label>Seed<select id="seed" disabled></select></label>
+    <label>Sign<select id="sign" disabled></select></label>
+  </section>
+  <div class="workspace">
+    <section class="card" aria-labelledby="map-title">
+      <div class="heading">
+        <h2 id="map-title">Spike replay</h2>
+        <label><span class="subtle">Replay profile</span><select id="profile" aria-label="Replay profile" disabled></select></label>
+      </div>
+      <div class="map-scroll"><div class="map" id="map" aria-label="Neuron positions by lattice row and column"></div></div>
+      <div class="legend subtle" aria-label="Map legend">
+        <span><i class="mark live"></i>Firing</span><span><i class="mark"></i>Wired infrastructure</span>
+        <span><i class="mark round"></i>Computational</span>
+        <span><i class="mark up"></i>Higher threshold</span><span><i class="mark down"></i>Lower threshold</span>
+      </div>
+      <div class="transport">
+        <button class="play" id="play" type="button" disabled>Play</button>
+        <label><span id="tick-label"></span><input id="tick" type="range" min="0" value="5" disabled></label>
+      </div>
+      <div class="tick-strip" id="strip" aria-hidden="true"></div>
+      <p class="subtle" id="trial"></p>
+    </section>
+    <aside class="card inspector" aria-labelledby="inspect-title">
+      <h2 id="inspect-title">Selected neuron</h2>
+      <p class="subtle" id="category"></p>
+      <dl>
+        <div><dt>State this tick</dt><dd id="state"></dd></div>
+        <div><dt>Net drive</dt><dd id="drive"></dd></div>
+        <div><dt>Potential before tick</dt><dd id="potential"></dd></div>
+        <div><dt>Threshold in replay</dt><dd id="threshold"></dd></div>
+        <div><dt>Construction threshold</dt><dd id="original"></dd></div>
+        <div><dt>Final treatment change</dt><dd id="change"></dd></div>
+        <div><dt>Training spikes</dt><dd id="training"></dd></div>
+      </dl>
+      <h3>Threshold during training</h3>
+      <canvas class="history" id="history" role="img" aria-label="Selected neuron's threshold against training ticks"></canvas>
+      <p class="subtle" id="history-label"></p>
+    </aside>
+  </div>
+  <section class="card result" aria-labelledby="outcomes-title">
+    <div class="heading">
+      <h2 id="outcomes-title">Did the threshold changes help?</h2>
+      <label>Probe scope<select id="scope" disabled><option value="all">Matched seeds</option><option value="seed">Selected seed</option></select></label>
+    </div>
+    <div class="table-scroll">
+      <table aria-label="Frozen new-sign probes">
+        <thead><tr><th scope="col">Frozen new-sign probe</th><th scope="col">Expected word fired</th><th scope="col">Ring active at go</th><th scope="col">Correct report</th></tr></thead>
+        <tbody id="outcomes"></tbody>
+      </table>
+    </div>
+    <p class="subtle footnote" id="comparison"></p>
+    <p class="subtle footnote">The restored-threshold control reuses the treatment-trained synapses. The table compares circuit outcomes across controls.</p>
+  </section>
+</main>
+<script type="application/json" id="trace-data">/* TRACE_DATA */</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("trace-data").textContent);
+const byId = id => document.getElementById(id);
+const labels = ["Sensory inputs", "Word relays", "Evidence", "Excitatory relays", "Inhibitory relays",
+  "Memory ports", "Motors", "Ring · phase 1", "Ring · phase 2", "Ring · phase 3", "Gated readout"];
+const treatments = { baseline: "Baseline", modest: "Fixed ±2%", greater: "Fixed ±8%", adaptive: "Adaptive" };
+const policies = { protected: "Protected", "relay-only": "Relay-only protection", unrestricted: "Unrestricted" };
+const profileNames = { intact: "As trained", all_restored: "Original thresholds restored" };
+const selector = Object.fromEntries(["policy", "treatment", "budget", "seed", "profile", "sign", "tick", "scope"]
+  .map(key => [key, byId(key)]));
+const numeric = new Intl.NumberFormat(undefined, { maximumFractionDigits: 5 });
+let run, trial, timer;
+let selected = data.nodes.findIndex(([row, column]) => row === 2 && column === 2);
+if (selected === -1) selected = 0;
+
+function options(control, values, text, preferred) {
+  const previous = control.value || String(preferred ?? "");
+  const unique = [...new Set(values)];
+  if (unique.length === control.options.length &&
+      unique.every((value, index) => String(value) === control.options[index].value)) return;
+  const items = unique.map(value => new Option(text(value), value));
+  control.replaceChildren(...items);
+  if (items.some(item => item.value === previous)) control.value = previous;
+}
+
+function nameOf(index) {
+  const [row, column] = data.nodes[index];
+  if (row === 0 && column === 14) return "Go input";
+  if (row === 6) return "Motor " + column;
+  return labels[row] + " · " + column;
+}
+
+const buttons = data.nodes.map(([row, column], index) => {
+  const node = document.createElement("button");
+  node.className = "neuron";
+  node.type = "button";
+  node.style.gridColumn = column + 2;
+  node.style.gridRow = row + 1;
+  node.title = nameOf(index);
+  node.addEventListener("click", () => { selected = index; render(); });
+  return node;
+});
+for (const [row, label] of labels.entries()) {
+  const name = document.createElement("span");
+  name.className = "row-label";
+  name.style.gridColumn = 1;
+  name.style.gridRow = row + 1;
+  name.textContent = label;
+  const background = document.createElement("div");
+  background.className = "region";
+  background.style.gridColumn = "2 / -1";
+  background.style.gridRow = row + 1;
+  background.setAttribute("aria-hidden", "true");
+  byId("map").append(name, background);
+}
+byId("map").append(...buttons);
+
+function refresh() {
+  stop();
+  const order = Object.keys(policies);
+  options(selector.policy, order.filter(policy => data.runs.some(item => item.policy === policy)), key => policies[key]);
+  const policyRuns = data.runs.filter(item => item.policy === selector.policy.value);
+  options(selector.treatment, [...Object.keys(treatments)].reverse().filter(key =>
+    policyRuns.some(item => item.treatment === key)), key => treatments[key]);
+  const treatmentRuns = policyRuns.filter(item => item.treatment === selector.treatment.value);
+  options(selector.budget, treatmentRuns.map(item => item.budget).sort((a, b) => b - a), String);
+  const budgetRuns = treatmentRuns.filter(item => item.budget === +selector.budget.value);
+  options(selector.seed, budgetRuns.map(item => item.seed).sort((a, b) => a - b), String, 59);
+  run = budgetRuns.find(item => item.seed === +selector.seed.value);
+  const profiles = Object.keys(profileNames).filter(key => run.cases[key]?.examples.length);
+  options(selector.profile, profiles, key => profileNames[key]);
+  const examples = run.cases[selector.profile.value].examples;
+  options(selector.sign, examples.map(example => example.label), sign => "Sign " + sign);
+  trial = examples.find(example => example.label === +selector.sign.value);
+  selector.tick.max = trial.frames.length - 1;
+  render();
+  renderOutcomes();
+}
+
+function render() {
+  const tick = +selector.tick.value;
+  const frame = trial.frames[tick];
+  const restored = selector.profile.value === "all_restored";
+  const active = new Set(frame.spikes);
+  for (const [index, button] of buttons.entries()) {
+    const [base, trained, , , fixed] = run.neurons[index];
+    const threshold = restored ? base : trained;
+    button.classList.toggle("eligible", !fixed);
+    button.classList.toggle("raised", threshold - base > 1e-9);
+    button.classList.toggle("lowered", base - threshold > 1e-9);
+    button.classList.toggle("fired", active.has(index));
+    button.setAttribute("aria-pressed", index === selected);
+    const direction = threshold - base > 1e-9 ? ", higher threshold" : base - threshold > 1e-9 ? ", lower threshold" : "";
+    button.setAttribute("aria-label", nameOf(index) + (active.has(index) ? ", firing" : ", quiet") + direction);
+  }
+  const stage = tick === trial.go ? "Go cue" : tick < trial.go ?
+    (tick < 6 ? "Sign encoding" : "Delay") : tick === trial.go + 1 ? "Readout" : "Motor response";
+  byId("tick-label").textContent = "Tick " + tick + " / " + selector.tick.max + " · " + stage + " · " + active.size + " firing";
+  const response = trial.action === null ? "Silent" : "Motor " + trial.action;
+  byId("trial").textContent = trial.delay + "-tick delay · Expected motor " + trial.expected + " · " + response;
+  byId("strip").replaceChildren(...trial.frames.map((item, index) => {
+    const bar = document.createElement("span");
+    bar.style.height = (4 + Math.min(26, item.spikes.length * 6)) + "px";
+    bar.classList.toggle("current", index === tick);
+    bar.classList.toggle("go", index === trial.go);
+    return bar;
+  }));
+  const [base, trained, training, updates, fixed] = run.neurons[selected];
+  const cell = frame.cells.find(item => item[0] === selected);
+  const [row, column, refractoryTicks] = data.nodes[selected];
+  const refractory = cell?.[3] ?? trial.frames.slice(Math.max(0, tick - refractoryTicks), tick)
+    .some(item => item.spikes.includes(selected));
+  const shift = 100 * (trained / base - 1);
+  byId("inspect-title").textContent = nameOf(selected);
+  byId("category").textContent = (fixed ? "Wired infrastructure" : "Computational neuron") + " · (" + row + ", " + column + ")";
+  byId("state").textContent = active.has(selected) ? "Firing" : refractory ? "Refractory" : "Quiet";
+  byId("drive").textContent = numeric.format(cell?.[1] ?? 0);
+  byId("potential").textContent = numeric.format(cell?.[2] ?? 0);
+  byId("threshold").textContent = numeric.format(restored ? base : trained);
+  byId("original").textContent = numeric.format(base);
+  byId("change").textContent = (Math.abs(shift) < 1e-7 ? "0" : (shift > 0 ? "+" : "") + numeric.format(shift)) + "%";
+  byId("training").textContent = numeric.format(training);
+  const last = updates.at(-1);
+  byId("history-label").textContent = last ? updates.length + " sleep updates · Last response " + last[2] + "/" + last[3] :
+    Math.abs(shift) < 1e-7 ? "Constant threshold" : "Seeded initial variation · no sleep updates";
+  drawHistory(base, trained, updates);
+}
+
+function drawHistory(base, trained, updates) {
+  const canvas = byId("history");
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const scale = devicePixelRatio || 1;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+  const space = 8;
+  const x = tick => space + (width - space * 2) * tick / run.wakeTicks;
+  const y = value => height / 2 - (height - space * 2) * (value / base - 1) / .22;
+  ctx.strokeStyle = "#778c81";
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(x(0), y(base));
+  ctx.lineTo(x(run.wakeTicks), y(base));
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = trained > base ? "#ffba78" : trained < base ? "#9eb9ff" : "#a5f5ba";
+  ctx.lineWidth = 2;
+  let previous = updates.length ? base : trained;
+  ctx.beginPath();
+  ctx.moveTo(x(0), y(previous));
+  for (const [tick, threshold] of updates) {
+    ctx.lineTo(x(tick), y(previous));
+    ctx.lineTo(x(tick), y(threshold));
+    previous = threshold;
+  }
+  ctx.lineTo(x(run.wakeTicks), y(trained));
+  ctx.stroke();
+}
+
+function renderOutcomes() {
+  const budgetRows = data.runs.filter(item => item.budget === run.budget);
+  const scope = selector.scope.value;
+  const cohort = budgetRows.filter(item => item.policy === run.policy && item.treatment === run.treatment &&
+    (scope !== "seed" || item.seed === run.seed));
+  const seeds = new Set(cohort.map(item => item.seed));
+  const matching = budgetRows.filter(item => seeds.has(item.seed));
+  const cases = [
+    ["Baseline", matching.filter(item => item.policy === run.policy && item.treatment === "baseline"), "intact"],
+    ...Object.keys(policies).map(policy => [policies[policy] + " · " + treatments[run.treatment],
+      matching.filter(item => item.policy === policy && item.treatment === run.treatment), "intact"]),
+    ["Thresholds restored · " + policies[run.policy].toLowerCase(), cohort, "all_restored"],
+    ["Baseline weights · treatment thresholds", cohort, "baseline_synapses_altered_thresholds"],
+  ];
+  if (run.treatment === "baseline") cases.splice(0, 1);
+  const table = byId("outcomes");
+  table.replaceChildren();
+  const summary = [];
+  for (const [label, rows, key] of cases) {
+    const results = rows.map(item => item.cases[key]).filter(Boolean);
+    if (!results.length) continue;
+    const total = results.reduce((sum, item) => sum + item.score.trials, 0);
+    const word = results.reduce((sum, item) => sum + (item.stages.word_before_go ?? 0), 0);
+    const ring = results.reduce((sum, item) => sum + (item.stages.ring_active_at_go ?? 0), 0);
+    const correct = results.reduce((sum, item) => sum + item.score.correct, 0);
+    if (label.startsWith("Protected ·")) summary.push("Protected " + correct + "/" + total);
+    if (label.startsWith("Unrestricted ·")) summary.push("Unrestricted " + correct + "/" + total);
+    const tr = table.insertRow();
+    tr.className = "score";
+    for (const value of [label, word + "/" + total, ring + "/" + total]) tr.insertCell().textContent = value;
+    const report = tr.insertCell();
+    const count = document.createElement("span");
+    count.className = "count";
+    count.textContent = correct + "/" + total;
+    const meter = document.createElement("meter");
+    meter.min = 0;
+    meter.max = total;
+    meter.value = correct;
+    meter.setAttribute("aria-label", "Correct report");
+    report.append(count, meter);
+  }
+  byId("summary").textContent = summary.join(" · ");
+  byId("comparison").textContent = "Trials per block " + run.budget + " · " +
+    (seeds.size === 1 ? "Seed " + [...seeds][0] : seeds.size + " selected seeds");
+}
+
+function stop() {
+  clearInterval(timer);
+  timer = undefined;
+  byId("play").textContent = "Play";
+}
+
+for (const key of ["policy", "treatment", "budget", "seed", "profile", "sign"]) {
+  selector[key].addEventListener("change", refresh);
+}
+selector.tick.addEventListener("input", () => { stop(); render(); });
+selector.scope.addEventListener("change", renderOutcomes);
+byId("play").addEventListener("click", () => {
+  if (timer) { stop(); return; }
+  if (+selector.tick.value >= +selector.tick.max) selector.tick.value = 0;
+  byId("play").textContent = "Pause";
+  render();
+  timer = setInterval(() => {
+    selector.tick.value = +selector.tick.value + 1;
+    render();
+    if (+selector.tick.value >= +selector.tick.max) stop();
+  }, 195);
+});
+window.addEventListener("resize", () => { if (run) render(); });
+refresh();
+for (const control of Object.values(selector)) control.disabled = false;
+byId("play").disabled = false;
+byId("preview-help").hidden = true;
+</script>
+</body>
+</html>

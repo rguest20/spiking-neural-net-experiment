@@ -32,9 +32,9 @@ class SynapticWriteGate:
         self.evidence = tuple((first_row + row, column) for row, column in EVIDENCE)
         self.choices = tuple((first_row + row, column) for row, column in CHOICES)
         self.eligibility: set[tuple[Position, Position]] = set()
-        nodes = {choice: SpikingNode(()) for choice in self.choices}
+        nodes = {choice: SpikingNode((), fixed_infrastructure=True) for choice in self.choices}
         for feature in self.features:
-            nodes[feature] = SpikingNode(self.evidence, refractory_ticks=0)
+            nodes[feature] = SpikingNode(self.evidence, refractory_ticks=0, fixed_infrastructure=True)
             for candidate in self.evidence:
                 nodes[feature].forge_link(candidate, 0.60)
 
@@ -45,9 +45,9 @@ class SynapticWriteGate:
             for relay in (excitatory, inhibitory):
                 nodes[candidate].forge_link(relay, 1.0, plastic=False)
             own, rival = self.choices[index], self.choices[1 - index]
-            nodes[excitatory] = SpikingNode((own,))
+            nodes[excitatory] = SpikingNode((own,), fixed_infrastructure=True)
             nodes[excitatory].forge_link(own, 1.0, plastic=False)
-            nodes[inhibitory] = SpikingNode((rival,), inhibitory=True)
+            nodes[inhibitory] = SpikingNode((rival,), inhibitory=True, fixed_infrastructure=True)
             nodes[inhibitory].forge_link(rival, -1.25, plastic=False)
         self.gate_cells = frozenset(nodes)
         if lattice is None:
@@ -60,17 +60,19 @@ class SynapticWriteGate:
         terminal_targets: set[Position] = set()
         for bit, (excite, inhibit) in enumerate(self.ingress):
             own, other = self.rings[bit], self.rings[1 - bit]
-            lattice.nodes[excite] = SpikingNode((own[0],))
+            lattice.nodes[excite] = SpikingNode((own[0],), fixed_infrastructure=True)
             lattice.nodes[excite].forge_link(own[0], 1.25, plastic=False)
             retiring = other
             if self.continuous:
                 retiring += tuple(sorted(lattice.nodes[other[0]].links.keys() - self.cells))
                 terminal_targets.update(retiring)
-            lattice.nodes[inhibit] = SpikingNode(retiring, inhibitory=True)
+            lattice.nodes[inhibit] = SpikingNode(retiring, inhibitory=True, fixed_infrastructure=True)
             for cell in retiring:
                 lattice.nodes[inhibit].forge_link(cell, -1.25, plastic=False)
         if self.continuous:
-            terminal = lattice.nodes[self.terminal] = SpikingNode(tuple(sorted(terminal_targets)), inhibitory=True)
+            terminal = lattice.nodes[self.terminal] = SpikingNode(
+                tuple(sorted(terminal_targets)), inhibitory=True, fixed_infrastructure=True,
+            )
             for cell in terminal.neighbours:
                 terminal.forge_link(cell, -1.25, plastic=False)
 

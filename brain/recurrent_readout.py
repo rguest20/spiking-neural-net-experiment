@@ -28,14 +28,14 @@ def wire_recurrent_readout(
     read_node.neighbours += outputs
 
     for source, ring, output in zip(inputs, rings, outputs, strict=True):
-        nodes[output] = SpikingNode((), threshold=1.65)
+        nodes[output] = SpikingNode((), threshold=1.65, fixed_infrastructure=True)
         input_node = nodes[source]
         input_node.neighbours += (ring[0],)
         input_node.forge_link(ring[0], 1.0, plastic=False)
         read_node.forge_link(output, 1.1, plastic=False)
         for index, cell in enumerate(ring):
             successor = ring[(index + 1) % len(ring)]
-            node = nodes[cell] = SpikingNode((successor, output))
+            node = nodes[cell] = SpikingNode((successor, output), fixed_infrastructure=True)
             node.forge_link(successor, 1.0, plastic=False)
             # Even sustained ring activity stays below the output's firing threshold.
             node.forge_link(output, 0.6, plastic=False)

@@ -58,9 +58,9 @@ class ReplayNode(SpikingNode):
         if fired:
             for target, synapse in self.links.items():
                 if isinstance(synapse, ReplaySynapse) and target not in spikes:
-                    synapse.labile *= 0.95
+                    synapse.labile *= self.synaptic_retention
                     synapse.refresh_weight()
-        amount = 0.25 * (fired + (trace if trace >= 0.25 else 0.0))
+        amount = self.potentiation_rate * (fired + (trace if trace >= 0.25 else 0.0))
         if self.inhibitory or not amount:
             return
         for target in self.neighbours:

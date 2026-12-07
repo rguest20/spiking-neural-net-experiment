@@ -27,7 +27,7 @@ class RecurrentMemory:
             for index, cell in enumerate(ring):
                 successor = ring[(index + 1) % len(ring)]
                 outgoing = targets if index == 0 or all_phases else ()
-                node = nodes[cell] = SpikingNode((successor, *outgoing))
+                node = nodes[cell] = SpikingNode((successor, *outgoing), fixed_infrastructure=True)
                 node.forge_link(successor, 1.0, plastic=False)
                 for target in outgoing:
                     node.forge_link(target, 0.55 if all_phases else 0.6, plastic=False)

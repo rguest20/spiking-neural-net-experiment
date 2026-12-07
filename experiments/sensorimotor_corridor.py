@@ -37,11 +37,11 @@ class Corridor:
 
 
 def make_brain() -> SpikingLattice:
-    nodes = {motor: SpikingNode((), threshold=0.5) for motor in MOTOR}
+    nodes = {motor: SpikingNode((), threshold=0.5, fixed_infrastructure=True) for motor in MOTOR}
     for sensor, relay in zip(SENSORY, ASSOCIATION):
-        nodes[sensor] = SpikingNode((relay,))
+        nodes[sensor] = SpikingNode((relay,), fixed_infrastructure=True)
         nodes[sensor].forge_link(relay, 1.0, plastic=False)
-        nodes[relay] = SpikingNode(MOTOR)
+        nodes[relay] = SpikingNode(MOTOR, fixed_infrastructure=True)
         for motor in MOTOR:
             nodes[relay].forge_link(motor, 0.55)
     return SpikingLattice(nodes=nodes)

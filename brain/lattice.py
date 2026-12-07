@@ -44,12 +44,23 @@ class SpikingNode:
     adaptation_rate: float = 0.0
     adaptation_decay: float = 0.8
     adaptation: float = field(default=0.0, init=False)
+    membrane_retention: float = field(default=0.6, kw_only=True)
+    potentiation_rate: float = field(default=0.25, kw_only=True)
+    synaptic_retention: float = field(default=0.95, kw_only=True)
+    # Intrinsic settings on wired infrastructure stay fixed. Its synapses can still learn.
+    fixed_infrastructure: bool = field(default=False, kw_only=True)
 
     def __post_init__(self):
         if not isfinite(self.adaptation_rate) or self.adaptation_rate < 0:
             raise ValueError("adaptation rate must be finite and nonnegative")
         if not 0 <= self.adaptation_decay < 1:
             raise ValueError("adaptation decay must be in [0, 1)")
+        if not 0 <= self.membrane_retention < 1:
+            raise ValueError("membrane retention must be in [0, 1)")
+        if not isfinite(self.potentiation_rate) or self.potentiation_rate <= 0:
+            raise ValueError("potentiation rate must be finite and positive")
+        if not 0 <= self.synaptic_retention <= 1:
+            raise ValueError("synaptic retention must be in [0, 1]")
 
     def forge_link(self, target: Position, weight: float, *, plastic: bool = True):
         if target not in self.neighbours:
@@ -63,7 +74,7 @@ class SpikingNode:
         if self.refractory:
             self.refractory -= 1
             return False
-        self.potential = max(0.0, self.potential * 0.6 + drive)
+        self.potential = max(0.0, self.potential * self.membrane_retention + drive)
         if inhibited or self.potential < self.threshold + self.adaptation:
             return False
         self.potential = 0.0
@@ -74,13 +85,13 @@ class SpikingNode:
     def learn(self, spikes: set[Position], excitatory_spikes: set[Position], fired: bool, trace: float):
         for target, synapse in list(self.links.items()):
             if synapse.plastic and (self.global_decay or fired) and target not in spikes:
-                decay = 0.95
+                decay = self.synaptic_retention
                 if self.protect_used:
                     protection = synapse.reinforcements
                     if self.protection_decay is not None:
                         synapse.protection *= self.protection_decay
                         protection = synapse.protection
-                    decay += min(0.049, protection * self.protection_rate)
+                    decay = min(1.0, decay + min(0.049, protection * self.protection_rate))
                 synapse.weight = max(self.retention_floor, synapse.weight * decay)
                 if self.retention_floor == 0 and synapse.weight < 0.05:
                     del self.links[target]
@@ -89,9 +100,9 @@ class SpikingNode:
         for target in self.neighbours:
             if target in excitatory_spikes:
                 if fired:
-                    self.potentiate(target, 0.25)
+                    self.potentiate(target, self.potentiation_rate)
                 if trace >= 0.25:
-                    self.potentiate(target, 0.25 * trace)
+                    self.potentiate(target, self.potentiation_rate * trace)
 
     def potentiate(self, target: Position, amount: float):
         self.forge_link(target, 0.0)
@@ -147,6 +158,16 @@ class SpikingLattice:
                         node.forge_link(target, -0.35, plastic=False)
                         self.nodes[target].forge_link(position, 0.55, plastic=False)
 
+    def add_node(self, position: Position, node: SpikingNode):
+        if position in self.nodes:
+            raise ValueError(f"lattice position {position} is already occupied")
+        self.nodes[position] = node
+        if self.pending is not None:
+            if node.potential or node.refractory or node.adaptation:
+                self.pending.add(position)
+            if node.global_decay:
+                self.global_learners.add(position)
+
     def reset_activity(self, *, preserve: frozenset[Position] = frozenset()):
         self.spikes.intersection_update(preserve)
         self.last_drive.clear()
@@ -182,7 +203,9 @@ class SpikingLattice:
         self.last_drive = drive
         available = (position for position in competition if not self.nodes[position].refractory)
         winner = max(
-            available, key=lambda position: self.nodes[position].potential * 0.6 + drive.get(position, 0.0),
+            available, key=lambda position: (
+                self.nodes[position].potential * self.nodes[position].membrane_retention + drive.get(position, 0.0)
+            ),
             default=None,
         )
         losers = set(competition) - {winner} if winner is not None else set()

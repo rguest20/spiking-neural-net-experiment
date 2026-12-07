@@ -3,6 +3,7 @@
 import argparse
 import random
 import sys
+from contextlib import nullcontext
 from itertools import combinations
 from statistics import mean
 from typing import NamedTuple
@@ -71,11 +72,15 @@ def representations(width: int, count: int, seed: int, method: str, overlap: int
             for sign in samples]
 
 
-def run(width: int, sizes: tuple[int, ...], seed: int, method: str, overlap: int, repeats: int, permanent: bool):
+def run(width: int, sizes: tuple[int, ...], seed: int, method: str, overlap: int, repeats: int, permanent: bool,
+        *, lattice_setup=None):
     count = max(sizes)
     codes = representations(width, count, seed, method, overlap)
     pixels = tuple((0, index) for index in range(width))
     lattice, circuit, outputs = make_circuit(pixels, count, True, None if permanent else 0.9, sparse=True)
+    if lattice_setup is not None:
+        lattice = lattice_setup(lattice)
+    training = lattice.training_phase if lattice_setup is not None else nullcontext
 
     def correct(mask: Mask, word: int) -> bool:
         return circuit.read(lattice, mask, preserve=EMPTY) == {circuit.words[word], outputs[word]}
@@ -84,9 +89,10 @@ def run(width: int, sizes: tuple[int, ...], seed: int, method: str, overlap: int
     early_size = min(4, count)
     baseline: set[tuple[int, int]] = set()
     for word, variants in enumerate(codes):
-        for _ in range(repeats):
-            for mask in variants[:TRAINING_MASKS]:
-                circuit.teach(lattice, mask, word, preserve=EMPTY, settle=False)
+        with training():
+            for _ in range(repeats):
+                for mask in variants[:TRAINING_MASKS]:
+                    circuit.teach(lattice, mask, word, preserve=EMPTY, settle=False)
         size = word + 1
         if size not in sizes and size != early_size:
             continue
@@ -112,9 +118,10 @@ def run(width: int, sizes: tuple[int, ...], seed: int, method: str, overlap: int
     if len(pair) == 2:
         reversal = REVERSAL_LIMIT + 1
         for cycle in range(1, REVERSAL_LIMIT + 1):
-            for old, new in zip(pair, reversed(pair)):
-                for mask in codes[old][:TRAINING_MASKS]:
-                    circuit.teach(lattice, mask, new, preserve=EMPTY, settle=False)
+            with training():
+                for old, new in zip(pair, reversed(pair)):
+                    for mask in codes[old][:TRAINING_MASKS]:
+                        circuit.teach(lattice, mask, new, preserve=EMPTY, settle=False)
             if all(correct(mask, new) for old, new in zip(pair, reversed(pair))
                    for mask in codes[old][TRAINING_MASKS:]):
                 reversal = cycle

@@ -73,15 +73,15 @@ class Detour:
 
 
 def make_brain(rng: random.Random, *, memory: bool, discount: float = 0.9) -> CueLatchMotorController:
-    nodes = {motor: SpikingNode((), threshold=0.04) for motor in MOTOR}
+    nodes = {motor: SpikingNode((), threshold=0.04, fixed_infrastructure=True) for motor in MOTOR}
     for cue in CUES:
-        nodes[cue] = SpikingNode(())
+        nodes[cue] = SpikingNode((), fixed_infrastructure=True)
     for exits in range(16):
         sensor = (1, exits)
         relays = ((2, 2 * exits), (2, 2 * exits + 1)) if memory else ((2, exits),)
-        nodes[sensor] = SpikingNode(relays)
+        nodes[sensor] = SpikingNode(relays, fixed_infrastructure=True)
         for relay in relays:
-            nodes[relay] = SpikingNode(MOTOR, threshold=1.5 if memory else 1.0)
+            nodes[relay] = SpikingNode(MOTOR, threshold=1.5 if memory else 1.0, fixed_infrastructure=True)
             nodes[sensor].forge_link(relay, 1.0, plastic=False)
             for motor in MOTOR:
                 nodes[relay].forge_link(motor, 0.20)
