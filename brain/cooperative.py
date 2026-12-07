@@ -1,6 +1,7 @@
 """Independent spiking action competition with delayed and observed credit."""
 
 from dataclasses import dataclass, field
+from collections.abc import Mapping
 from itertools import combinations
 from math import isclose, log, sqrt
 from random import Random
@@ -48,6 +49,20 @@ class CreditRelay(ReplayNode):
     fast_error: float = 0.0
     slow_error: float = 0.0
     curiosity_observations: int = 0
+    self_recurrence: Position | None = None
+
+    def learn(self, spikes: set[Position], excitatory_spikes: set[Position], fired: bool, trace: float,
+              *, modulation: Mapping[Position, float] | None = None):
+        super().learn(spikes, excitatory_spikes, fired, trace, modulation=modulation)
+        if self.self_recurrence is None or fired or trace < 0.25:
+            return
+        link = self.links.get(self.self_recurrence)
+        if link is not None and link.plastic:
+            if not isinstance(link, ReplaySynapse):
+                raise TypeError("a recurrent credit link must be a replay synapse")
+            factor = modulation.get(self.self_recurrence, 1.0) if modulation is not None else 1.0
+            link.labile *= 1 - 0.05 * factor
+            link.refresh_weight()
 
     def forge_link(self, target: Position, weight: float, *, plastic: bool = True):
         super().forge_link(target, weight, plastic=plastic)
@@ -77,6 +92,9 @@ class CooperativeBrain:
             raise ValueError("covariance eligibility requires relay-centered reward credit")
         if plasticity == "value" and credit != "action":
             raise ValueError("value plasticity requires action-conditioned reward credit")
+        self.plasticity_mode = plasticity
+        self.credit_mode = credit
+        self.exploration_mode = exploration
         self.curiosity = curiosity
         self.action_credit = credit == "action"
         self.broad_exploration = exploration == "broad"
@@ -448,7 +466,8 @@ class CooperativeBrain:
         controller = self.controllers[menu]
         controller.eligibility.clear()
         try:
-            controller.watch(self._encode(features, menu, grow=True), menu.index(action))
+            controller.watch(self._encode(features, menu, grow=True), menu.index(action),
+                             learning=controller.sensory_learning)
             if self.lattice.context_mode != "off":
                 self.lattice.tick(currents=self._context_motor_gate(menu))
             if self.habituation:

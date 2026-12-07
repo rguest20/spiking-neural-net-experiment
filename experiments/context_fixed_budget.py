@@ -20,9 +20,10 @@ TEST_DETAILS = tuple(range(8, 12))
 TRANSFER_TEST_DETAILS = tuple(range(12, 16))
 
 
-def new_brain(seed, mode):
+def new_brain(seed, mode, *, recurrent_context=False):
     brain = SpikingBrain((GATES,), seed, plasticity="aversive",
-                         exploration="leaky-homeostatic", context_mode=mode)
+                         exploration="leaky-homeostatic", context_mode=mode,
+                         recurrent_context=recurrent_context)
     for size in (1, 2):
         for key in combinations(VOCABULARY, size):
             brain._add_receptor((GATES, tuple(sorted(key))), GATES)
@@ -55,6 +56,8 @@ def choose(brain, features, *, learn):
 def train(brain, rng, rule, details, trials):
     correct = 0
     for index in range(trials):
+        if brain.recurrent_context:
+            brain.lattice.reset_activity()
         shade, pattern = rng.randrange(2), rng.randrange(2)
         action, _ = choose(brain, observation(shade, pattern, rng.choice(details)), learn=True)
         success = score_action(action, shade, pattern, rule)
@@ -73,6 +76,8 @@ def frozen(brain, rule, details, seed, *, mode=None, reset_context=True):
     correct = 0
     populations = {}
     for shade, pattern, detail in product(range(2), range(2), details):
+        if probe.recurrent_context:
+            probe.lattice.reset_activity()
         if reset_context:
             probe.lattice.reset_context()
         action, active = choose(probe, observation(shade, pattern, detail), learn=False)
@@ -126,10 +131,10 @@ def train_temporal(brain, seed, trials):
             brain.sleep()
 
 
-def run(seed, mode, trials, schedule):
+def run(seed, mode, trials, schedule, *, continuous_temporal=False, recurrent_context=False):
     tracemalloc.start()
     started = perf_counter()
-    brain = new_brain(seed, mode)
+    brain = new_brain(seed, mode, recurrent_context=recurrent_context)
     count = len(brain.lattice.nodes)
     initial = weights(brain)
     rng = Random(seed + 100)
@@ -144,7 +149,8 @@ def run(seed, mode, trials, schedule):
     train_a += train(brain, rng, "shade", TRAIN_DETAILS, trials - early_trials)
     after_a, total, populations = frozen(brain, "shade", TEST_DETAILS, seed + 200)
     transfer = frozen(brain, "shade", TRANSFER_TEST_DETAILS, seed + 201)[0]
-    changed_after_a = sum(initial[edge] != weight for edge, weight in weights(brain).items())
+    learned = weights(brain)
+    changed_after_a = sum(initial.get(edge) != learned.get(edge) for edge in initial.keys() | learned.keys())
     within, across = overlap(populations)
     before_unfamiliar = frozen(brain, "pattern", TEST_DETAILS, seed + 202)[0]
     train_b = train(brain, rng, "shade", TRANSFER_DETAILS, trials)
@@ -170,17 +176,19 @@ def run(seed, mode, trials, schedule):
     before_reverse = frozen(reverse, "reverse", TEST_DETAILS, seed + 203)[0]
     train_reverse = train(reverse, Random(seed + 300), "reverse", TRAIN_DETAILS, trials)
     after_reverse = frozen(reverse, "reverse", TEST_DETAILS, seed + 203)[0]
-    temporal = new_brain(seed, mode)
+    temporal = new_brain(seed, mode, recurrent_context=recurrent_context)
+    temporal.controllers[GATES].continuous = continuous_temporal or recurrent_context
     temporal_before = temporal_probe(temporal, seed + 400)
     train_temporal(temporal, seed + 401, trials)
     temporal_after = temporal_probe(temporal, seed + 400)
     temporal_reset = temporal_probe(temporal, seed + 400, reset_before_query=True)
     assert len(brain.lattice.nodes) == len(reverse.lattice.nodes) == len(temporal.lattice.nodes) == count
-    changed = sum(initial[edge] != weight for edge, weight in weights(brain).items())
+    learned = weights(brain)
+    changed = sum(initial.get(edge) != learned.get(edge) for edge in initial.keys() | learned.keys())
     elapsed = perf_counter() - started
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
-    return {
+    result = {
         "seed": seed, "mode": mode, "schedule": schedule, "nodes": count, "probe_total": total,
         "random_a": random_a, "untrained_a": before_a, "untrained_b": before_b, "early_trials": early_trials,
         "early_a": early_a, "train_a": train_a,
@@ -193,6 +201,11 @@ def run(seed, mode, trials, schedule):
         "changed_after_a": changed_after_a, "changed_final": changed, "ablations": ablations,
         "seconds": round(elapsed, 2), "peak_mib": round(peak / 2**20, 2),
     }
+    if continuous_temporal:
+        result["continuous_temporal"] = True
+    if recurrent_context:
+        result["recurrent_context"] = True
+    return result
 
 
 def main():
@@ -201,11 +214,16 @@ def main():
     parser.add_argument("--modes", nargs="+", choices=CONTEXT_MODES,
                         default=CONTEXT_MODES)
     parser.add_argument("--trials", type=int, default=512)
+    parser.add_argument("--continuous-temporal", action="store_true",
+                        help="carry transient activity between the temporal cue and query")
+    parser.add_argument("--recurrent-context", action="store_true",
+                        help="enable experimental learned recurrent sensory relays")
     args = parser.parse_args()
     if args.trials < 1:
         parser.error("trials must be positive")
     for seed, mode, schedule in product(args.seeds, args.modes, ("sequential", "interleaved")):
-        print(run(seed, mode, args.trials, schedule), flush=True)
+        print(run(seed, mode, args.trials, schedule, continuous_temporal=args.continuous_temporal,
+                  recurrent_context=args.recurrent_context), flush=True)
 
 
 if __name__ == "__main__":

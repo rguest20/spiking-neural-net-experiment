@@ -5,6 +5,7 @@ from collections import Counter
 from copy import deepcopy
 from random import Random
 
+from brain import SpikingBrain
 from brain.cooperative import CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, PLASTICITY_MODES, CooperativeBrain
 
 
@@ -62,10 +63,21 @@ def practice_transfer(brain, world, rounds):
 
 
 def experiment(seed, mode, episodes, transfer_rounds, schedule, *, credit="relay", exploration="standard",
-               plasticity="aversive"):
+               plasticity="aversive", brain: SpikingBrain | None = None, legacy=False):
     world = World(seed)
-    brain = CooperativeBrain((VISITS, ACTIONS), seed * 1009, plasticity=plasticity, curiosity=mode,
-                             credit=credit, exploration=exploration)
+    if brain is not None and legacy:
+        raise ValueError("a supplied shared brain cannot be used with the legacy controller")
+    if brain is not None:
+        if (brain.curiosity, brain.credit_mode, brain.exploration_mode, brain.plasticity_mode) != (
+            mode, credit, exploration, plasticity
+        ):
+            raise ValueError("supplied brain configuration does not match the experiment")
+        brain.register_action_group(VISITS)
+        brain.register_action_group(ACTIONS)
+    else:
+        brain_type = CooperativeBrain if legacy else SpikingBrain
+        brain = brain_type((VISITS, ACTIONS), seed * 1009, plasticity=plasticity, curiosity=mode,
+                           credit=credit, exploration=exploration)
     counts = Counter()
     rewards = Counter()
     bonuses = Counter()
@@ -92,8 +104,12 @@ def experiment(seed, mode, episodes, transfer_rounds, schedule, *, credit="relay
             late_counts[kind] += 1
 
     learned = frozen_accuracy(brain, world, "learnable")
-    fresh = CooperativeBrain((VISITS, ACTIONS), seed * 1009, plasticity=plasticity, curiosity=mode,
-                             credit=credit, exploration=exploration)
+    options = dict(plasticity=plasticity, curiosity=mode, credit=credit, exploration=exploration,
+                   context_mode=brain.lattice.context_mode)
+    if isinstance(brain, SpikingBrain):
+        fresh = SpikingBrain((VISITS, ACTIONS), seed * 1009, relay_copies=brain.relay_copies, **options)
+    else:
+        fresh = CooperativeBrain((VISITS, ACTIONS), seed * 1009, **options)
     fresh_world = deepcopy(world)
     transfer, fresh_transfer = {}, {}
     previous_checkpoint = 0
@@ -124,15 +140,18 @@ def main():
     parser.add_argument("--credit", choices=CREDIT_MODES, default="relay")
     parser.add_argument("--exploration", choices=EXPLORATION_MODES, default="standard")
     parser.add_argument("--plasticity", choices=PLASTICITY_MODES, default="aversive")
+    parser.add_argument("--legacy-brain", action="store_true", help="use the original menu-isolated control")
     args = parser.parse_args()
     if args.episodes < 1 or args.transfer_rounds < 1:
         parser.error("episodes and transfer rounds must be positive")
     print(f"schedule {args.schedule}; episodes {args.episodes}; transfer rounds {args.transfer_rounds}; "
-          f"credit {args.credit}; exploration {args.exploration}; plasticity {args.plasticity}; seeds {args.seeds}")
+          f"credit {args.credit}; exploration {args.exploration}; plasticity {args.plasticity}; "
+          f"brain {'legacy' if args.legacy_brain else 'shared'}; seeds {args.seeds}")
     for mode in CURIOSITY_MODES:
         for seed in args.seeds:
             result = experiment(seed, mode, args.episodes, args.transfer_rounds, args.schedule,
-                                credit=args.credit, exploration=args.exploration, plasticity=args.plasticity)
+                                credit=args.credit, exploration=args.exploration, plasticity=args.plasticity,
+                                legacy=args.legacy_brain)
             counts, bonuses = result["visits"], result["curiosity"]
             mean = {kind: round(bonuses[kind] / counts[kind], 4) if counts[kind] else None for kind in KINDS}
             print(f"{mode} seed {seed}: visits {dict(counts)}; late {dict(result['late_visits'])}; "

@@ -22,11 +22,29 @@ python3 -m experiments.unified_brain --seeds 17 29 47 --trials 1000 --order vaul
 python3 -m experiments.unified_brain --seeds 17 29 47 --trials 1000 --plasticity aversive-competitive --trace
 python3 -m experiments.unified_temporal --seeds 17 29 47 --trials 2000
 python3 -m experiments.unified_lifetime --seeds 17 29 47 --relational-trials 1000
+python3 -m experiments.unified_lifetime --seeds 17 29 47 --relational-trials 1000 --foraging --dungeon-episodes 256
 python3 -m experiments.unified_lifetime --seeds 17 29 47 --relational-trials 1000 --relay-copies 2
 python3 -m experiments.context_fixed_budget --seeds 17 29 47 --trials 512
 python3 -m experiments.context_crosslink --seeds 17 29 47
+python3 -m experiments.context_recurrent --seeds 17 29 47 --trials 512
+python3 -m experiments.context_autapse --seeds 17 29 47 --trials 1024
+python3 -m experiments.context_door_recurrence --seeds 17 29 47 --modes off full
+python3 -m experiments.observation_transfer --seeds 17 29 47 59 61 67
+python3 -m experiments.fixed_sensory_budget --seeds 17 29 47 --trials 512
+python3 -m experiments.fixed_lifetime --seeds 17 29 47 --modes off tags transmission plasticity combined full
+python3 -m experiments.fixed_lifetime --seeds 17 29 47 --modes off full --recurrent-context
 python3 -m experiments.games playground --seeds 17 29 --rounds 100 --sleep-every 0
 python3 -m experiments.games playground --seeds 17 29 --rounds 100 --sleep-every 0 --legacy-brain
+python3 -m experiments.games foraging-shared --seeds 17 29 47
+python3 -m experiments.games dungeon-shared --seeds 17 29 47
+python3 -m experiments.games adaptive-dungeon-shared --seeds 17 29 47
+python3 -m experiments.games inspection-shared --seeds 17 29 47
+python3 -m experiments.games inspection-transfer-shared --seeds 17 29 47
+python3 -m experiments.games signaling-shared --seeds 17 29 47
+python3 -m experiments.games context-doors-shared --seeds 17 29 47
+python3 -m experiments.games distractors-shared --seeds 17 29 47
+python3 -m experiments.games shells-shared --seeds 17 29 47
+python3 -m experiments.games.curiosity --seeds 17 29 47 --schedule balanced
 python3 -m rule_crossing --learner spiking
 python3 -m experiments.relational_games --learner spiking
 ```
@@ -40,8 +58,16 @@ and their reported results have not been merged into this brain. Many older
 standalone tasks still use separate controllers and non-neural scaffolding;
 complete unification has not yet been achieved. See
 [protocol, results and remaining work](EXPERIMENTS.md#one-brain-across-environments).
-Experimental activity tags and local context modulation are opt-in and are not
-yet demonstrated to provide learned recurrent context; see the
+Foraging, dungeon, inspection and its transfer test, signaling, delayed doors,
+distractors, shell game and curiosity expose injectable shared-brain paths.
+Their original prototype/veto,
+planner and menu-isolated controllers remain separate controls. The new paths
+do not import those controllers' knowledge. The opt-in fixed-sensory
+experiment hashes raw features and pairs into a fixed receptor pool; collisions
+and limited evidence prevent treating it as the default solution.
+Experimental activity tags, local context modulation and learned relay
+self-excitation are opt-in. The latter supports a small temporal probe but is
+not yet demonstrated to improve general shared-brain learning; see the
 [fixed-budget protocol and limitations](EXPERIMENTS.md#experimental-activity-tags-and-local-context).
 
 1. Each input byte activates a node on the first face of a `4 × 16 × 16` lattice. The byte value picks the node and its file offset identifies the pulse.
@@ -184,11 +210,15 @@ python3 -m experiments.games distractors --seeds 17 --trace
 python3 -m experiments.games inspection --seeds 17 --trace
 python3 -m experiments.games inspection-transfer --seeds 17 --trace
 python3 -m experiments.games.demonstrations all --seeds 1091 1093 1097 1103
+python3 -m experiments.games.demonstrations three-gates-shared --seeds 17 29 47
 ```
 
 The games test adaptation to changing food safety, planning with learned dungeon transitions, discovering a partner's signals, and finding a hidden prize by completing a partial cue. [Game mechanics, learning interfaces, and results](GAMES.md)
 
-The demonstration runs test dungeon planning, foraging and inspection with zero self-practice. [Observation-only results](GAMES.md#learn-from-demonstrations-in-the-existing-games)
+The demonstration runs test dungeon planning, foraging, inspection and gate
+choices with zero self-practice. A fixed-size shared-brain gate observer is
+available alongside the original controls.
+[Observation-only results](GAMES.md#learn-from-demonstrations-in-the-existing-games)
 
 ## Learn hidden sorting rules
 

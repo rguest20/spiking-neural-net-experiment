@@ -1,9 +1,11 @@
 """Explore a four-room dungeon and plan with learned action consequences."""
 
 import random
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from itertools import combinations
 
+from brain import SpikingBrain
 from experiments.scaffolding.action_memory import ActionMemory
 from experiments.scaffolding.cue_guidance import CueGuide
 from experiments.scaffolding.planning import Mode, Observation, PlanningBrain, Transition
@@ -67,6 +69,88 @@ def observe(scene: Scene, world: random.Random, *, unfamiliar: bool) -> Observat
     label = "fools_gold" if unfamiliar else "shiny_pebble"
     extra = frozenset({f"{label}:{world.randrange(10)}", f"echo:{world.randrange(8) + 8 * unfamiliar}"})
     return Observation(scene.features(), extra)
+
+
+def shared_observation(scene: Scene, world: random.Random, *, unfamiliar: bool) -> frozenset[str]:
+    scenery = observe(scene, world, unfamiliar=unfamiliar).extra
+    return scenery | {f"room:{scene.room}", f"key:{scene.key}", f"torch:{scene.torch}",
+                      f"door:{scene.unlocked}"}
+
+
+def frozen_shared(brain: SpikingBrain, seed: int, lock: str, *,
+                  random_policy: bool = False, adaptive: bool = False) -> tuple[int, int]:
+    probe = deepcopy(brain)
+    probe.rng.seed(seed + 1000)
+    world, policy = random.Random(seed), random.Random(seed + 2000)
+    starts = (Scene(), Scene("hallway", "blue"), Scene("garden", "blue"))
+    wins = 0
+    for episode in range(30):
+        scene = starts[episode % len(starts)]
+        for _ in range(10):
+            cue = shared_observation(scene, world, unfamiliar=True)
+            action = policy.choice(ACTIONS) if random_policy else probe.choose(cue, ACTIONS, learn=False)
+            if action is None:
+                break
+            scene, event = step(scene, action, lock, adaptive=adaptive)
+            if event == "treasure":
+                wins += 1
+                break
+    return wins, 30
+
+
+def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
+                episodes: int = 256, adaptive: bool = False) -> dict:
+    """Learn only from observed moves and the final treasure or timeout outcome."""
+    if episodes < 1:
+        raise ValueError("episodes must be positive")
+    if brain is None:
+        brain = SpikingBrain((ACTIONS,), seed + 1000, plasticity="aversive")
+    brain.register_action_group(ACTIONS)
+    world = random.Random(seed)
+    before = frozen_shared(brain, seed + 3000, "red", adaptive=adaptive)
+    random_baseline = frozen_shared(brain, seed + 3000, "red", random_policy=True, adaptive=adaptive)
+    before_changed = frozen_shared(brain, seed + 3000, "blue", adaptive=adaptive)
+    random_changed = frozen_shared(brain, seed + 3000, "blue", random_policy=True, adaptive=adaptive)
+    wins = 0
+    events = []
+    for episode in range(episodes):
+        scene = Scene()
+        found = False
+        for turn in range(32):
+            cue = shared_observation(scene, world, unfamiliar=False)
+            action = brain.choose(cue, ACTIONS, learn=True)
+            if action is None:
+                break
+            scene, event = step(scene, action, "red", adaptive=adaptive)
+            if trace and episode == 0:
+                events.append(f"Turn {turn + 1}: {action} -> {scene.room} ({event})")
+            if event == "treasure":
+                found = True
+                break
+        brain.feedback(1.0 if found else -1.0, terminal=True)
+        wins += found
+        if (episode + 1) % 16 == 0:
+            brain.sleep()
+    return {"training": (wins, episodes), "before": before, "random": random_baseline,
+            "before_changed_lock": before_changed, "random_changed_lock": random_changed,
+            "frozen": frozen_shared(brain, seed + 3000, "red", adaptive=adaptive),
+            "changed_lock": frozen_shared(brain, seed + 3000, "blue", adaptive=adaptive), "events": events}
+
+
+def run_shared(seed: int, trace: bool) -> list[str]:
+    return report_shared(play_shared(seed, trace))
+
+
+def run_adaptive_shared(seed: int, trace: bool) -> list[str]:
+    return report_shared(play_shared(seed, trace, adaptive=True))
+
+
+def report_shared(result: dict) -> list[str]:
+    return ["Shared neural dungeon; the original planner is a separate control.", *result["events"],
+            f"Practice wins {result['training']}; frozen before {result['before']}, "
+            f"after {result['frozen']}, random {result['random']}; changed lock before "
+            f"{result['before_changed_lock']}, after {result['changed_lock']}, "
+            f"random {result['random_changed_lock']}."]
 
 
 def practice(seed: int, *, adaptive: bool = False) -> tuple[ActionMemory, int]:

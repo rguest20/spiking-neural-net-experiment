@@ -6,7 +6,9 @@ Run the Python games from the repository root. Each seed controls the simulator 
 python3 -m experiments.games all --seeds 103 107 131 173
 python3 -m experiments.games all --seeds 211 223 227 229
 python3 -m experiments.games foraging --seeds 101 --trace
+python3 -m experiments.games foraging-shared --seeds 17 29 47
 python3 -m experiments.games dungeon --seeds 17 --trace
+python3 -m experiments.games dungeon-shared --seeds 17 29 47
 python3 -m experiments.games adaptive-dungeon --seeds 17 --trace
 ```
 
@@ -76,6 +78,20 @@ Each of three familiar cues has one accepting gate and two rejecting gates. The 
 
 Seeing one failure repeatedly was enough to avoid that gate and left two viable alternatives. Showing both failures identified the remaining gate through elimination. This experiment tests choice among three actions with a fixed cue vocabulary and one accepting gate per cue.
 
+`three-gates-shared` uses an injectable `SpikingBrain` and its existing
+observational-credit interface. The standalone control uses 403 nodes and
+199 shared hashed sensory channels; no nodes are added during the experiment.
+The demonstrator, its attempted action and its rejection are external
+scaffolding. The imitation control explicitly rewards copying rejected
+actions rather than conveying an environmental outcome.
+
+On seeds 17, 29 and 47, frozen scores on 90 probes with unseen distractors
+were 33, 38 and 25 before training; random actions scored 32, 36 and 29.
+After watching one rejecting gate per cue, all three scored 30/90 and avoided
+every witnessed rejection. After watching both rejecting gates, they scored
+67, 85 and 77/90; imitating those rejections scored 0/90 on each seed. These
+are small familiar-cue tests, not evidence of general reasoning or transfer.
+
 ## Rule-shifting foraging
 
 [Foraging](experiments/games/foraging.py) presents a species' stable marks alongside weather and site distractors. The agent can eat or ignore the patch. Eating returns energy or sickness, and ignoring reveals no outcome for that patch. Exactly one of three species is safe at a time. The simulator changes it without an announcement and later draws sites from an unseen set.
@@ -85,6 +101,23 @@ The agent eats when it forecasts energy or when its exploration policy samples t
 The foraging half-life is 1.5 new observations per prototype. The wake veto suppresses eating after a forecast of energy is contradicted by sickness and expires at the next sleep. The risk-sensitive variant also lowers the sickness output threshold from 0.60 to 0.40 and reduces exploratory eating on a warning from 30% to 12%. If safe and toxic predictions both fire, the warning takes precedence. These policies still need to sample a patch to discover that it has become safe.
 
 A follow-up can give the world a sensory clue that predicts rule changes and vary whether the clue is reliable. Measure the time from a reversal to the first correct safe forecast, toxic eats during relearning, and whether a familiar season can be recalled when it returns.
+
+### Shared-neural foraging
+
+`foraging-shared` presents the same visible marks, weather and sites to a
+`SpikingBrain`. It uses outcome rewards of +1 for a safe meal, -1 for sickness
+and 0 for ignoring; it does not use the legacy prototype, sampling policy or
+wake veto. `play_shared` can accept an existing brain. Evaluation freezes a
+copy and tests all three species at sites never seen during practice (144
+patches); a random policy is scored on the training patches. The simulator
+changes the safe species without announcing the season.
+
+On standalone seeds 17, 29 and 47, frozen evaluation after the first season
+ate all 48 safe patches and ignored the other 96. After season 6, seeds 17
+and 47 ignored all 144 patches, while seed 29 ate eight toxic patches and
+ignored the rest. The first-season frozen probe showed the same avoidance
+pattern, so this is not successful retention or reversal learning. These
+results are for small, structured simulations, not general foraging.
 
 ## Lock-and-key dungeon
 
@@ -98,11 +131,47 @@ The changed-lock probe compares frozen planning with and without a veto. The vet
 
 A follow-up can change room connections and teach state changes separately from incidental details such as the key a player is holding when they move. Test whether a new map can be learned without erasing the old one.
 
+### Shared-neural dungeon
+
+`dungeon-shared` is a separate experiment that presents only the room,
+visible key, torch, door and scenery; it does not call the legacy transition
+memory or planner. The neural policy chooses each move and receives +1 for
+treasure or -1 if the episode ends without it (timeout or no action). Training begins in the courtyard,
+allows 32 moves per episode, and sleeps every 16 episodes. Frozen probes use
+unfamiliar scenery and three starting states, allow 10 moves, and compare
+the original and changed locks with before-training and random controls. The
+`play_shared` function can continue an existing brain. These probes are not
+equivalent to the planner's demonstration or route-search tests.
+
+On standalone seeds 17, 29 and 47, practice found treasure in 80, 111 and
+147 of 256 episodes. Frozen original-lock probes scored 0/30 on all three
+seeds, as did their untrained and random controls. The changed-lock probes
+scored 0/30, 10/30 and 0/30, versus 0/30 for both controls. These start in
+part with a blue key, so the changed-lock result does not establish that the
+brain learned to adapt to a reversal. Practice permits more moves than the
+frozen probe and is not directly comparable.
+
+`adaptive-dungeon-shared` uses the adaptive environment's map and consumed
+keys with the same neural policy and protocol. It does not expose the legacy
+adaptive game's inspectable signs. On the same seeds, it found treasure in
+59, 81 and 30 of 256 practice episodes; original-lock frozen probes scored
+0/30, 10/30 and 10/30. Changed-lock probes scored 10/30 on each seed.
+These scores do not establish adaptive planning or sign learning.
+
 ## Cooperative door
 
 [Signaling](experiments/games/signaling.py) presents a light and clutter. A scripted partner hears one of three chirps and presses a lever. The agent observes only whether food drops. Each seed assigns chirps to levers, with one ineffective chirp. The agent scores predicted food above an unknown consequence and predicted failure below it. It occasionally tries a random chirp while learning.
 
 The runner freezes learning before training, after initial play, immediately after the partner swaps lever assignments, and after the agent plays again. These trials measure learning and reversing an arbitrary convention through feedback from a fixed partner. A follow-up can alternate between partners with conflicting conventions and give the agent a partner identity cue.
+
+`signaling-shared` instead uses the visible light and clutter with scalar food
+feedback on an injectable shared lattice. On seeds 17, 29 and 47, frozen
+scores on 128 balanced probes with unseen clutter were 128/128 after initial
+training, 0/128 immediately after the switch, and 80/128, 112/128 and 88/128
+after 144 further trials. Original-rule scores after reversal fell to 48/128,
+16/128 and 40/128. Random switched-rule controls scored 49/128, 47/128 and
+42/128. The partner and mappings are small and fixed per phase; this does not
+show retention of both conflicting conventions.
 
 ## Shell game
 
@@ -111,6 +180,14 @@ The runner freezes learning before training, after initial play, immediately aft
 The tests vary how many marks are visible and whether the cups share four of their six marks. In the shared-mark test, a losing cup can elicit the prize feature when only common marks are visible. A follow-up can vary the delay and introduce several rounds of interference to test whether the brain retains the current peek.
 
 The calibration experiment crosses the original prize-only memory with a version that stores the markings of all three cups at the peek, and compares default and finer firing thresholds on the same rounds. With only the prize cup stored, shared marks have frequency one in memory. When all cups are stored, a mark common to all three prototypes contributes about 0.356 to each and supplies no preference between them. Two distinctive marks contribute 1.90. Under the default thresholds, that drive activates only one excitatory relay. Its 0.60 pulse falls below the prototype neuron's 1.0 firing threshold. The calibrated tiers allow weaker distinctive evidence to win while common marks help drive all candidates equally.
+
+`shells-shared` presents the peek and then the visible marks bound to cup
+positions, without externally comparing them. Its neural policy chooses a
+cup and receives the prize outcome. On seeds 17, 29 and 47, across four
+conditions and 20 frozen rounds each, trained agents won 79/240, random
+actions won 81/240, and the untrained probes won 96/240. New marks and prize
+positions are sampled on every round. These results do not demonstrate
+neural memory for the peek.
 
 ## Initial results
 
@@ -186,6 +263,13 @@ Each cell shows first-try openings for the changed door followed by the unchange
 
 With context and wake updates, the changed door first opened on the first attempt by its third visit on every seed. The very next visit to the unchanged door after the new key first worked succeeded on the first attempt in 8/8 runs with context and 0/8 without it. The replay result was measured with deterministic outcomes, where a failed key is reliable evidence of a rule change.
 
+`context-doors-shared` presents the sign, blank frames and lock separately to
+one neural lattice; it does not retain or repeat the sign in Python. Its
+frozen probe balances both doors across all clutter values and delays. On seeds
+17, 29 and 47, the changed door scored 4/48, 4/48 and 4/48 after reversal
+practice. Ordinary neural sensing resets transient activity before the lock
+decision, so these results do not establish memory for the earlier sign.
+
 ## Learn which sensory marks matter
 
 ```sh
@@ -211,6 +295,14 @@ The probes first preserve the practice correlation, then reverse the misleading 
 | Partner, learn with a perfectly correlated shortcut | 712/768 | 238/768 | 259/768 |
 
 On all eight seeds in both tasks, the selector trained with disagreements retained all eight useful marks and discarded every misleading and random mark. After a rule change and before sleep, the unchanged door still opened first try in 256/256 visits and the changed door opened first try in 244/256. In the perfectly correlated control the selector retained both sets of marks. Once the shortcut was reversed, this control produced no plan on any of the reversed-cue probes and scored through fallback guesses.
+
+`distractors-shared` runs both tasks sequentially on an injectable shared
+brain, presenting the sign, interference and decision state separately. It
+does not use the external selector or context buffer. On seeds 17, 29 and 47,
+each task scored 24/48 on familiar, misleading and revised probes; the first
+task remained 24/48 after the second. A fixed response can achieve 24/48,
+so this is not evidence that relevant features or temporal context were
+learned.
 
 ## Learn when and where to inspect
 
@@ -242,6 +334,15 @@ The simulator then swaps the helpful and misleading angles on one mount. Both ma
 
 Finally, a 10% independent jam chance perturbs feedback during 192 practice visits per seed. Across the eight seeds, 142 of 1,536 visits had a jam. These runs produced zero rechecks and the subsequent clean probes opened 768/768 locks. On an additional sweep of seeds 1000–1063, 1,204 of 12,288 visits had a jam. The learner initiated nine rechecks and confirmed zero changes, then opened 6,144/6,144 clean probes. The mounts in the probes were familiar, and the game tested relearning their inspection angles.
 
+`inspection-shared` uses neural choices for both inspection and keys, with
+terminal opening feedback and the observed inspection cost. On seeds 17, 29
+and 47, all 64 frozen visits opened after 240 practice visits, but the
+policies inspected only 0, 0 and 8 times. The engraving and decal have
+distinct stable marks, so the marks themselves permit direct discrimination;
+the score does not establish a learned inspection strategy. It also remained
+64/64 after remounting. The legacy policy uses substantially more practice and
+is not an equivalent control.
+
 ## Transfer inspection to unfamiliar layouts
 
 ```sh
@@ -263,6 +364,16 @@ The first probe freezes feedback on the held-out mounts. The same controllers th
 | Random inspection | 431/960 · 0.249 | 427/960 · 0.245 | 418/960 · 0.235 |
 
 The table shows first-try openings and net points per visit across the twelve seeds. Before feedback, the learned filter used 816 inspections and the all-feature version used 900. That saved enough inspection cost to give the learned filter a higher net score despite six fewer openings. After local practice the all-feature version had the higher score. When recall was quiet, the feature selector kept seat observations across all seeds and bevel observations on three seeds. It discarded depth, paint, and trim. Depth affects the helpful angle through its interaction with bevel, so a marginal relevance filter can discard a useful feature. When the held-out cues agreed, all controllers opened 960/960 locks with zero inspections.
+
+`inspection-transfer-shared` uses the same environment without the external
+selector, transfer prior or planner. Its standalone default uses 423 nodes
+with fixed hashed sensory channels. With seeds 17, 29 and 47 and 320 training
+visits, each scored 160/160 on held-out geometry before rehearsal; they
+inspected 80, 80 and 0 times. Because the same distinguishable sigil marks
+appear across geometries, the scores can be achieved without learning the
+geometry-to-view relationship. After held-out rehearsal, familiar-mount
+scores were 318/320, 317/320 and 320/320. These are not comparable to the
+legacy control's training budget or evidence of geometric reasoning.
 
 ## Relational and delayed comparison games
 
@@ -1461,9 +1572,22 @@ The choice and outcome prediction use the existing spiking policy, but these pre
 The [choice experiment](experiments/games/curiosity.py) provides three arbitrarily labeled locations: a familiar activity always pays +1, a learnable activity pays +1 or -1 according to a binary cue and action, and a noisy activity pays an independent random +1 or -1. Location labels and the learnable action mapping are randomized from each seed. The brain receives only observations and scalar outcomes, not the location categories or correct action. Equal-exposure runs force the schedule and omit lobby decisions; free-choice runs let the brain choose a location. Both use `aversive` plasticity and no sleep. Held-out probes freeze learning and replace training clutter. The external experiment labels activities and computes accuracy only for evaluation.
 
 ```sh
-python3 -m experiments.games.curiosity --seeds 17 29 47 59 71 83 97 109 --episodes 1800 --transfer-rounds 300 --schedule free
-python3 -m experiments.games.curiosity --seeds 17 29 47 59 71 83 97 109 --episodes 1800 --transfer-rounds 300 --schedule balanced
+python3 -m experiments.games.curiosity --seeds 17 29 47 59 71 83 97 109 --episodes 1800 --transfer-rounds 300 --schedule free --legacy-brain
+python3 -m experiments.games.curiosity --seeds 17 29 47 59 71 83 97 109 --episodes 1800 --transfer-rounds 300 --schedule balanced --legacy-brain
 ```
+
+The historical results below used the menu-isolated controller. The runner now
+defaults to `SpikingBrain`, accepts a caller-supplied shared brain with matching
+configuration, and retains that original controller through `--legacy-brain`.
+Fresh transfer controls use the same configured architecture, but do not
+reproduce an injected brain's earlier experiences or all of its wiring.
+
+With balanced exposure, seeds 17, 29, 47 and 59, 1,800 episodes and 300
+transfer rounds, shared and legacy controllers both scored 8/8 on each
+seed's learned and retained probe for all three curiosity modes. Both reached
+8/8 on the new task by ten transfer trials; their fresh controls also did.
+This forced schedule does not exercise choosing between locations and does
+not demonstrate a curiosity or cross-task transfer benefit.
 
 | Free-choice signal | Familiar / learnable / noisy visits, eight seeds | Same visits in final 900 episodes per seed | Held-out learnable |
 | --- | --- | --- | --- |

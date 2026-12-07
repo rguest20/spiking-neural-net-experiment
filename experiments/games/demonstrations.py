@@ -3,9 +3,12 @@
 import argparse
 import random
 from collections import Counter, defaultdict
+from copy import deepcopy
 from dataclasses import dataclass, replace
 
-from brain import MotorController, SpikingLattice, SpikingNode
+from brain import MotorController, SpikingBrain, SpikingLattice, SpikingNode
+from experiments.fixed_lifetime import CHANNELS
+from experiments.fixed_sensory_budget import FixedSensoryBrain
 from experiments.scaffolding.action_memory import ActionMemory
 from experiments.scaffolding.inspection import Inspection, InspectionPolicy
 from experiments.scaffolding.planning import Observation, PlanningBrain, Transition
@@ -27,6 +30,7 @@ PROBES = 30
 WATCHED_ROUTE_THRESHOLDS = tuple(6.2 + 0.2 * tier for tier in range(22))
 GATE_CUES = ((0, 0), (0, 1), (0, 2))
 GATE_DISTRACTORS = tuple((0, index) for index in range(3, 9))
+GATE_ACTIONS = tuple(f"gate:{index}" for index in range(len(GATE_CUES)))
 
 
 def dungeon_observer(
@@ -278,10 +282,81 @@ def run_three_gates(seed: int, trace: bool) -> list[str]:
     return lines
 
 
+def play_three_gates_shared(seed: int, *, brain: SpikingBrain | None = None,
+                            coverage: int = 2, imitate: bool = False, repeats: int = 24,
+                            trace: bool = False) -> dict:
+    """Observe failed attempts using the existing shared-brain credit interface."""
+    if coverage not in (0, 1, 2) or repeats < 1:
+        raise ValueError("coverage must be 0, 1 or 2 and repeats must be positive")
+    world = random.Random(seed)
+    gates = list(range(len(GATE_CUES)))
+    winners = world.sample(gates, len(gates))
+    failures = [world.sample([gate for gate in gates if gate != winner], 2) for winner in winners]
+    lessons = [(index, attempt, world.choice(GATE_DISTRACTORS[:3]))
+               for attempt in range(repeats) for index in range(len(GATE_CUES))]
+    probes = [(index, world.choice(GATE_DISTRACTORS[3:]))
+              for index in range(len(GATE_CUES)) for _ in range(PROBES)]
+    if brain is None:
+        brain = FixedSensoryBrain((GATE_ACTIONS,), seed + 1000, channels=CHANNELS, plasticity="aversive")
+    brain.register_action_group(GATE_ACTIONS)
+
+    def cue(index, distractor):
+        return frozenset((f"cue:{index}", f"mark:{distractor[1]}"))
+
+    def frozen(*, random_policy=False):
+        probe = deepcopy(brain)
+        probe.rng.seed(seed + 2000)
+        policy = random.Random(seed + 3000)
+        stats = Counter()
+        for index, distractor in probes:
+            action = (policy.choice(GATE_ACTIONS) if random_policy
+                      else probe.choose(cue(index, distractor), GATE_ACTIONS, learn=False))
+            stats["trials"] += 1
+            stats["correct"] += action == GATE_ACTIONS[winners[index]]
+            stats["witnessed_failure"] += action in {
+                GATE_ACTIONS[gate] for gate in failures[index][:coverage]
+            }
+            stats["quiet"] += action is None
+        return stats
+
+    before = frozen()
+    random_baseline = frozen(random_policy=True)
+    nodes = len(brain.lattice.nodes)
+    events = []
+    if coverage:
+        for index, (category, attempt, distractor) in enumerate(lessons):
+            gate = failures[category][attempt % coverage]
+            brain.observe_move(cue(category, distractor), GATE_ACTIONS, GATE_ACTIONS[gate], "rejected",
+                               1.0 if imitate else -1.0, learn=True)
+            if trace and index < 3:
+                events.append(f"Observed cue {category}, {GATE_ACTIONS[gate]} rejected.")
+            if (index + 1) % 16 == 0:
+                brain.sleep()
+        brain.sleep()
+    return {"before": before, "after": frozen(), "random": random_baseline,
+            "lessons": len(lessons) if coverage else 0, "nodes_before": nodes,
+            "nodes_after": len(brain.lattice.nodes), "events": events}
+
+
+def run_three_gates_shared(seed: int, trace: bool) -> list[str]:
+    lines = ["Shared neural observer; imitation is an externally supervised control."]
+    for label, coverage, imitate in (
+        ("Untrained", 0, False),
+        ("Watch one wrong gate per cue", 1, False),
+        ("Watch both wrong gates per cue", 2, False),
+        ("Imitate both wrong gates", 2, True),
+    ):
+        result = play_three_gates_shared(seed, coverage=coverage, imitate=imitate, trace=trace)
+        lines.extend(result["events"])
+        lines.append(f"{label}: {dict(result['after'])}; before {dict(result['before'])}; "
+                     f"random {dict(result['random'])}; nodes {result['nodes_after']}.")
+    return lines
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     games = {"dungeon": run_dungeon, "foraging": run_foraging, "inspection": run_inspection,
-             "three-gates": run_three_gates}
+             "three-gates": run_three_gates, "three-gates-shared": run_three_gates_shared}
     parser.add_argument("game", choices=(*games, "all"))
     parser.add_argument("--seeds", type=int, nargs="+", default=(17,))
     parser.add_argument("--trace", action="store_true", help="show one planned route or forecast")

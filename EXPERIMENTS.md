@@ -12,12 +12,15 @@ The optional `context_mode` on `SpikingLattice` and `SpikingBrain` defaults to
 `off`. Other modes independently enable short-lived tags, graded transmission
 modulation and graded plasticity modulation; `full` enables all three. Tags
 mark transmission or simultaneous pre/post firing, not proof of causation.
-They decay with lattice ticks. A separately decaying per-neuron activity trace
+They decay with lattice ticks, including while context modulation is disabled.
+The captured local sample is blended toward current activity as the tag ages;
+an old tag therefore cannot indefinitely substitute an obsolete context.
+A separately decaying per-neuron activity trace
 provides a local sample, and successful local updates learn one bounded scalar
 preference per synapse. Long-term efficacy remains in the existing stable
-weight. The context factor remains positive; when tags are enabled, a
-completely absent tag can suppress a plasticity update, but transmission
-remains available.
+weight. Both context modulation and tag modulation retain a positive floor:
+an absent or expired tag scales eligible plasticity to 0.25 rather than
+disabling it. Transmission remains available.
 
 This is a prototype, not a demonstrated solution to context-dependent
 learning. In particular, a scalar average of source and target activity can
@@ -35,6 +38,10 @@ similarity evidence before repeated negative feedback can weaken a stable
 connection. This permits revision but does not prove that the scalar reliably
 recognizes unfamiliar situations. A small nonzero evidence floor also permits
 sufficiently repeated unfamiliar contradictions to revise stable efficacy.
+The prototype still has a hard threshold: stable contradiction is held at zero
+until its evidence threshold is reached. This is a limitation relative to the
+desired consistently graded modulation, not evidence that requirement has
+been fulfilled.
 Connections without a learned preference
 retain the original repeated-contradiction behavior instead of becoming immune.
 In the contextual temporal-reservoir
@@ -105,9 +112,10 @@ interleaved training, the three-seed scores were:
 These are out of 16 for each seed. Retaining the earlier policy at the expense
 of the conflicting new one is not successful contextual differentiation.
 After 512 reversal trials, all modes scored 16/16 on the reversed rule, so
-revision remained possible in this simple test. All modes scored 16/32 on the
-temporal probe both with and without the transient-state reset, equivalent to
-a fixed action: learned temporal context was not demonstrated. In full mode,
+revision remained possible in this simple test. Before temporal training, seed
+17 scored 14/32 and seeds 29 and 47 scored 16/32 in every mode. After training,
+all modes scored 16/32 both with and without the transient-state reset,
+equivalent to a fixed action: learned temporal context was not demonstrated. In full mode,
 disabling transmission modulation at evaluation did not change the reported
 earlier-rule score, and carrying context across evaluation trials also left
 that score unchanged.
@@ -117,10 +125,51 @@ Between 56 and 57 plastic weights changed after initial shade training, and
 was 0.300 within shade classes and 0.162 across them for all runs; this is
 largely determined by the common sensory encoding. Traced Python peak memory
 was 2.83-3.02 MiB in baseline runs and 3.12-3.19 MiB with experimental modes;
-whole-run times were 1.51-1.98 and 1.77-2.72 seconds respectively under
-concurrent load. These measurements include probes and copies, not just
-per-synapse storage. This small, synthetic experiment and three development
+whole-run times were 1.43-1.61 and 1.71-2.28 seconds respectively, while
+another lifetime experiment was running. The measurements include probes and copies; timings depend on machine load and
+peaks are not just per-synapse storage. This small, synthetic experiment and three development
 seeds do not establish a general benefit.
+
+### Transfer from observation to interactive choice
+
+`python3 -m experiments.observation_transfer --seeds 17 29 47 59 61 67`
+uses one fixed 403-node hashed-sensory brain per condition. In a source
+environment it watches 144 balanced key attempts and their outcomes; it makes
+no decisions during this phase. In a separate plaque environment it must
+select a key itself. The environments deliberately share visible sigil marks,
+the key action menu and, in the aligned condition, the mark-to-key relation.
+No signal tells the brain that the environments are related. The watched
+actions and feedback are external demonstration scaffolding; reward credit,
+synaptic storage and later action competition use the shared lattice.
+
+The matched mismatched control uses exactly the same observations and
+demonstrated actions, but swaps the source environment's accepted keys. A
+fresh control receives no source observations. Target training and frozen
+held-out visits use distinct clutter; the target includes both agreeing and
+conflicting decals. Only direct key selection is tested, not inspection.
+
+| Target attempts before frozen test | Fresh /64 | Aligned source /64 | Mismatched source /64 |
+|---|---|---|---|
+| 0 | 16, 23, 8, 10, 28, 14 | 64, 64, 64, 64, 64, 64 | 0, 0, 0, 0, 0, 0 |
+| 16 | 64, 46, 32, 56, 64, 64 | 64, 64, 64, 64, 64, 64 | 0, 0, 0, 0, 0, 0 |
+| 64 | 64, 64, 64, 64, 64, 64 | 64, 64, 64, 64, 64, 64 | 17, 31, 6, 0, 7, 15 |
+| 256 | 64, 64, 64, 64, 64, 64 | 64, 64, 64, 64, 64, 64 | 64, 64, 64, 64, 64, 64 |
+
+Entries are seeds 17, 29, 47, 59, 61 and 67. Random target choices scored
+19, 20, 22, 24, 22 and 22/64. Before target practice, experimentally removing
+the shared sigil marks from the aligned probe reduced its score to 33, 37,
+39, 34, 32 and 31/64. This is an evaluator-controlled input ablation, not a
+feature selection supplied during learning. After target training, source
+probes retained their own original mapping at 8/8 for both trained conditions.
+The mismatched condition shows substantial negative transfer and slower
+relearning despite eventual retention in this small test.
+
+These results support reuse of familiar mark/action associations across
+observation and interaction, not general transfer to new symbols or rules.
+The source marks and actions recur in the target, singleton/pair channels are
+externally encoded and hashed, and distinctive sigils permit direct answers.
+They do not demonstrate learned recurrence, geometry understanding or
+general-purpose contextual inference.
 
 `python3 -m experiments.context_crosslink` separately predefines generic
 nearest-neighbour connectivity among *all existing relays*, then uses ordinary
@@ -194,6 +243,247 @@ MiB, combined 100.70 s/269 MiB and full 100.87 s/274 MiB. These process
 peaks include evaluation copies, dynamic networks and the other experiment
 infrastructure; runtime also reflects concurrent system load. They are not a
 per-synapse memory measurement.
+
+### Continuous-sensing diagnostic
+
+`python3 -m experiments.context_fixed_budget --seeds 17 29 47 --modes off full --trials 512 --continuous-temporal`
+keeps transient activity between the temporal cue and query without adding
+neurons or wiring. On all three seeds, both modes scored 0/32 before and after
+training; resetting activity before the query gave 14/32, 16/32 and 16/32.
+For seed 17 before training, all 32 queries were quiet, and a motor fired
+during the intervening sensing ticks on every trial. This is a confounded
+failure of the naive continuous control, not a recurrent-context ablation or
+evidence that continuous activity is inherently unsuitable. The existing
+shared topology lacks learned relay recurrence, and normal sensing resets
+activity. Motor suppression, generic local recurrent wiring, and lifecycle
+learning would need a coherent design and independent fixed-budget controls;
+none is claimed here.
+
+### Local recurrence on existing relays
+
+`python3 -m experiments.context_recurrent --seeds 17 29 47 --modes off full --trials 512 --rate 0.1`
+compares a fixed 424-node network with and without generic nearest-neighbour
+candidate links between its existing sensory relays. Motor outputs are
+suppressed while the cue and query are presented; local lattice learning runs
+on the sensing ticks in both conditions. This also decays existing relay-to-motor
+weights, so it is not an isolated change to recurrence. The topology follows
+preallocation order and is the same across seeds. It is an experiment, not
+integration into the ordinary lifecycle.
+
+The no-recurrence control scored 16/32 on every seed and mode. With candidate
+recurrence, seven relay links formed in each run, but seeds 17 and 29 made no
+decision on all 32 queries; seed 47 scored 16/32. Resetting activity before
+the query gave 16/32 in all cases. With rate 0.25, the same outcomes occurred
+in the `off` mode. On seed 17, tracing the learned network showed the cue
+activated the query relay before query sensing finished; that relay was then
+refractory when its sensory input arrived. These results identify one failure
+mode, not a proof that all local recurrence fails.
+
+Repeating the same experiment with `--relay-refractory 0` removes relay
+refractoriness uniformly in both recurrence conditions. This avoids the
+quiet queries on seeds 17 and 29, but every seed and mode still scores 16/32
+with or without recurrence and with or without the query reset. The change
+isolates one timing symptom, not a learned temporal representation; it is
+only an experimental control and does not change ordinary neurons.
+
+### Learned relay self-excitation
+
+The opt-in `SpikingBrain(..., recurrent_context=True)` gives each existing
+shared sensory relay a candidate self-link, without adding neurons or
+task-specific wiring. Local coactivity can create and strengthen that link;
+when a recently active relay falls silent, its labile self-efficacy decays.
+The relays also use a uniformly lower threshold, zero refractory ticks and
+adaptation. Sensing retains transient activity, suppresses all motor groups,
+and enables local lattice learning during training. These changes are a
+bundle, not a controlled test of self-excitation alone. Self-links are
+labile rather than consolidated by the ordinary reward-credit sleep path.
+Evaluation freezes learning, and independent delayed-game episodes reset
+transient activity at their boundaries. Other lattice ticks still follow
+their callers' existing learning flags; motor-decision ticks do not enable
+this local learning.
+
+`python3 -m experiments.context_autapse --seeds 17 29 47 59 61 67 --modes off tags transmission plasticity combined full --trials 1024`
+compares the integrated option with a control using the same intrinsic relay
+settings and sensing lifecycle but no candidate self-links. Each uses 424
+nodes, the same initialization and trial sequences, and frozen probes. The
+task presents one of two cues followed by a common query. Evaluation uses
+delays 0-4 and 8; training uses randomly selected delays 0-3. It resets
+transient state and context at each trial boundary, and also tests resetting
+them immediately before the query or removing learned self-links. This is a
+small, designed sensory vocabulary and task, not a general memory test.
+
+All six no-recurrence controls scored 16/32 after training in every mode.
+With self-excitation and `off`, `tags`, or `plasticity`, all six reached
+32/32 after 64 trials and retained 32/32 at delays 0-4; delay 8, query
+reset, and self-link removal each reduced all scores to 16/32. The two
+query-time firing populations overlapped by 0.5 Jaccard at delay 0. Four
+self-links formed and 12 plastic weights changed in each run. After 256
+reversal trials each reached 32/32 on the reversed rule, with 0/32 on the
+old rule after 1,024 reversal trials. Random controls scored 21, 12, 13,
+19, 18 and 16/32. These observations support short-lived neural activity
+and revision on this task, not retention of incompatible mappings.
+
+Transmission modulation weakened the effect: with `transmission`,
+`combined`, or `full`, only two of six seeds scored 32/32 after 1,024
+training trials, all fell to 16/32 at delay 2, and all scored 16/32 after
+1,024 reversal trials. Each self-excitation run took approximately 1.5-2.6
+seconds on average across seeds depending on mode, with mean traced peaks
+4.92-5.16 MiB including probe copies. Wall times may include concurrent load
+and are not a controlled performance comparison. The mechanism stays
+experimental; this synthetic success does not establish a benefit for
+unfamiliar tasks or a long shared lifetime.
+
+For the sequential/interleaved fixed-budget protocol above, adding
+`--recurrent-context` resets transient activity between independent examples,
+but preserves it between cue and query in the temporal probe. With 512 trials
+and seeds 17, 29 and 47, the optional recurrence did not improve the
+conflicting-rule retention/acquisition trade-off: sequential old/new scores
+were 8/16 and 16/16 in both `off` and `full`, exactly as without it.
+Interleaved scores were 16/8, 8/16, 8/16 in `off` and 16/8 in all three
+`full` runs, again matching the baseline. Transfer to unseen details and
+simple reversal remained 16/16 in all conditions. The separate temporal probe
+improved from 16/32 without recurrence to 32/32 with it; resetting before
+the query reduced it to 16/32. The within/across-shade population overlap
+remained 0.300/0.162 for every condition. The recurrent variant changed
+142-145 weights by the end, compared with 93-96 without recurrence; this
+includes newly formed self-links. These are designed synthetic observations,
+and their conflicting rules have no distinguishing input on a single example.
+
+`python3 -m experiments.context_door_recurrence --seeds 17 29 47 --modes off full`
+tests a separate delayed-door environment from a fresh 423-node fixed-sensory
+brain, with 96 practice and 32 reversal visits. Its frozen probe has 48
+held-out trials per door. Resetting both recurrent activity and local context
+after the sign and delay but before the choice provides an independent
+ablation. The signs, rewards, trial boundaries, motor translation and hashed
+sensory encoding are external; the brain is not given the hidden door label.
+
+For seeds 17, 29 and 47 in `off` mode, frozen trained door-0/door-1 scores
+with recurrence were 33/39, 23/43 and 20/43, versus 36/12, 24/24 and
+12/36 without recurrence. Resetting before the choice changed the recurrent
+scores to 36/12, 20/28 and 20/28. After reversal, recurrent scores on the
+changed/unchanged doors were 0/46, 0/48 and 5/42; the mechanism failed to
+revise the changed door in these runs. With `full` modulation, trained
+recurrent scores were 34/16, 28/19 and 11/38 and reset scores were 32/16,
+28/20 and 12/36, so the temporal benefit was not reproduced. Random door
+scores were 10/15, 12/13 and 16/15. Traced peaks with recurrence were
+21.21-25.63 MiB versus 9.22-11.54 MiB for baseline, including frozen copies.
+The runs overlapped other work and timing is not a controlled comparison.
+This is encouraging cue-dependent performance only before reversal in `off`
+mode, not a demonstration of flexible contextual learning.
+
+### Fixed sensory encoding
+
+`python3 -m experiments.fixed_sensory_budget --seeds 17 29 47 --trials 512`
+compares the preallocated vocabulary control against an opt-in
+`FixedSensoryBrain`: a shared `SpikingBrain` that deterministically hashes each
+raw singleton and pair into 210 existing sensor channels plus a bias channel.
+Both use 424 nodes and the same physical initialization, seeds and budgets;
+the different mappings change which physical neurons represent the inputs.
+No feature is selected using outcomes. This bounds sensory growth, but distinct
+observations can collide: the 210 non-bias singleton/pair keys in the
+synthetic vocabulary occupy only 135 channels. The hashing is external sensory
+infrastructure, not a learned representation.
+
+On all three seeds, both encodings reached 16/16 after 64 initial training
+trials and transferred that shade association to unseen details at 16/16.
+After sequential conflicting-pattern training, both scored 8/16 on the old
+shade rule and 16/16 on the new rule. Under interleaving, hashed old/new
+scores were 14/10, 10/14 and 9/15 out of 16, versus 16/8, 8/16 and 8/16
+for the vocabulary control. Both reached 16/16 on a simple reversed rule.
+These small tasks do not establish contextual differentiation; the conflicting
+rules are not identifiable from a single observation. Across these runs,
+whole-run times were 1.02-1.27 seconds for hashed and 1.08-1.19 seconds for
+the vocabulary control, with traced peaks of 1.84-1.87 and 1.80-1.93 MiB,
+respectively. Peaks include copies and wall time reflects machine load.
+
+### Six-environment fixed-budget lifetime
+
+`python3 -m experiments.fixed_lifetime --seeds 17 29 47 --modes off tags transmission plasticity combined full`
+preallocates all action groups and 199 non-bias hashed sensory channels on
+one 423-node lattice. It trains crossing, six foraging seasons, signaling
+and its reversal, dungeon navigation, inspection, and delayed doors in that
+order. There are no task identifiers or added context populations. Each
+mode uses the same seed and training budget. The tagged conditions were
+rerun after adding the positive tag floor, and all four contextual-modulation
+conditions were rerun after fixing stale tag samples.
+Frozen probes use copies and held-out scenery, but contextual activity can
+carry between evaluation trials. This is a confound for mode comparisons.
+
+The three entries in each cell are seeds 17, 29 and 47. Crossing and
+foraging are measured after all six environments; signaling is measured
+after its reversal, before the later tasks; dungeon is measured after all
+six. Signaling cells give reversed/original-rule scores out of 128, and
+foraging cells give safe/toxic eats out of 48/96 available patches.
+
+| Mode | Crossing /64 | Foraging safe/toxic | Signaling reversed/original | Dungeon /30 |
+|---|---|---|---|---|
+| Off | 63, 64, 62 | 2/46, 0/12, 8/14 | 125/2, 77/25, 110/8 | 2, 4, 11 |
+| Tags | 63, 64, 62 | 2/46, 0/12, 8/14 | 125/2, 77/25, 110/8 | 0, 0, 0 |
+| Transmission | 63, 64, 61 | 2/34, 0/25, 11/15 | 128/0, 118/4, 110/6 | 9, 7, 8 |
+| Plasticity | 62, 64, 62 | 1/31, 0/7, 7/14 | 122/5, 62/35, 97/14 | 4, 3, 7 |
+| Combined | 64, 64, 61 | 1/34, 8/13, 8/20 | 109/19, 58/34, 87/20 | 7, 10, 0 |
+| Full | 64, 64, 61 | 1/34, 8/13, 8/20 | 109/19, 58/34, 87/20 | 0, 0, 2 |
+
+Crossing scores did not change between its initial trained probe and the
+final probe; untrained scores were 29, 27 and 23/64, and random scores were
+32, 37 and 31/64. Signaling's reversed-rule score changed by at most one
+point between its reversal probe and the final probe, but the original
+convention was mostly lost. Random switched-rule signaling scored 37, 37
+and 35/128. In the baseline, frozen dungeon scores immediately after
+training were also 2, 4 and 11/30; the random policy scored 0/30 on each
+seed. Inspection scored 64/64 in every run except one full-mode run at
+63/64, usually without inspecting. Stable visible sigil identities are a
+shortcut, so these results do not establish geometry learning.
+
+After door reversal, changed/unchanged door scores out of 48 each were
+24/16, 8/28, 36/4 in `off`; 20/12, 4/36, 48/0 with tags;
+16/12, 0/38, 24/20 with transmission; 12/16, 24/20, 12/36 with plasticity;
+28/4, 4/41, 28/16 combined; and 12/16, 20/28, 8/37 in `full`.
+A high score on one door can result from a fixed action while the other
+door fails. The random changed-door control scored 15, 12 and 15/48.
+These probes do not demonstrate temporal context.
+
+Whole-run traced peaks were 9.34-9.50 MiB in `off` and 14.45-14.71 MiB
+in the experimental modes; they include frozen copies, not just synaptic
+state. Observed wall times ranged from 25.42 to 48.04 seconds. Some runs
+overlapped the software regression suite or another experiment, so these
+times are descriptive and not a reliable performance comparison.
+
+The same six-environment lifetime was repeated on seeds 17, 29 and 47 in
+`off` and `full`, both with and without `--recurrent-context`. The candidate
+used the same 423 nodes, training budgets, world seeds and initial motor
+weights, but also changes relay intrinsic parameters and sensing dynamics.
+Scores below are ordered by seed. Door training is door-0/door-1 correct
+out of 48 each; reversal is changed/unchanged correct out of 48 each.
+Crossing and signaling are frozen after all six tasks.
+
+| Mode | Recurrence | Crossing /64 | Door training | Door reversal | Signaling /128 | Dungeon /30 |
+|---|---|---|---|---|---|---|
+| Off | No | 63, 64, 62 | 12/32, 4/44, 16/28 | 24/16, 8/28, 36/4 | 125, 77, 110 | 2, 4, 11 |
+| Off | Yes | 55, 54, 46 | 37/40, 48/36, 16/41 | 13/41, 0/48, 5/43 | 66, 107, 20 | 0, 0, 0 |
+| Full | No | 64, 64, 61 | 12/36, 8/40, 36/8 | 12/16, 20/28, 8/37 | 109, 59, 86 | 0, 0, 2 |
+| Full | Yes | 64, 63, 64 | 0/44, 5/38, 33/8 | 44/0, 8/36, 8/40 | 65, 71, 40 | 0, 0, 1 |
+
+With recurrence in `off`, crossing was 57, 55 and 57/64 immediately after
+its own training, then 55, 54 and 46 after all tasks: both weaker acquisition
+and additional loss versus baseline. Trained door performance improved on
+these seeds, but reversal and other abilities regressed. `Full` did not
+reproduce the door-training improvement, and some high reversal scores
+correspond to ignoring the unchanged door. Foraging remained poor: recurrent
+`off` safe/toxic counts were 4/53, 0/42 and 4/64 out of 48/96 available
+patches. Baseline `off` scores were 2/46, 0/12 and 8/14. These results do
+not justify enabling recurrence by default.
+
+Whole-run traced peaks were 29.41-29.95 MiB for recurrent `off` and
+34.69-37.04 MiB for recurrent `full`, compared with 9.35-9.51 and
+14.56-14.57 MiB for their respective baselines. Frozen copies contribute
+to these peaks. Recurrent runs took 53.60-69.89 seconds (`off`) and
+128.19-138.18 seconds (`full`), versus 22.89-24.70 and 46.17-46.41 seconds
+for baseline; some runs overlapped other tests or probes, so timing is not
+a controlled benchmark.
+The six-environment run does not independently measure population overlap,
+per-synapse memory or learned recurrence, and neither its scores nor the
+small synthetic transfer control establish general cross-environment transfer.
 
 ## One brain across environments
 
@@ -343,6 +633,34 @@ scores and reduced matching on two seeds; this is recovery, not retention.
 The isolated controls avoid interference by design and were not
 initialization-matched.
 
+### Continuing into foraging and dungeon
+
+Add `--foraging --dungeon-episodes 256` to the relational and refresh lifetime
+command. These phases use neural action selection and observed outcome
+rewards, not the legacy foraging veto or dungeon planner. They run in the
+same lattice when shared, with separate brains in the isolated control.
+Foraging probes unseen sites and recurring rules; dungeon probes unfamiliar
+scenery and three starts. Neither phase is an equivalent test of the legacy
+scaffolding's capabilities.
+
+On shared seeds 17, 29 and 47, crossing after both phases remained 62/64,
+61/64 and 60/64, and matching remained 37/64, 31/64 and 47/64, unchanged
+from after refresh. Temporal remained 48/48 but depends on the engineered
+reservoir. Social scores were unchanged and remained consistent with fixed
+actions. In the last foraging season the frozen policy ignored 144, 128 and
+128 of 144 patches, respectively; the remaining choices included toxic eats.
+Dungeon practice found treasure in 111, 119 and 45 of 256 episodes, but
+original-lock frozen probes scored 0/30 on all seeds. Changed-lock probes
+scored 10/30, 10/30 and 20/30 with blue-key starting states; before-training
+and random controls scored 0/30, so this is not evidence of rule reversal.
+Foraging probes after dungeon were unchanged from immediately before it.
+
+The final shared lattices contained 4,819, 4,929 and 4,889 nodes. Sensory
+channels and action groups grow during these runs, and the two temporal
+reservoirs add engineered task-associated cells. These results therefore do
+not meet the fixed-neuron requirement or establish improved contextual
+interference. Isolated controls use different initialization and experiences.
+
 ### Larger-lattice comparison
 
 The lifetime runner accepts `--relay-copies N` and `--reservoir-cells N`,
@@ -404,12 +722,23 @@ delayed matching results are documented in [GAMES.md](GAMES.md#relational-and-de
 
 - [ ] Move other experiments onto the shared brain using their observation,
       action and reward interfaces; preserve their original circuits as controls.
+      The listed game families now have injectable shared-neural paths, with
+      their historical implementations retained as controls. The three-gate
+      demonstration now has an injectable shared observer, but other demonstration
+      protocols and standalone historical experiments still use
+      separate scaffolding, and the shared paths are not equivalent tests.
 - [ ] Investigate shared recurrent representations, task interference and
-      general-purpose plasticity without supplying task solutions.
+      general-purpose plasticity without supplying task solutions. An opt-in
+      self-excitation mechanism supports narrow temporal probes, but harms
+      other abilities and has not been validated for general shared use.
 - [ ] Evaluate prior abilities, reversal, unseen rules, transfer and forgetting
       across multiple seeds, including frozen, random and neural ablation controls.
+      Initial controls are reported above, but a successful fixed-budget recurrent
+      candidate and convincing cross-environment generalization remain absent.
 - [ ] Examine computational cost and sensory encoding, including the existing
-      hand-provided pair channels and task-specific scaffolding.
+      hand-provided pair channels and task-specific scaffolding. Existing cost
+      measurements and caveats are reported above; the fixed hashed-sensory
+      control introduces collisions and needs evaluation beyond these tasks.
 
 ## Starting point
 

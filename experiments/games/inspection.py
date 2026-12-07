@@ -1,9 +1,12 @@
 """Learn whether and where to look when two apparent clues disagree."""
 
 import random
+from collections import Counter
 from collections.abc import Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 
+from brain import SpikingBrain
 from experiments.scaffolding.action_memory import ActionMemory
 from experiments.scaffolding.inspection import Inspection, InspectionPolicy
 from experiments.scaffolding.planning import Observation, PlanningBrain, Transition
@@ -14,6 +17,7 @@ from .distractors import THRESHOLDS
 
 
 VIEWS = ("look-left", "look-right", "look-rim")
+INSPECTION_ACTIONS = (*VIEWS, *KEYS)
 FRAMES = ("frame:arch", "frame:bracket")
 OPENED = Transition(OPEN, "opened")
 LOCKED = Transition(DOOR, "locked")
@@ -82,6 +86,79 @@ class PlaqueWorld:
 
     def scenery(self, visit: Visit) -> frozenset[str]:
         return frozenset({FRAMES[visit.frame]})
+
+
+def shared_visit(world: PlaqueWorld, brain: SpikingBrain, visit: Visit, *, learn: bool,
+                 random_policy: random.Random | None = None) -> tuple[bool, bool, bool]:
+    cue = DOOR | world.scenery(visit) | world.view(visit)
+    action = (random_policy.choice(INSPECTION_ACTIONS) if random_policy is not None
+              else brain.choose(cue, INSPECTION_ACTIONS, learn=learn))
+    inspected = action in VIEWS
+    if inspected:
+        cue = DOOR | world.scenery(visit) | world.view(visit, action)
+        action = (random_policy.choice(KEYS) if random_policy is not None
+                  else brain.choose(cue, KEYS, learn=learn))
+    opened = action == world.keys[visit.door] and not visit.jammed
+    if learn:
+        brain.feedback((1.0 if opened else -1.0) - (INSPECTION_COST if inspected else 0.0), terminal=True)
+    return opened, inspected, action is None
+
+
+def frozen_shared(world: PlaqueWorld, brain: SpikingBrain, visits: list[Visit], seed: int,
+                  *, random_policy: bool = False) -> Counter[str]:
+    probe = deepcopy(brain)
+    probe.rng.seed(seed)
+    policy = random.Random(seed + 1000) if random_policy else None
+    stats: Counter[str] = Counter()
+    for visit in visits:
+        opened, inspected, quiet = shared_visit(world, probe, visit, learn=False, random_policy=policy)
+        label = "conflicting" if visit.conflicting else "agreeing"
+        stats[f"{label}_trials"] += 1
+        stats[f"{label}_opened"] += opened
+        stats["inspections"] += inspected
+        stats["quiet"] += quiet
+    return stats
+
+
+def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
+                key_repetitions: int = 12, inspection_repetitions: int = 24) -> dict:
+    """Learn inspection and key choices from visible scenes and terminal outcomes."""
+    if key_repetitions < 1 or inspection_repetitions < 1:
+        raise ValueError("practice repetitions must be positive")
+    world = PlaqueWorld(seed)
+    training = world.visits(key_repetitions, (False,)) + world.visits(inspection_repetitions, (False, True))
+    probes = world.visits(8, (False, True))
+    if brain is None:
+        brain = SpikingBrain((INSPECTION_ACTIONS, KEYS), seed + 1000, plasticity="aversive")
+    brain.register_action_group(INSPECTION_ACTIONS)
+    brain.register_action_group(KEYS)
+    before = frozen_shared(world, brain, probes, seed + 2000)
+    random_baseline = frozen_shared(world, brain, probes, seed + 2000, random_policy=True)
+    stats: Counter[str] = Counter()
+    events = []
+    for index, visit in enumerate(training):
+        opened, inspected, quiet = shared_visit(world, brain, visit, learn=True)
+        stats["opened"] += opened
+        stats["inspections"] += inspected
+        stats["quiet"] += quiet
+        if trace and index < 12:
+            events.append(f"Visit {index + 1}: {'inspected' if inspected else 'direct'}, "
+                          f"{'opened' if opened else 'not opened'}{' (quiet)' if quiet else ''}")
+        if (index + 1) % 16 == 0:
+            brain.sleep()
+    after = frozen_shared(world, brain, probes, seed + 2000)
+    world.remount_arch()
+    remounted = frozen_shared(world, brain, probes, seed + 2000)
+    return {"training": stats, "training_trials": len(training), "before": before,
+            "random": random_baseline, "after": after, "remounted": remounted, "events": events}
+
+
+def run_shared(seed: int, trace: bool) -> list[str]:
+    result = play_shared(seed, trace)
+    return ["Shared neural inspection; the original planner and inspection policy are separate controls.",
+            *result["events"], f"Training ({result['training_trials']} visits): {dict(result['training'])}.",
+            f"Frozen before {dict(result['before'])}; after {dict(result['after'])}; "
+            f"remounted {dict(result['remounted'])}; random {dict(result['random'])}."]
 
 
 def play(

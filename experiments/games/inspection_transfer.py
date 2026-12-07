@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from itertools import product
 
+from brain import SpikingBrain
+from experiments.fixed_sensory_budget import FixedSensoryBrain
 from experiments.scaffolding.action_memory import ActionMemory
 from experiments.scaffolding.inspection import Inspection, InspectionPolicy
 from experiments.scaffolding.inspection_transfer import InspectionTransfer
@@ -11,7 +13,9 @@ from experiments.scaffolding.sleep import SleepMemory
 
 from .context_doors import KEYS
 from .distractors import THRESHOLDS
-from .inspection import INSPECTION_COST, VIEWS, PlaqueWorld, Visit, play
+from .inspection import (
+    INSPECTION_ACTIONS, INSPECTION_COST, VIEWS, PlaqueWorld, Visit, frozen_shared, play, shared_visit,
+)
 
 
 VIEW_POSITIONS = dict(zip(VIEWS, (-4, 4, 0), strict=True))
@@ -61,6 +65,57 @@ class TransferWorld(PlaqueWorld):
                   for _ in range(repetitions)]
         self.random.shuffle(scenes)
         return [self._visit(door, frame, conflict) for door, frame, conflict in scenes]
+
+
+def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
+                repetitions: int = 1) -> dict:
+    """Explore inspection using raw mount observations and terminal outcomes."""
+    if repetitions < 1:
+        raise ValueError("repetitions must be positive")
+    world = TransferWorld(seed)
+    practice = world.sample_visits(world.practice_mounts, repetitions, (False, True))
+    blind = world.sample_visits(world.holdout_mounts, 1, (False, True))
+    rehearsal = world.sample_visits(world.holdout_mounts, repetitions, (False, True))
+    after_rehearsal = world.sample_visits(world.holdout_mounts, 1, (False, True))
+    retained = world.sample_visits(world.practice_mounts, 1, (False, True))
+    if brain is None:
+        brain = FixedSensoryBrain((INSPECTION_ACTIONS, KEYS), seed + 1000, channels=206, plasticity="aversive")
+    brain.register_action_group(INSPECTION_ACTIONS)
+    brain.register_action_group(KEYS)
+    before = frozen_shared(world, brain, blind, seed + 2000)
+    random_baseline = frozen_shared(world, brain, blind, seed + 2000, random_policy=True)
+    events = []
+    counts = []
+    total = 0
+    for phase, visits in enumerate((practice, rehearsal)):
+        wins = looks = quiet = 0
+        for index, visit in enumerate(visits):
+            opened, inspected, silent = shared_visit(world, brain, visit, learn=True)
+            wins += opened
+            looks += inspected
+            quiet += silent
+            total += 1
+            if trace and index < 6:
+                events.append(f"Phase {phase + 1}: {'inspected' if inspected else 'direct'} -> "
+                              f"{'opened' if opened else 'not opened'}")
+            if total % 16 == 0:
+                brain.sleep()
+        counts.append({"trials": len(visits), "opened": wins, "inspections": looks, "quiet": quiet})
+        if phase == 0:
+            unfamiliar = frozen_shared(world, brain, blind, seed + 2000)
+    return {"before": before, "random": random_baseline, "training": counts,
+            "unfamiliar": unfamiliar, "after_rehearsal": frozen_shared(world, brain, after_rehearsal, seed + 2000),
+            "retained": frozen_shared(world, brain, retained, seed + 2000),
+            "nodes": len(brain.lattice.nodes), "events": events}
+
+
+def run_shared(seed: int, trace: bool) -> list[str]:
+    result = play_shared(seed, trace)
+    return ["Fixed-sensory shared inspection transfer; the original planner is a separate control.",
+            *result["events"], f"Training: {result['training']}; nodes: {result['nodes']}.",
+            f"Frozen before {dict(result['before'])}; unfamiliar {dict(result['unfamiliar'])}; "
+            f"after rehearsal {dict(result['after_rehearsal'])}; retained {dict(result['retained'])}; "
+            f"random {dict(result['random'])}."]
 
 
 def run(seed: int, trace: bool) -> list[str]:

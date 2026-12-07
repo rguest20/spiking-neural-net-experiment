@@ -4,9 +4,27 @@ from unittest.mock import patch
 
 from brain import SpikingBrain
 from brain.temporal_context import TemporalReservoir
+from experiments.fixed_sensory_budget import FixedSensoryBrain
+from experiments.games.context_doors import (
+    DOOR, KEYS as DOOR_KEYS, Trial, play_shared as play_doors, shared_trial as door_trial,
+)
+from experiments.games.curiosity import ACTIONS as CURIOSITY_ACTIONS, VISITS, experiment as run_curiosity
 from experiments.games.delayed_coordination import PULSES, attach
+from experiments.games.distractors import TASKS as DISTRACTOR_TASKS, SensoryWorld, play_shared as play_distractors
+from experiments.games.distractors import shared_visit as distractor_visit
+from experiments.games.dungeon import ACTIONS as DUNGEON_ACTIONS, frozen_shared as frozen_dungeon, play_shared as play_dungeon
+from experiments.games.dungeon import step as dungeon_step
+from experiments.games.foraging import FORAGE_ACTIONS, frozen_shared, play_shared
+from experiments.games.inspection import (
+    INSPECTION_ACTIONS, KEYS as INSPECTION_KEYS, PlaqueWorld,
+    frozen_shared as frozen_inspection, play_shared as play_inspection,
+)
+from experiments.games.inspection_transfer import play_shared as play_inspection_transfer
 from experiments.games.playground import Config, ENTRIES, Rules, pair
 from experiments.games.playground_report import balanced, details, game
+from experiments.games.signaling import CHIRPS, frozen_shared as frozen_signaling, play_shared as play_signaling
+from experiments.games.shells import CUPS, play_shared as play_shells, shared_round as shell_round
+from experiments.fixed_lifetime import MAX_NODES, run as run_fixed_lifetime
 from experiments.unified_brain import run
 from experiments.unified_temporal import run as run_temporal
 from experiments.unified_lifetime import run as run_lifetime
@@ -211,6 +229,207 @@ class UnifiedBrainTests(unittest.TestCase):
         self.assertEqual(result["matching_after_delayed"][1], 64)
         self.assertIn("social_after_relational", result)
         self.assertEqual(result["matching_after_refresh"][1], 64)
+
+    def test_foraging_uses_the_supplied_brain_and_frozen_probes_do_not_train(self):
+        menu = ("a", "b")
+        brain = SpikingBrain((menu,), 17)
+        action = brain.choose(frozenset({"prior"}), menu, learn=True)
+        brain.feedback(1, terminal=True)
+        brain.sleep()
+        receptor = brain.receptors[menu, ("prior",)]
+        relay, = brain.lattice.nodes[receptor].neighbours
+        motor = brain.controllers[menu].motors[menu.index(action)]
+        prior = deepcopy(brain.lattice.nodes[relay].links[motor])
+        lattice = brain.lattice
+        result = play_shared(19, False, brain=brain, seasons=(4, 4))
+        self.assertIs(brain.lattice, lattice)
+        self.assertIn(FORAGE_ACTIONS, brain.controllers)
+        self.assertEqual(len(result["seasons"]), 2)
+        for report in result["seasons"]:
+            self.assertEqual(sum(report["training"][key] for key in ("energy_up", "sick", "ignored", "quiet")), 4)
+            self.assertEqual(sum(report["current"].values()), 144)
+        self.assertEqual(prior, brain.lattice.nodes[relay].links[motor])
+        before = deepcopy(brain.lattice.nodes)
+        frozen_shared(brain, 0, 20)
+        self.assertEqual(before, brain.lattice.nodes)
+
+    def test_lifetime_can_continue_into_shared_foraging(self):
+        result = run_lifetime(17, 2, 2, 2, include_foraging=True, reservoir_cells=8)
+        self.assertIn("after_foraging", result["scores"])
+        self.assertEqual(len(result["foraging"]["seasons"]), 6)
+        self.assertEqual(result["network_nodes"]["foraging"], result["network_nodes"]["crossing"])
+
+    def test_curiosity_can_reuse_a_shared_brain_and_keep_legacy_control(self):
+        menu = ("a", "b")
+        brain = SpikingBrain((menu,), 17, plasticity="aversive")
+        brain.choose(frozenset({"prior"}), menu, learn=True)
+        brain.feedback(1, terminal=True)
+        lattice = brain.lattice
+        before = brain.decisions
+        shared = run_curiosity(19, "none", 8, 2, "balanced", brain=brain)
+        self.assertIs(brain.lattice, lattice)
+        self.assertGreater(brain.decisions, before)
+        self.assertIn(VISITS, brain.controllers)
+        self.assertIn(CURIOSITY_ACTIONS, brain.controllers)
+        self.assertEqual(shared["learned"][1], 8)
+        self.assertEqual(run_curiosity(19, "none", 8, 2, "balanced", legacy=True)["learned"][1], 8)
+        with self.assertRaises(ValueError):
+            run_curiosity(19, "progress", 8, 2, "balanced", brain=brain)
+        with self.assertRaises(ValueError):
+            run_curiosity(19, "none", 8, 2, "balanced", brain=brain, legacy=True)
+
+    def test_dungeon_reuses_shared_brain_and_frozen_probe_is_read_only(self):
+        menu = ("a", "b")
+        brain = SpikingBrain((menu,), 17, plasticity="aversive")
+        brain.choose(frozenset({"prior"}), menu, learn=True)
+        brain.feedback(1, terminal=True)
+        lattice = brain.lattice
+        result = play_dungeon(19, False, brain=brain, episodes=2)
+        self.assertIs(brain.lattice, lattice)
+        self.assertIn(DUNGEON_ACTIONS, brain.controllers)
+        self.assertEqual(result["training"][1], 2)
+        for key in ("before", "random", "frozen", "changed_lock",
+                    "before_changed_lock", "random_changed_lock"):
+            self.assertEqual(result[key][1], 30)
+        before = deepcopy(brain.lattice.nodes)
+        frozen_dungeon(brain, 20, "red")
+        self.assertEqual(before, brain.lattice.nodes)
+        with self.assertRaises(ValueError):
+            play_dungeon(19, False, brain=brain, episodes=0)
+
+    def test_adaptive_dungeon_uses_adaptive_environment_for_training_and_probes(self):
+        brain = SpikingBrain((DUNGEON_ACTIONS,), 17)
+        with patch("experiments.games.dungeon.step", wraps=dungeon_step) as step:
+            play_dungeon(19, False, brain=brain, episodes=1, adaptive=True)
+        self.assertTrue(step.call_args_list)
+        self.assertTrue(all(call.kwargs["adaptive"] for call in step.call_args_list))
+
+    def test_lifetime_continues_from_foraging_into_dungeon(self):
+        for isolated in (False, True):
+            result = run_lifetime(17, 2, 2, 2, isolated=isolated, relational_trials=2,
+                                  reservoir_cells=8, include_foraging=True, dungeon_episodes=2,
+                                  inspection_repetitions=1)
+            self.assertIn("after_dungeon", result["scores"])
+            self.assertEqual(result["dungeon"]["training"][1], 2)
+            self.assertEqual(sum(result["foraging_after_dungeon"]["first"].values()), 144)
+            self.assertIn("after_inspection", result["scores"])
+            self.assertEqual(result["inspection"]["training_trials"], 12)
+            self.assertEqual(result["dungeon_after_inspection"][1], 30)
+            if not isolated:
+                self.assertEqual(result["network_nodes"]["dungeon"], result["network_nodes"]["crossing"])
+
+    def test_inspection_uses_supplied_brain_and_evaluation_is_frozen(self):
+        menu = ("a", "b")
+        brain = SpikingBrain((menu,), 17, plasticity="aversive")
+        brain.choose(frozenset({"prior"}), menu, learn=True)
+        brain.feedback(1, terminal=True)
+        lattice = brain.lattice
+        result = play_inspection(19, False, brain=brain, key_repetitions=1, inspection_repetitions=1)
+        self.assertIs(brain.lattice, lattice)
+        self.assertIn(INSPECTION_ACTIONS, brain.controllers)
+        self.assertIn(INSPECTION_KEYS, brain.controllers)
+        self.assertEqual(result["training_trials"], 12)
+        for key in ("before", "after", "random", "remounted"):
+            self.assertEqual(result[key]["agreeing_trials"], 32)
+            self.assertEqual(result[key]["conflicting_trials"], 32)
+        world = PlaqueWorld(21)
+        before = deepcopy(brain.lattice.nodes)
+        frozen_inspection(world, brain, world.visits(1, (False, True)), 22)
+        self.assertEqual(before, brain.lattice.nodes)
+        with self.assertRaises(ValueError):
+            play_inspection(19, False, brain=brain, key_repetitions=0)
+
+    def test_signaling_reuses_shared_brain_and_freezes_evaluation(self):
+        brain = SpikingBrain((("a", "b"),), 17, plasticity="aversive")
+        lattice = brain.lattice
+        result = play_signaling(19, False, brain=brain, trials=4)
+        self.assertIs(brain.lattice, lattice)
+        self.assertIn(CHIRPS, brain.controllers)
+        for key in ("before", "random", "trained", "switched", "random_switched", "adapted", "retained"):
+            self.assertEqual(result[key]["trials"], 128)
+        before = deepcopy(brain.lattice.nodes)
+        frozen_signaling(brain, dict(zip(CHIRPS, ("amber", "blue", "none"))), 20)
+        self.assertEqual(before, brain.lattice.nodes)
+        with self.assertRaises(ValueError):
+            play_signaling(19, False, brain=brain, trials=0)
+
+    def test_fixed_lifetime_runs_multiple_environments_without_node_growth(self):
+        result = run_fixed_lifetime(17, "off", 2, 2, 2, 1, door_rounds=1)
+        self.assertLessEqual(result["nodes"], MAX_NODES)
+        self.assertEqual(result["crossing"]["after_inspection"][1], 64)
+        self.assertEqual(result["signaling_after_inspection"]["trials"], 128)
+        self.assertEqual(result["dungeon_after_inspection"][1], 30)
+        self.assertEqual(result["inspection"]["training_trials"], 12)
+        self.assertEqual(result["crossing"]["after_doors"][1], 64)
+
+    def test_fixed_lifetime_accepts_experimental_recurrence(self):
+        result = run_fixed_lifetime(17, "off", 2, 2, 2, 1, door_rounds=1, recurrent_context=True)
+        self.assertTrue(result["recurrent_context"])
+        self.assertLessEqual(result["nodes"], MAX_NODES)
+        self.assertEqual(result["crossing"]["after_doors"][1], 64)
+
+    def test_delayed_door_does_not_repeat_the_sign_at_decision(self):
+        brain = SpikingBrain((DOOR_KEYS,), 17)
+        trial = Trial(0, 2, frozenset({"clutter"}))
+        with patch.object(brain, "choose", wraps=brain.choose) as choose:
+            door_trial(brain, trial, frozenset({"sign:1"}), DOOR_KEYS[0], learn=True)
+        self.assertEqual(choose.call_args.args[0], DOOR | trial.clutter)
+        self.assertEqual(choose.call_count, 1)
+        report = play_doors(19, False, brain=brain, practice_rounds=1, reversal_rounds=1)
+        for key in ("before", "random", "trained", "switched", "adapted", "retained"):
+            self.assertEqual(report[key]["door_0_trials"], 48)
+            self.assertEqual(report[key]["door_1_trials"], 48)
+
+    def test_recurrent_door_episode_resets_and_learns_only_in_training(self):
+        brain = SpikingBrain((DOOR_KEYS,), 17, recurrent_context=True)
+        trial = Trial(0, 2, frozenset({"clutter"}))
+        for learn in (True, False):
+            with patch.object(brain.lattice, "reset_activity", wraps=brain.lattice.reset_activity) as reset, \
+                    patch.object(brain.lattice, "tick", wraps=brain.lattice.tick) as tick:
+                door_trial(brain, trial, frozenset({"sign:1"}), DOOR_KEYS[0], learn=learn)
+            reset.assert_called_once()
+            self.assertEqual([call.kwargs["learning"] for call in tick.call_args_list[2:4]], [learn, learn])
+
+    def test_door_context_ablation_is_frozen_and_reported(self):
+        brain = SpikingBrain((DOOR_KEYS,), 17, recurrent_context=True)
+        report = play_doors(19, False, brain=brain, practice_rounds=1, reversal_rounds=1,
+                            ablate_context=True)
+        self.assertEqual(report["trained_reset"]["door_0_trials"], 48)
+        self.assertEqual(report["adapted_reset"]["door_1_trials"], 48)
+
+    def test_shell_game_presents_only_visible_cups_at_decision(self):
+        from random import Random
+
+        brain = SpikingBrain((CUPS,), 17)
+        with patch.object(brain, "choose", wraps=brain.choose) as choose:
+            shell_round(brain, Random(19), 3, 0, learn=True)
+        cue = choose.call_args.args[0]
+        self.assertTrue(all(mark.startswith("slot:") for mark in cue))
+        self.assertNotIn("prize_here", cue)
+        result = play_shells(19, False, brain=brain, rounds=1)
+        for condition, stats in result["after"].items():
+            self.assertEqual(stats["trials"], 20)
+            self.assertEqual(result["training"][condition]["trials"], 1)
+
+    def test_inspection_transfer_uses_fixed_shared_lattice(self):
+        brain = FixedSensoryBrain((INSPECTION_ACTIONS, INSPECTION_KEYS), 17, channels=4)
+        count = len(brain.lattice.nodes)
+        result = play_inspection_transfer(19, False, brain=brain)
+        self.assertEqual(len(brain.lattice.nodes), count)
+        self.assertGreater(result["before"]["conflicting_trials"], 0)
+        self.assertGreater(result["unfamiliar"]["agreeing_trials"], 0)
+        self.assertEqual(result["nodes"], count)
+
+    def test_distractor_scenes_are_not_repeated_at_decision(self):
+        task = DISTRACTOR_TASKS[0]
+        brain = SpikingBrain((task.actions,), 17)
+        visit = SensoryWorld("test").visits(1, agreement=0)[0]
+        with patch.object(brain, "choose", wraps=brain.choose) as choose:
+            distractor_visit(brain, task, visit, task.actions[0], learn=True)
+        self.assertEqual(choose.call_args.args[0], task.state)
+        result = play_distractors(19, False, repetitions=1)
+        self.assertEqual(len(result["tasks"]), 2)
+        self.assertEqual(result["first_after_second"]["trials"], 48)
 
     def test_one_lifetime_exercises_crossing_temporal_and_playground(self):
         for isolated in (False, True):

@@ -231,14 +231,21 @@ class SpikingLattice:
     def _context_sample(self, source: Position, target: Position) -> float:
         return (self._context_activity(source) + self._context_activity(target)) / 2
 
+    def _tagged_context_sample(self, source: Position, target: Position, state: SynapticContext) -> float:
+        current = self._context_sample(source, target)
+        if (state.tag_tick < 0 or state.tag_generation != self.tag_generation
+                or state.sample_generation != self.context_generation):
+            return current
+        freshness = 0.82 ** (self.context_clock - state.tag_tick)
+        return current + freshness * (state.sample - current)
+
     def context_factor(self, source: Position, target: Position, *, tagged: bool = False) -> float:
         synapse = self.nodes[source].links[target]
         state = synapse.context
         if state is None or not state.observations:
             return 1.0
-        recent_sample = (tagged and state.tag_tick >= 0 and state.tag_generation == self.tag_generation
-                         and state.sample_generation == self.context_generation)
-        sample = state.sample if recent_sample else self._context_sample(source, target)
+        sample = (self._tagged_context_sample(source, target, state) if tagged
+                  else self._context_sample(source, target))
         return 0.25 + 0.75 * max(0.0, 1.0 - abs(sample - state.preference))
 
     def effective_weight(self, source: Position, target: Position) -> float:
@@ -257,8 +264,8 @@ class SpikingLattice:
             return 1.0
         state = self.nodes[source].links[target].context
         if state is None or state.tag_tick < 0 or state.tag_generation != self.tag_generation:
-            return 0.0
-        return 0.82 ** (self.context_clock - state.tag_tick)
+            return 0.25
+        return 0.25 + 0.75 * 0.82 ** (self.context_clock - state.tag_tick)
 
     def contradiction_factor(self, source: Position, target: Position, modulation: float) -> float:
         if not modulation or self.context_mode not in CONTEXT_PLASTICITY_MODES:
@@ -277,9 +284,7 @@ class SpikingLattice:
         if link.context is None:
             link.context = SynapticContext()
         state = link.context
-        recent_sample = (state.tag_tick >= 0 and state.tag_generation == self.tag_generation
-                         and state.sample_generation == self.context_generation)
-        sample = state.sample if recent_sample else self._context_sample(source, target)
+        sample = self._tagged_context_sample(source, target, state)
         state.preference += (sample - state.preference) * (1.0 if not state.observations else 0.05)
         state.observations = min(255, state.observations + 1)
         state.contradiction_evidence *= 0.5
@@ -289,8 +294,7 @@ class SpikingLattice:
         competition: tuple[Position, ...] = (),
         currents: Mapping[Position, float] | None = None,
     ) -> set[Position]:
-        if self.context_mode != "off":
-            self.context_clock += 1
+        self.context_clock += 1
         drive = dict.fromkeys(stimulus or (), 1.25)
         participating = []
         for source in sorted(self.spikes):

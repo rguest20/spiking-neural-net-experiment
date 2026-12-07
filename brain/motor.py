@@ -1,6 +1,7 @@
 """Motor competition, exploration, and eligibility for environmental rewards."""
 
 import random
+from collections.abc import Callable, Mapping
 from math import isfinite
 from typing import Protocol
 
@@ -40,6 +41,8 @@ class MotorController:
         self.exploration_current = exploration_current
         self.learn_inhibitory = learn_inhibitory
         self.explore_available = explore_available
+        self.sensory_learning = False
+        self.sensory_currents: Callable[[], Mapping[Position, float]] | None = None
         self.eligibility: dict[tuple[Position, Position], float] = {}
 
     def reset(self):
@@ -54,8 +57,10 @@ class MotorController:
             self.lattice.reset_activity(preserve=self.memory.cells if self.memory is not None else frozenset())
         if self.memory is not None:
             inputs.update(self.memory.prepare(self.lattice, sensory, self.rng, learning=learning))
-        self.lattice.tick(inputs)
-        return self.lattice.tick()
+        for stimulus in (inputs, None):
+            currents = self.sensory_currents() if self.sensory_currents is not None else None
+            fired = self.lattice.tick(stimulus, learning=learning and self.sensory_learning, currents=currents)
+        return fired
 
     def _remember_action(self, sources: set[Position], action: Position | None):
         if not self.rate:
@@ -71,11 +76,11 @@ class MotorController:
                     edge = source, action
                     self.eligibility[edge] = self.eligibility.get(edge, 0.0) + 1.0
 
-    def watch(self, sensory: set[Position], demonstrated_action: int):
+    def watch(self, sensory: set[Position], demonstrated_action: int, *, learning: bool = False):
         """Tag a demonstrated effector during sensing, before the motor competition tick."""
         if not isinstance(demonstrated_action, int) or not 0 <= demonstrated_action < len(self.motors):
             raise ValueError("demonstrated action must identify an effector")
-        sources = self._sense(sensory, learning=False)
+        sources = self._sense(sensory, learning=learning)
         self._remember_action(sources, self.motors[demonstrated_action])
 
     def act(self, sensory: set[Position], *, learning: bool) -> int | None:

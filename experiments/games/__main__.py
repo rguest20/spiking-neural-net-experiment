@@ -11,14 +11,23 @@ from .playground import CONDITIONS, REWARD_SCHEMES, Config
 
 GAMES = {
     "foraging": foraging.run,
+    "foraging-shared": foraging.run_shared,
     "dungeon": dungeon.run,
+    "dungeon-shared": dungeon.run_shared,
     "adaptive-dungeon": dungeon.run_adaptive,
+    "adaptive-dungeon-shared": dungeon.run_adaptive_shared,
     "context-doors": context_doors.run,
+    "context-doors-shared": context_doors.run_shared,
     "distractors": distractors.run,
+    "distractors-shared": distractors.run_shared,
     "inspection": inspection.run,
+    "inspection-shared": inspection.run_shared,
     "inspection-transfer": inspection_transfer.run,
+    "inspection-transfer-shared": inspection_transfer.run_shared,
     "signaling": signaling.run,
+    "signaling-shared": signaling.run_shared,
     "shells": shells.run,
+    "shells-shared": shells.run_shared,
     "playground": playground_report.run_cli,
 }
 
