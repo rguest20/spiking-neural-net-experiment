@@ -11,6 +11,7 @@ pub fn plain_config() -> Config {
         action_recency_decay: 0.9, relay_copies: 2, recurrent_context: false, associative: false, systems: vec![],
         reward_pairing_decay: Some(0.5), reward_tag_capture: 1.0, reward_reconsolidation: true, synaptic_inertia: 0.0,
         synaptic_asymmetry: false,
+        synaptic_soft_bounds: false,
         synaptic_error_release: false,
         readout_decay: None,
         predictive_associations: false, inhibitory_readout: false, bias_credit: true, reward_alarm_gain: 0.0,

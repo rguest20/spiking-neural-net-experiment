@@ -38,6 +38,12 @@ CONDITIONS = {
     "full-synaptic-inertia-512": {"synaptic_inertia": 512.0},
     "full-synaptic-asymmetry-512": {"synaptic_inertia": 512.0, "synaptic_asymmetry": True,
                                     "synaptic_error_release": True},
+    "full-synaptic-soft-asymmetry-512": {"synaptic_inertia": 512.0, "synaptic_asymmetry": True,
+                                        "synaptic_soft_bounds": True},
+    "full-synaptic-soft-asymmetry-context-release-512": {
+        "synaptic_inertia": 512.0, "synaptic_asymmetry": True, "synaptic_soft_bounds": True,
+        "synaptic_error_release": True,
+    },
     "full-synaptic-asymmetry-no-release-512": {"synaptic_inertia": 512.0, "synaptic_asymmetry": True},
 }
 DEFAULT_CHECKPOINTS = (0, 64, 128, 256, 512, 1024, 2048, 4096)
@@ -99,6 +105,7 @@ def structure(brain):
     stable = [link.stable for link in links if link.stable > 0]
     labile = [link.labile for link in links if link.labile > 0]
     prediction = brain.research.prediction
+    reward = brain.research.reward
     return {
         "neurons": neurons,
         "synapses": synapses,
@@ -107,6 +114,8 @@ def structure(brain):
         "labile_contacts": len(labile),
         "mean_labile": sum(labile) / len(labile) if labile else 0.0,
         "active_spikes_at_checkpoint": len(brain.research.spikes),
+        "context_releases": reward.context_releases,
+        "context_release_blocks": reward.context_release_blocks,
         "replay_ticks": prediction.replay_ticks if prediction is not None else 0,
         "replayed_edges": prediction.replayed_edges if prediction is not None else 0,
     }

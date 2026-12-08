@@ -39,7 +39,8 @@ def _real(value) -> bool:
 
 def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, associative=False, systems=(),
                     reward_pairing_decay=0.5, reward_tag_capture=1.0, reward_reconsolidation=True,
-                    synaptic_inertia=0.0, synaptic_asymmetry=False, synaptic_error_release=False,
+                    synaptic_inertia=0.0, synaptic_asymmetry=False, synaptic_soft_bounds=False,
+                    synaptic_error_release=False,
                     readout_decay=None, predictive_associations=True, inhibitory_readout=None,
                     bias_credit=True, reward_alarm_gain=0.0, surprise_exploration=0.0,
                     surprise_mode="volatility", reward_fast_gain=None, reward_fast_volatility=False,
@@ -110,6 +111,10 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("synaptic_asymmetry must be a boolean")
     if synaptic_asymmetry and (not synaptic_inertia or "reward" not in systems):
         raise ValueError("synaptic asymmetry requires positive inertia and the neural reward system")
+    if not isinstance(synaptic_soft_bounds, bool):
+        raise ValueError("synaptic_soft_bounds must be a boolean")
+    if synaptic_soft_bounds and not synaptic_asymmetry:
+        raise ValueError("synaptic_soft_bounds requires synaptic_asymmetry")
     if not isinstance(synaptic_error_release, bool):
         raise ValueError("synaptic_error_release must be a boolean")
     if synaptic_error_release and not synaptic_asymmetry:
@@ -208,6 +213,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "reward_tag_capture": float(reward_tag_capture), "reward_reconsolidation": reward_reconsolidation,
         "synaptic_inertia": float(synaptic_inertia),
         "synaptic_asymmetry": synaptic_asymmetry,
+        "synaptic_soft_bounds": synaptic_soft_bounds,
         "synaptic_error_release": synaptic_error_release,
         "readout_decay": None if readout_decay is None else float(readout_decay),
         "predictive_associations": predictive_associations, "inhibitory_readout": inhibitory_readout,

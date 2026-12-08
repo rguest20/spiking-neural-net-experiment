@@ -66,6 +66,7 @@ mod python {
             reward_reconsolidation: get(options, "reward_reconsolidation")?,
             synaptic_inertia: get(options, "synaptic_inertia")?,
             synaptic_asymmetry: get(options, "synaptic_asymmetry")?,
+            synaptic_soft_bounds: get(options, "synaptic_soft_bounds")?,
             synaptic_error_release: get(options, "synaptic_error_release")?,
             readout_decay: get(options, "readout_decay")?,
             predictive_associations: get(options, "predictive_associations")?,

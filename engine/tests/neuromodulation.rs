@@ -29,6 +29,7 @@ fn options() -> RewardOptions {
         reconsolidate: false,
         synaptic_inertia: 0.0,
         synaptic_asymmetry: false,
+        synaptic_soft_bounds: false,
         synaptic_error_release: false,
         alarm_gain: 0.0,
         fast_gain: 0.0,
@@ -718,4 +719,100 @@ fn invalid_feedback_and_time_leave_weights_unchanged() {
     assert!(system.feedback(&mut lattice, 1.0, clock - 1, true).is_err());
     assert!(system.observe_tick(&mut lattice, &[], clock, true).is_err());
     assert_eq!(weight(&lattice, SOURCE, MOTOR), before);
+}
+
+fn soft_options(release: bool) -> RewardOptions {
+    RewardOptions {
+        synaptic_inertia: 512.0,
+        synaptic_asymmetry: true,
+        synaptic_soft_bounds: true,
+        synaptic_error_release: release,
+        ..options()
+    }
+}
+
+#[test]
+fn soft_potentiation_uses_headroom_and_capture_requires_a_strong_tag() {
+    for (initial, headroom, tag) in [(0.3, 1.0 - 0.3 / 0.65, 1.0), (0.64, 1.0 - 0.64 / 0.65, 0.5)] {
+        let (mut lattice, mut system) = circuit(soft_options(false));
+        let contact = link_mut(&mut lattice, SOURCE, MOTOR);
+        contact.labile = initial;
+        contact.stable = initial;
+        contact.refresh_weight();
+        system.learning = true;
+        system.eligibility.insert((SOURCE, MOTOR), (tag, 0));
+        system.feedback(&mut lattice, 1.0, 0, true).unwrap();
+        let contact = link_mut(&mut lattice, SOURCE, MOTOR);
+        let expected = initial + 0.1 * tag * headroom;
+        assert_almost_equal(contact.labile, expected);
+        assert_eq!(contact.stable, initial);
+        contact.resolve_labile();
+        if tag > 0.5 {
+            assert!(contact.stable > initial);
+        } else {
+            assert_eq!(contact.stable, initial);
+            assert_almost_equal(contact.labile, expected + 0.1 * (initial - expected));
+        }
+    }
+}
+
+#[test]
+fn soft_release_requires_both_matching_context_and_active_eligibility() {
+    let (mut lattice, mut system) = circuit(soft_options(true));
+    let original = vec![(0, 1), (0, 2), (0, 3)];
+    let novel = vec![(0, 1), (0, 2), (0, 4)];
+    system.learning = true;
+    system.observe_sensory_pattern(original.clone());
+    system.eligibility.insert((SOURCE, MOTOR), (1.0, 0));
+    system.feedback(&mut lattice, 1.0, 0, true).unwrap();
+    let contact = link_mut(&mut lattice, SOURCE, MOTOR);
+    contact.resolve_labile();
+    let stable = contact.stable;
+    assert!(stable > 0.0);
+    contact.labile = stable;
+    contact.refresh_weight();
+
+    system.observe_sensory_pattern(novel);
+    system.feedback(&mut lattice, -1.0, 0, true).unwrap();
+    let contact = link(&lattice, SOURCE, MOTOR);
+    assert_eq!(contact.stable, stable);
+    assert_almost_equal(contact.labile, stable - 0.1 / (1.0 + 512.0 * stable));
+    assert_eq!(system.context_release_blocks, 1);
+
+    system.observe_sensory_pattern(original);
+    system.eligibility.insert((SOURCE, MOTOR), (0.25, 0));
+    system.feedback(&mut lattice, -1.0, 0, true).unwrap();
+    assert_eq!(link(&lattice, SOURCE, MOTOR).stable, stable);
+    assert_eq!(system.context_releases, 0);
+
+    system.eligibility.insert((SOURCE, MOTOR), (1.0, 0));
+    system.feedback(&mut lattice, -1.0, 0, true).unwrap();
+    assert!(link(&lattice, SOURCE, MOTOR).stable < stable);
+    assert_eq!(system.context_releases, 1);
+}
+
+#[test]
+fn soft_synaptic_weights_stay_finite_at_extreme_prediction_errors() {
+    let (mut lattice, mut system) = circuit(RewardOptions {
+        alarm_gain: f64::MAX,
+        fast_gain: f64::MAX,
+        synaptic_inertia: f64::MAX,
+        ..soft_options(true)
+    });
+    system.learning = true;
+    system.observe_sensory_pattern(vec![(0, 1)]);
+    for (reward, prediction) in [(1.0, [0.0, f64::MAX]), (-1.0, [f64::MAX, 0.0])] {
+        system.prediction = prediction;
+        system.eligibility.insert((SOURCE, MOTOR), (1.0, 0));
+        system.feedback(&mut lattice, reward, 0, true).unwrap();
+        let contact = link_mut(&mut lattice, SOURCE, MOTOR);
+        contact.resolve_labile();
+        for value in [contact.labile, contact.stable, contact.fast, contact.weight] {
+            assert!(value.is_finite());
+            assert!(value.abs() <= spikebrain_engine::node::LABILE_LIMIT);
+        }
+    }
+    for invalid_reward in [f64::MAX, f64::INFINITY, f64::NAN] {
+        assert!(system.feedback(&mut lattice, invalid_reward, 0, true).is_err());
+    }
 }

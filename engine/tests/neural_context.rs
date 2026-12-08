@@ -218,6 +218,7 @@ fn config(context_mode: &str) -> Config {
         reward_reconsolidation: true,
         synaptic_inertia: 0.0,
         synaptic_asymmetry: false,
+        synaptic_soft_bounds: false,
         synaptic_error_release: false,
         readout_decay: None,
         predictive_associations: false,

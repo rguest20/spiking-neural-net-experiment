@@ -3659,3 +3659,71 @@ python3 -m experiments.knowledge_stability --max-trials 8192 --seeds 17 29 47 59
   --conditions full-synaptic-inertia-512 full-synaptic-asymmetry-512 \
   --protocols sequential-AB sequential-BA
 ```
+
+### #18 follow-up on soft bounds and context gated release
+
+Two opt-in reward rules use the same inertia coefficient of 512. Both damp
+depression by the existing stable strength and scale potentiation by the
+remaining headroom below 0.65. Positive eligibility × outcome above 0.5 can
+capture 45% of the positive gap between labile and stable strength at a
+consolidation boundary. Uncaptured labile strength moves 10% toward the stable
+baseline at each boundary until the gap is negligible. The labile and stable
+values represent absolute magnitudes, with inhibitory polarity applied
+separately. The expressed magnitude includes the fast component and is also
+capped at 0.65 on contacts governed by the soft rule.
+
+The release condition keeps a synapse's first captured sensory pattern as a
+reference. It compares this reference to the encoded sensory population at the
+current observation. For a weakening update with eligibility × absolute
+prediction error above 0.5 and cosine similarity above 0.85, the update uses
+10% of the usual inertia and can depress the stable component by the resulting
+bounded step. The engine uses sensory cell positions, without a task identifier
+or a cue selected by the harness. The binary cosine can also reject a familiar
+context presented against a different background.
+
+The symmetric control reproduced the pre-asymmetry actions, spikes, network
+topology and weight bits in a fixed-seed, 192-trial Rust regression. The 408
+symmetric checkpoint records at the 8,192 budget also matched all previously
+logged fields. Rust tests covered soft potentiation, capture and relaxation,
+release under matched and mismatched patterns, and finite weights at extreme
+prediction errors.
+
+Mean final frozen accuracy after learning A/B in the indicated order, then C
+and D. Each result averages six seeds and 256 probe examples per skill and seed.
+
+| Trials per skill | Order | Condition | A | B | C | D |
+| ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 4,096 | A→B | Symmetric | .920 | .999 | 1.000 | 1.000 |
+| 4,096 | A→B | Soft | .999 | .018 | .999 | .999 |
+| 4,096 | A→B | Soft with context release | .993 | .031 | 1.000 | .998 |
+| 4,096 | B→A | Symmetric | 1.000 | .961 | 1.000 | 1.000 |
+| 4,096 | B→A | Soft | .011 | .999 | .999 | 1.000 |
+| 4,096 | B→A | Soft with context release | .027 | .999 | .999 | 1.000 |
+| 8,192 | A→B | Symmetric | .918 | 1.000 | 1.000 | 1.000 |
+| 8,192 | A→B | Soft | .997 | .042 | .995 | .999 |
+| 8,192 | A→B | Soft with context release | .997 | .035 | .998 | .999 |
+| 8,192 | B→A | Symmetric | 1.000 | .839 | 1.000 | 1.000 |
+| 8,192 | B→A | Soft | .025 | .997 | .995 | 1.000 |
+| 8,192 | B→A | Soft with context release | .024 | .999 | .996 | .998 |
+
+Neither soft condition rose above chance on the conflicting second skill at
+any frozen acquisition checkpoint in either order or budget. At the end of
+the second phase of the 8,192-trial runs, the new skill scored .379/.434
+without release and .483/.407 with release (A→B/B→A). By the final probe,
+the network generally expressed the first mapping even under the second
+cue. C and D use new stimulus channels and still acquired well. The
+context gate permitted about 2% of qualifying depression events during the
+second training phase. These runs establish a tradeoff for the combined
+rules. They do not identify whether headroom, capture, relaxation, or the
+consolidation context accounts for the second skill's failure. Symmetric
+inertia remains the better condition for combining retention and acquisition
+in this task pair. The experiment does not measure self-initiated replay.
+
+```sh
+python3 -m experiments.knowledge_stability --max-trials 4096 --seeds 17 29 47 59 61 67 \
+  --conditions full-synaptic-inertia-512 full-synaptic-soft-asymmetry-512 \
+  full-synaptic-soft-asymmetry-context-release-512
+python3 -m experiments.knowledge_stability --max-trials 8192 --seeds 17 29 47 59 61 67 \
+  --conditions full-synaptic-inertia-512 full-synaptic-soft-asymmetry-512 \
+  full-synaptic-soft-asymmetry-context-release-512 --protocols sequential-AB sequential-BA
+```

@@ -1390,6 +1390,9 @@ impl Lattice {
                 let link = node.link_mut(target).unwrap();
                 if link.is_replay() && (link.metaplastic || link.labile > link.stable) {
                     link.resolve_labile();
+                    if link.soft_capture.is_some() && (link.labile - link.stable).abs() > 1e-6 {
+                        self.reward_dirty.insert((source, target));
+                    }
                 }
             }
         }

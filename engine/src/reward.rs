@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::lattice::{Edge, Lattice};
-use crate::node::{err, Id, Kind, Node, Result, SynKind, LABILE_LIMIT};
+use crate::node::{err, Id, Kind, Node, Result, SensoryPattern, SynKind, Synapse, LABILE_LIMIT};
 use crate::ordmap::OrdMap;
 use crate::pymath::{pmax, pmin, ppow, psum};
 
@@ -11,6 +11,15 @@ const SYNAPTIC_CAPTURE_THRESHOLD: f64 = 0.5;
 const SYNAPTIC_SURPRISE_THRESHOLD: f64 = 0.5;
 const SYNAPTIC_LTP_GAIN: f64 = 1.1;
 const SYNAPTIC_RELEASE_INERTIA: f64 = 0.1;
+const CONSOLIDATION_CONTEXT_SIMILARITY: f64 = 0.85;
+
+fn sensory_cosine(first: &SensoryPattern, second: &SensoryPattern) -> f64 {
+    if first.is_empty() || second.is_empty() {
+        return 0.0;
+    }
+    let overlap = first.iter().filter(|position| second.binary_search(position).is_ok()).count();
+    overlap as f64 / (first.len() as f64 * second.len() as f64).sqrt()
+}
 
 pub struct RewardOptions {
     pub decay: f64,
@@ -22,6 +31,7 @@ pub struct RewardOptions {
     pub synaptic_inertia: f64,
     /// Use separate potentiation and depression dynamics with activity-dependent release.
     pub synaptic_asymmetry: bool,
+    pub synaptic_soft_bounds: bool,
     pub synaptic_error_release: bool,
     pub alarm_gain: f64,
     pub fast_gain: f64,
@@ -49,7 +59,11 @@ pub struct RewardSystem {
     pub reconsolidate: bool,
     pub synaptic_inertia: f64,
     pub synaptic_asymmetry: bool,
+    pub synaptic_soft_bounds: bool,
     pub synaptic_error_release: bool,
+    sensory_pattern: SensoryPattern,
+    pub context_releases: u64,
+    pub context_release_blocks: u64,
     pub alarm_gain: f64,
     pub alarm: f64,
     pub fast_gain: f64,
@@ -111,7 +125,11 @@ impl RewardSystem {
             reconsolidate: options.reconsolidate,
             synaptic_inertia: options.synaptic_inertia,
             synaptic_asymmetry: options.synaptic_asymmetry,
+            synaptic_soft_bounds: options.synaptic_soft_bounds,
             synaptic_error_release: options.synaptic_error_release,
+            sensory_pattern: SensoryPattern::default(),
+            context_releases: 0,
+            context_release_blocks: 0,
             alarm_gain: options.alarm_gain,
             alarm: 0.0,
             fast_gain: options.fast_gain,
@@ -188,7 +206,18 @@ impl RewardSystem {
         self.prediction[0] - self.prediction[1]
     }
 
+    pub fn tracks_consolidation_context(&self) -> bool {
+        self.synaptic_soft_bounds && self.synaptic_error_release
+    }
+
+    pub fn observe_sensory_pattern(&mut self, mut pattern: Vec<crate::node::Pos>) {
+        pattern.sort_unstable();
+        pattern.dedup();
+        self.sensory_pattern = pattern.into();
+    }
+
     pub fn reset_activity(&mut self, lattice: &mut Lattice) {
+        self.sensory_pattern = SensoryPattern::default();
         self.pre.clear();
         self.eligibility.clear();
         self.prediction = [0.0, 0.0];
@@ -425,6 +454,54 @@ impl RewardSystem {
         }
     }
 
+    fn soft_update(&mut self, link: &mut Synapse, change: f64, eligibility: f64,
+                   prediction_error: f64, capture_reward: f64, fast_gain: Option<f64>) -> bool {
+        if change.is_nan() || !eligibility.is_finite() {
+            return false;
+        }
+        let eligibility = eligibility.clamp(0.0, 1.0);
+        let before = (link.labile, link.stable, link.fast, link.weight);
+        let stored = link.soft_capture.get_or_insert_with(Default::default);
+        link.metaplastic = true;
+        let stable = link.stable;
+        let weakening = change < 0.0;
+        let mut release = false;
+        if weakening && stable > 0.0 && self.synaptic_error_release
+            && eligibility > 0.0 && eligibility * prediction_error.abs() > SYNAPTIC_SURPRISE_THRESHOLD {
+            release = stored.consolidated.as_ref().is_some_and(|context|
+                sensory_cosine(&self.sensory_pattern, context) > CONSOLIDATION_CONTEXT_SIMILARITY);
+            if release {
+                self.context_releases += 1;
+            } else {
+                self.context_release_blocks += 1;
+            }
+        }
+        let factor = if weakening {
+            let inertia = if release { self.synaptic_inertia * SYNAPTIC_RELEASE_INERTIA }
+                          else { self.synaptic_inertia };
+            1.0 / (1.0 + inertia * stable.abs())
+        } else {
+            (1.0 - link.weight.abs() / LABILE_LIMIT).clamp(0.0, 1.0)
+        };
+        let delta = change.clamp(-LABILE_LIMIT, LABILE_LIMIT) * factor;
+        link.labile = (link.labile + delta).clamp(0.0, LABILE_LIMIT);
+        if let Some(gain) = fast_gain {
+            link.fast = (link.fast + gain * delta).clamp(-LABILE_LIMIT, LABILE_LIMIT);
+        }
+        if release && link.labile < stable {
+            // Permit an ordinary, attenuated depression step on the stable component.
+            link.stable = (stable + delta).max(link.labile).clamp(0.0, LABILE_LIMIT);
+        }
+        if delta > 0.0 && eligibility * capture_reward > SYNAPTIC_CAPTURE_THRESHOLD {
+            link.capture_ready = true;
+            if self.synaptic_error_release && stored.pending.is_none() && !self.sensory_pattern.is_empty() {
+                stored.pending = Some(self.sensory_pattern.clone());
+            }
+        }
+        link.refresh_weight();
+        link.capture_ready || before != (link.labile, link.stable, link.fast, link.weight)
+    }
+
     fn change(&mut self, lattice: &mut Lattice, source: Id, target: Id, change: f64,
               eligibility: f64, prediction_error: f64, capture_reward: f64) -> bool {
         let Some(index) = self.eligible(lattice, source, target) else { return false };
@@ -439,8 +516,21 @@ impl RewardSystem {
         };
         let node = &mut lattice.nodes[source];
         let link = &mut node.links[index];
-        let before = (link.labile, link.stable, link.contradictions, link.weight);
         let mut change = if link.kind == SynKind::Inhibitory { -change } else { change };
+        if self.synaptic_soft_bounds {
+            if !self.soft_update(link, change, eligibility, prediction_error, capture_reward, fast_gain) {
+                return false;
+            }
+            if fast_gain.is_some() && link.fast != 0.0 {
+                self.fast_links.insert((source, target), self.tick);
+            }
+            if node.kind == Kind::Associative && node.association_targets.contains(&target) {
+                node.mark_association_dirty(target);
+            }
+            lattice.reward_dirty.insert((source, target));
+            return true;
+        }
+        let before = (link.labile, link.stable, link.contradictions, link.weight);
         let stable = link.stable;
         let surprising = self.synaptic_error_release
             && eligibility * prediction_error.abs() >= SYNAPTIC_SURPRISE_THRESHOLD;

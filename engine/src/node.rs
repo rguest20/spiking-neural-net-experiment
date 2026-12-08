@@ -4,10 +4,21 @@
 //! Every rule here uses only the cell's own state, its own contacts and the
 //! spike flags of its targets.
 
+use std::sync::Arc;
+
 use crate::pymath::{pmax, pmin, ppow, psum};
 
 pub type Pos = (i32, i32);
 pub type Id = usize;
+
+/// Sorted positions of the sensory inputs active at observation onset.
+pub type SensoryPattern = Arc<[Pos]>;
+
+#[derive(Clone, Debug, Default)]
+pub struct SoftCapture {
+    pub pending: Option<SensoryPattern>,
+    pub consolidated: Option<SensoryPattern>,
+}
 
 pub const LABILE_LIMIT: f64 = 0.65;
 pub const CONTRADICTIONS_REQUIRED: i64 = 3;
@@ -126,6 +137,7 @@ pub struct Synapse {
     pub contradictions: i64,
     pub metaplastic: bool,
     pub capture_ready: bool,
+    pub soft_capture: Option<Box<SoftCapture>>,
     pub prediction: ActionPrediction,
     pub motor_inhibition: f64,
     pub fast: f64,
@@ -144,6 +156,7 @@ impl Synapse {
             contradictions: 0,
             metaplastic: false,
             capture_ready: false,
+            soft_capture: None,
             prediction: ActionPrediction::default(),
             motor_inhibition: 0.0,
             fast: 0.0,
@@ -157,8 +170,13 @@ impl Synapse {
     pub fn refresh_weight(&mut self) {
         match self.kind {
             SynKind::Plain => {}
-            SynKind::Credit => self.weight = pmax(0.0, pmax(self.labile, self.stable) + self.fast),
-            SynKind::Inhibitory => self.weight = -pmax(0.0, pmax(self.labile, self.stable) + self.fast),
+            SynKind::Credit | SynKind::Inhibitory => {
+                let mut magnitude = pmax(0.0, pmax(self.labile, self.stable) + self.fast);
+                if self.soft_capture.is_some() {
+                    magnitude = magnitude.min(LABILE_LIMIT);
+                }
+                self.weight = if self.kind == SynKind::Inhibitory { -magnitude } else { magnitude };
+            }
         }
     }
 
@@ -170,7 +188,15 @@ impl Synapse {
     pub fn resolve_labile(&mut self) {
         if self.metaplastic {
             if self.capture_ready {
+                let before = self.stable;
                 self.consolidate();
+                if let Some(context) = self.soft_capture.as_mut() {
+                    let captured = context.pending.take();
+                    // Later co-activation cannot silently replace the context that protected the contact.
+                    if self.stable > before && context.consolidated.is_none() {
+                        context.consolidated = captured;
+                    }
+                }
                 self.capture_ready = false;
             } else {
                 self.labile += 0.1 * (self.stable - self.labile);
@@ -642,7 +668,14 @@ impl Node {
         let dirty = std::mem::take(&mut self.association_dirty);
         for target in dirty {
             if let Some(link) = self.link_mut(target) {
-                if link.labile > link.stable {
+                if link.soft_capture.is_some() {
+                    let before = link.stable;
+                    link.resolve_labile();
+                    updates += (link.stable > before) as i64;
+                    if (link.labile - link.stable).abs() > 1e-6 {
+                        self.association_dirty.push(target);
+                    }
+                } else if link.labile > link.stable {
                     link.consolidate();
                     updates += 1;
                 }

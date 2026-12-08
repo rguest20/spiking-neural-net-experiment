@@ -32,6 +32,7 @@ pub struct Config {
     pub reward_reconsolidation: bool,
     pub synaptic_inertia: f64,
     pub synaptic_asymmetry: bool,
+    pub synaptic_soft_bounds: bool,
     pub synaptic_error_release: bool,
     pub readout_decay: Option<f64>,
     pub predictive_associations: bool,
@@ -115,6 +116,9 @@ impl Config {
         }
         if self.synaptic_asymmetry && (self.synaptic_inertia == 0.0 || !reward) {
             return err("synaptic asymmetry requires positive inertia and the neural reward system");
+        }
+        if self.synaptic_soft_bounds && !self.synaptic_asymmetry {
+            return err("soft synaptic bounds require asymmetric synaptic inertia");
         }
         if self.synaptic_error_release && !self.synaptic_asymmetry {
             return err("synaptic error release requires asymmetric synaptic inertia");
@@ -332,6 +336,7 @@ impl Brain {
                     reconsolidate: config.reward_reconsolidation,
                     synaptic_inertia: config.synaptic_inertia,
                     synaptic_asymmetry: config.synaptic_asymmetry,
+                    synaptic_soft_bounds: config.synaptic_soft_bounds,
                     synaptic_error_release: config.synaptic_error_release,
                     alarm_gain: config.reward_alarm_gain,
                     fast_gain: config.reward_fast_gain,
@@ -844,6 +849,10 @@ impl Brain {
         let continuous = self.continuous_override.get(&menu).copied().unwrap_or(sensory);
         if !continuous {
             self.lattice.reset_activity();
+        }
+        if self.lattice.reward.as_ref().is_some_and(|reward| reward.tracks_consolidation_context()) {
+            let pattern = stimulus.iter().map(|&id| self.lattice.pos(id)).collect();
+            self.lattice.reward.as_mut().unwrap().observe_sensory_pattern(pattern);
         }
         for stimulus in [stimulus, Vec::new()] {
             let currents = if sensory { self.sensory_motor_gate() } else { Currents::new() };
