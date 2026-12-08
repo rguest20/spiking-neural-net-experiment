@@ -3565,3 +3565,106 @@ In the historical sweep, the selective-memory, delayed-credit detour, and corrid
 Each regression rerun used the same six seeds and training budgets. All six eligible evidence neurons in integrated navigation retained their seeded threshold variation. Sleep-time adaptation changed two evidence thresholds per seed, matching baseline on both navigation probes.
 
 The full verification repeated 248 matched runs across 11 benchmarks and four extended room runs. The earlier outcome totals for recall, delayed matching, temporal context, reversal, and cooperative communication were reproduced. At 16,384 cells, adaptive recall again matched baseline at 5,045/12,288. Fixed ±2% and ±8% remained slightly lower at 5,041/12,288 and 5,020/12,288. All 167 software regression tests passed.
+
+## Activity-silent retention across quiet delays
+
+### Question and protocol
+
+This experiment asked whether short-term synaptic dynamics retain a cue through
+a quiet gap so that a common neutral report observation can reactivate the
+correct choice. Twelve independently seeded associative brains used the
+existing `short-term` and `reward` systems. Each learned an independently
+balanced A/B-to-left/right mapping through ordinary cue observations, a
+variable delay, a common `neutral:report` observation, an action and scalar
+feedback. There were no episode resets or externally allocated cue cells.
+Training used 512 trials per seed and delays of 0, 1, 2 and 4 ticks; half the
+trials also included a non-informative sensory distractor. Aggregate training
+accuracy was 5,567/6,144 (90.6%).
+
+Frozen copies were probed at unseen delays of 8, 16, 32 and 64 ticks, with and
+without the distractor. Four matched conditions were compared:
+
+1. **Quiet:** the cue was presented once, followed by the specified elapsed
+   time and then the report observation.
+2. **Facilitation cleared:** the explicit research ablation cleared all
+   synaptic facilitation and depression on that frozen copy immediately before
+   the report.
+3. **Facilitation cleared throughout:** the same ablation was applied after
+   the cue and after every quiet tick in the delay, preventing short-term
+   dynamics from accumulating during the gap. This is a frozen-copy causal
+   intervention.
+4. **Cue maintained:** the environment re-presented the cue every two ticks
+   during the same elapsed delay. This is a sensory-supported persistent
+   activity control, not an ordinary learned capability.
+
+Read-only tick recording counted spikes in the cue's sensory relay during the
+quiet gap and in the cue-maintained condition. Other network spikes were also
+counted. No activity was injected into the lattice.
+
+### Results
+
+Each entry pools 24 probes (12 seeds × 2 cues); the distractor column is a
+separate set of 24 probes.
+
+| Condition | 8 ticks | 16 ticks | 32 ticks | 64 ticks |
+| --- | ---: | ---: | ---: | ---: |
+| Quiet, no distractor | 24/24 | 12/24 | 12/24 | 12/24 |
+| Quiet, distractor | 24/24 | 12/24 | 12/24 | 12/24 |
+| Facilitation cleared, no distractor | 24/24 | 12/24 | 12/24 | 12/24 |
+| Facilitation cleared, distractor | 24/24 | 12/24 | 12/24 | 12/24 |
+| Facilitation cleared throughout, no distractor | 24/24 | 12/24 | 12/24 | 12/24 |
+| Facilitation cleared throughout, distractor | 24/24 | 12/24 | 12/24 | 12/24 |
+| Cue maintained, no distractor | 24/24 | 24/24 | 24/24 | 24/24 |
+| Cue maintained, distractor | 24/24 | 24/24 | 24/24 | 24/24 |
+
+Every seed was perfect at 8 ticks and exactly one of its two cue reports was
+correct at each longer quiet delay, both before and after the facilitation
+ablation. Keeping the cue externally available preserved both reports at every
+tested delay. At each longer quiet delay, each brain chose the same action for
+both cues: 9 of 12 brains defaulted to `left`, and 3 defaulted to `right`.
+The across-gap facilitation ablation also made no difference. There were no
+silent actions. Distractors did not change the aggregate scores.
+
+In quiet gaps, the cue relay fired 0 times over 2,880 recorded ticks across
+the four delays. Other cells still fired: 2,179 network spike events were
+recorded in those windows. The cue-maintained condition produced 720 cue-relay
+spikes over the same 2,880 ticks, alongside 9,518 total network spike events.
+Thus the control restores behavior while delivering substantially more
+cue-specific activity.
+
+### Interpretation and limitations
+
+The learner retained and reported the mapping across 8 ticks, but not at 16–64
+ticks. Clearing short-term synaptic dynamics immediately before report had no
+measurable effect at any delay. These results provide no evidence that the
+existing facilitation mechanism caused the retained report in this task. The
+stronger across-gap ablation gives the same negative result. The
+repeated-cue control shows that current sensory evidence can support longer
+reporting; it does not show that the brain can sustain persistent firing on
+its own.
+
+The comparison matched elapsed time, not firing rate. Quiet-gap cue-relay
+activity was zero, so a nonzero persistent-firing condition cannot be
+rate-matched to it. Re-presenting the cue also supplies fresh evidence and
+changes overall network activity. This small, binary report task cannot
+distinguish other latent representations from a learned short-lived
+cue-to-action association. Tick recording sampled the cue relay and total
+spikes, not every possible cue-selective population. Each brain's identical
+response to both cues at long delays directly shows loss of behavioral cue
+discrimination in this setup, but does not establish what representation
+remained internally.
+
+No neural mechanism or ordinary training interface was changed. The neural
+components were the existing associative recurrence, short-term synaptic
+dynamics and reward learning. The environment supplied raw cue/report/
+distractor observations and scalar outcomes; the cue-maintained condition is
+explicitly a frozen sensory-support control. A larger task with independent
+report mappings, activity-resolved measurements and a more selective
+facilitation intervention would be needed before making a general claim about
+activity-silent retention.
+
+Reproduce the cohort with:
+
+```sh
+python3 -m experiments.activity_silent_retention --episodes 512
+```
