@@ -289,6 +289,12 @@ class RustSpikingBrain:
         self._native.advance(ticks, bool(learn))
 
     def feedback(self, reward: float, *, terminal: bool) -> None:
+        """Report an observed outcome.
+
+        With temporal-difference learning, a non-terminal outcome is credited at
+        the next decision (``reward + discount * V(next) - V(previous)``); a
+        terminal outcome closes the decision chain.
+        """
         self._native.feedback(float(reward), bool(terminal))
 
     def register_action_group(self, menu) -> None:
@@ -306,7 +312,11 @@ class RustSpikingBrain:
         self._native.start_episode()
 
     def cancel_pending_credit(self) -> None:
-        """Discard credit for an interrupted experience without inventing an outcome."""
+        """Discard credit for an interrupted experience without inventing an outcome.
+
+        Clears reward-credit traces, including neural actor tags, and closes any
+        open temporal-difference decision chain.
+        """
         self._native.cancel_pending_credit()
 
     def sleep(self, *, compact: bool = False, min_idle_ticks: int = 1000, max_weight: float = 0.04,

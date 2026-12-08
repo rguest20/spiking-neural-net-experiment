@@ -57,6 +57,130 @@ pub struct Config {
     pub local_gate_noise: String,
 }
 
+const PLASTICITY_MODES: [&str; 12] = ["baseline", "habituation", "prediction-error", "accumulation", "combined",
+    "aversive", "competitive", "aversive-competitive", "symmetric", "covariance", "value", "precision-aversive"];
+const CURIOSITY_MODES: [&str; 3] = ["none", "novelty", "progress"];
+const CREDIT_MODES: [&str; 2] = ["relay", "action"];
+const EXPLORATION_MODES: [&str; 8] = ["standard", "broad", "homeostatic", "terminal-homeostatic",
+    "reward-homeostatic", "leaky-homeostatic", "local-homeostatic", "action-recency"];
+const SYSTEM_NAMES: [&str; 4] = ["short-term", "reward", "replay", "prediction"];
+
+impl Config {
+    /// The invariants `SpikingBrain` enforced at construction, checked at the engine boundary.
+    ///
+    /// Options are expected fully resolved (integrated defaults applied and
+    /// `associative` already implied by any enabled system).
+    pub fn validate(&self) -> Result<()> {
+        let unit = |name: &str, value: f64| -> Result<()> {
+            if value.is_finite() && (0.0..=1.0).contains(&value) { Ok(()) } else { err(format!("{name} must be finite and in [0, 1]")) }
+        };
+        let open_unit = |name: &str, value: f64| -> Result<()> {
+            if value.is_finite() && value > 0.0 && value < 1.0 { Ok(()) } else { err(format!("{name} must be finite and in (0, 1)")) }
+        };
+        let nonnegative = |name: &str, value: f64| -> Result<()> {
+            if value.is_finite() && value >= 0.0 { Ok(()) } else { err(format!("{name} must be finite and nonnegative")) }
+        };
+        if self.menus.is_empty() || self.menus.contains(&0) {
+            return err("menus must be nonempty and contain at least one action each");
+        }
+        if self.relay_copies < 1 {
+            return err("relay_copies must be a positive integer");
+        }
+        for (name, value, allowed) in [("plasticity", &self.plasticity, &PLASTICITY_MODES[..]),
+                                       ("curiosity", &self.curiosity, &CURIOSITY_MODES[..]),
+                                       ("credit", &self.credit, &CREDIT_MODES[..]),
+                                       ("exploration", &self.exploration, &EXPLORATION_MODES[..]),
+                                       ("surprise_mode", &self.surprise_mode, &["volatility", "absolute"][..]),
+                                       ("frustration_mode", &self.frustration_mode, &["suppress", "growth", "attention"][..]),
+                                       ("memory_release_scope", &self.memory_release_scope, &["global", "local"][..]),
+                                       ("local_gate_noise", &self.local_gate_noise, &["bounded", "gumbel"][..])] {
+            if !allowed.contains(&value.as_str()) {
+                return err(format!("unknown {name} {value:?}"));
+            }
+        }
+        ContextMode::parse(&self.context_mode)?;
+        let mut seen = Vec::new();
+        for system in &self.systems {
+            if !SYSTEM_NAMES.contains(&system.as_str()) || seen.contains(system) {
+                return err(format!("systems must be distinct names from {SYSTEM_NAMES:?}"));
+            }
+            seen.push(system.clone());
+        }
+        let reward = self.systems.iter().any(|s| s == "reward");
+        if !self.systems.is_empty() && !self.associative {
+            return err("developing systems require associative recurrence");
+        }
+        if self.associative && self.recurrent_context {
+            return err("associative recurrence and relay self-recurrence are separate experiments");
+        }
+        if !(self.action_recency_gain.is_finite() && self.action_recency_gain > 0.0) {
+            return err("action recency gain must be finite and positive");
+        }
+        open_unit("action recency decay", self.action_recency_decay)?;
+        if self.plasticity == "covariance" && self.credit != "relay" {
+            return err("covariance eligibility requires relay-centered reward credit");
+        }
+        if self.plasticity == "value" && self.credit != "action" {
+            return err("value plasticity requires action-conditioned reward credit");
+        }
+        if let Some(value) = self.reward_pairing_decay {
+            unit("reward_pairing_decay", value)?;
+        }
+        unit("reward_tag_capture", self.reward_tag_capture)?;
+        if let Some(value) = self.readout_decay {
+            open_unit("readout_decay", value)?;
+            if !self.associative {
+                return err("slow readout currents require associative recurrence");
+            }
+        }
+        nonnegative("reward_alarm_gain", self.reward_alarm_gain)?;
+        nonnegative("surprise_exploration", self.surprise_exploration)?;
+        nonnegative("reward_fast_gain", self.reward_fast_gain)?;
+        unit("conjunction_fast_consolidation", self.conjunction_fast_consolidation)?;
+        unit("td_discount", self.td_discount)?;
+        nonnegative("novelty_gain", self.novelty_gain)?;
+        nonnegative("frustration_gain", self.frustration_gain)?;
+        open_unit("frustration_decay", self.frustration_decay)?;
+        if self.sensory_memory < 0 {
+            return err("sensory_memory must be a nonnegative hold window");
+        }
+        for (enabled, name) in [(self.inhibitory_readout, "inhibitory readout"), (self.conjunctions, "conjunction growth"),
+                                (self.sensory_memory != 0, "sensory memory"), (self.reward_td, "temporal-difference learning"),
+                                (self.surprise_exploration != 0.0, "surprise-scaled exploration")] {
+            if enabled && !reward {
+                return err(format!("{name} requires the neural reward system"));
+            }
+        }
+        if self.novelty_gain != 0.0 && !self.reward_td {
+            return err("novelty enters learning through the temporal-difference error");
+        }
+        if self.frustration_gain != 0.0 && !self.reward_td {
+            return err("frustration compares temporal-difference errors with expectations");
+        }
+        if self.frustration_gain != 0.0 && self.frustration_mode != "suppress" && !self.conjunctions {
+            return err("frustration-driven growth requires conjunctions");
+        }
+        if self.learned_memory_release {
+            if self.sensory_memory == 0 {
+                return err("learned release requires sensory memory");
+            }
+            if self.memory_action_reset {
+                return err("learned release replaces fixed memory action reset");
+            }
+        }
+        if self.memory_release_scope == "local" && !self.learned_memory_release {
+            return err("local release requires a learned release gate");
+        }
+        if self.local_gate_noise != "bounded" && self.memory_release_scope != "local" {
+            return err("local_gate_noise requires local release");
+        }
+        if self.memory_keep_refresh && !self.learned_memory_release {
+            return err("memory_keep_refresh requires a learned release gate");
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum StateKey {
     Relay(Id),
@@ -164,6 +288,7 @@ const INITIAL_JITTER: [f64; 3] = [-0.002, 0.0, 0.002];
 
 impl Brain {
     pub fn new(config: Config) -> Result<Self> {
+        config.validate()?;
         let plasticity = config.plasticity.as_str();
         let exploration = config.exploration.as_str();
         let combined = matches!(
@@ -365,7 +490,17 @@ impl Brain {
         keys
     }
 
+    /// Reject action-group indices that do not exist.
+    pub fn check_menu(&self, menu: usize) -> Result<()> {
+        if menu < self.controllers.len() {
+            Ok(())
+        } else {
+            err(format!("action group {menu} does not exist ({} registered)", self.controllers.len()))
+        }
+    }
+
     pub fn encode(&mut self, features: &[String], menu: usize, grow: bool) -> Result<Vec<Id>> {
+        self.check_menu(menu)?;
         let mut active: Vec<Id> = Vec::new();
         for key in self.sensory_keys(features) {
             let index = (menu, key);
@@ -688,6 +823,7 @@ impl Brain {
 
     /// Present encoded sensory positions as a controller does (`MotorController._sense`).
     pub fn controller_sense(&mut self, menu: usize, stimulus: Vec<Id>, learn: bool) -> Result<()> {
+        self.check_menu(menu)?;
         let sensory = self.continuous();
         let continuous = self.continuous_override.get(&menu).copied().unwrap_or(sensory);
         if !continuous {
@@ -707,6 +843,7 @@ impl Brain {
 
     /// Encode explicit channel keys without the default feature expansion (fixed-encoder control).
     pub fn encode_keys(&mut self, keys: &[Vec<String>], menu: usize, grow: bool) -> Result<Vec<Id>> {
+        self.check_menu(menu)?;
         let mut active: Vec<Id> = Vec::new();
         for key in keys {
             let index = (menu, key.clone());
@@ -745,6 +882,9 @@ impl Brain {
     }
 
     pub fn advance(&mut self, ticks: i64, learn: bool) -> Result<()> {
+        if ticks < 0 {
+            return err("ticks must be a nonnegative integer");
+        }
         let learning = learn && self.continuous();
         for _ in 0..ticks {
             let currents = self.sensory_motor_gate();
@@ -754,6 +894,9 @@ impl Brain {
     }
 
     pub fn register_action_group(&mut self, size: usize) -> Result<usize> {
+        if size == 0 {
+            return err("an action group must contain at least one action");
+        }
         let row = self.lattice.nodes.iter().filter(|n| n.alive).map(|n| n.pos.0).max().unwrap_or(0) + 1;
         let mut motors = Vec::new();
         for index in 0..size {
@@ -863,10 +1006,12 @@ impl Brain {
         let mut system = self.lattice.reward.take().unwrap();
         let result = system.bootstrap(&mut self.lattice, clock, &spikes, intrinsic, self.novelty_value, &edges);
         let shortfall = system.last_shortfall;
+        let compared = system.last_compared;
         self.lattice.reward = Some(system);
         result?;
         if self.frustration_growth.is_some() {
-            if !self.decision_drive.is_empty() {
+            // Shortfall statistics learn only from an actual comparison of two decision states.
+            if compared && !self.decision_drive.is_empty() {
                 self.grow_from_shortfall(shortfall * self.frustration_gain)?;
             }
         } else if self.frustration_gain != 0.0 && !self.decision_edges.is_empty() && shortfall > 0.0 {
@@ -882,6 +1027,7 @@ impl Brain {
     }
 
     pub fn motor_step(&mut self, menu: usize, learn: bool) -> Result<Option<usize>> {
+        self.check_menu(menu)?;
         if learn && self.reward_td {
             self.bootstrap()?;
         }
@@ -1366,13 +1512,20 @@ impl Brain {
     }
 
     pub fn feedback(&mut self, reward: f64, terminal: bool) -> Result<()> {
+        if !reward.is_finite() {
+            return err("reward must be finite");
+        }
         if self.lattice.developing && self.lattice.reward.is_some() {
             let clock = self.lattice.context_clock;
             let mut system = self.lattice.reward.take().unwrap();
-            let result = system.feedback(&mut self.lattice, reward, clock);
-            let (learning, error) = (system.learning, system.last_prediction_error);
+            let result = system.feedback(&mut self.lattice, reward, clock, terminal);
+            let (learning, error, deferred) = (system.learning, system.last_prediction_error, system.last_deferred);
             self.lattice.reward = Some(system);
             self.reward_updates += result?;
+            if deferred {
+                // The decision chain continues; its comparison happens at the next decision.
+                return Ok(());
+            }
             if self.frustration_growth.is_some() {
                 self.decision_drive.clear();
             }
@@ -1397,8 +1550,14 @@ impl Brain {
         self.rng = PyRandom::new(seed);
     }
 
+    /// Discard credit for an interrupted experience without inventing an outcome.
     pub fn cancel_pending_credit(&mut self) {
         self.eligibility.clear();
+        if let Some(system) = self.lattice.reward.as_mut() {
+            system.cancel_credit();
+        }
+        self.decision_edges.clear();
+        self.decision_drive.clear();
     }
 
     pub fn reset_activity(&mut self) {
@@ -1533,9 +1692,48 @@ impl Brain {
         }
         if !removed.is_empty() {
             self.lattice.remove_nodes(&removed);
+            let map = self.lattice.compact()?;
+            self.remap_cells(&map);
         }
         let remaining = self.lattice.nodes.iter().filter(|n| n.alive).count();
         Ok(Some(SleepReport { retired_channels: retired, retired_nodes: removed.len(), remaining_nodes: remaining }))
+    }
+
+    /// Renumber brain-level cell references after the lattice released retired cells.
+    fn remap_cells(&mut self, map: &[Option<Id>]) {
+        let keep = |id: Id| map[id];
+        let edge = |(s, t): Edge| Some((keep(s)?, keep(t)?));
+        for controller in self.controllers.iter_mut() {
+            *controller = controller.iter().map(|&id| keep(id).expect("motors are never retired")).collect();
+        }
+        self.receptors = self.receptors.drain().filter_map(|(k, id)| keep(id).map(|id| (k, id))).collect();
+        self.shared_receptors = self.shared_receptors.drain(..).filter_map(|(k, id)| keep(id).map(|id| (k, id))).collect();
+        self.shared_index = self.shared_index.drain().filter_map(|(k, id)| keep(id).map(|id| (k, id))).collect();
+        self.receptor_copies = self.receptor_copies.drain()
+            .filter_map(|(id, copies)| keep(id).map(|id| (id, copies.iter().filter_map(|&c| keep(c)).collect())))
+            .collect();
+        self.motor_bias = self.motor_bias.drain().filter_map(|(id, v)| keep(id).map(|id| (id, v))).collect();
+        let mut eligibility = OrdMap::new();
+        for (e, v) in self.eligibility.iter() {
+            if let Some(e) = edge(e) {
+                eligibility.insert(e, v);
+            }
+        }
+        self.eligibility = eligibility;
+        self.dirty = self.dirty.drain().filter_map(edge).collect();
+        self.decision_edges = self.decision_edges.drain(..).filter_map(edge).collect();
+        let mut drive = OrdMap::new();
+        for (id, v) in self.decision_drive.iter() {
+            if let Some(id) = keep(id) {
+                drive.insert(id, v);
+            }
+        }
+        self.decision_drive = drive;
+        self.exposures = self.exposures.drain().filter_map(|(id, v)| keep(id).map(|id| (id, v))).collect();
+        for list in [&mut self.association_relays, &mut self.interneurons, &mut self.memory_cells,
+                     &mut self.conjunction_cells, &mut self.last_decision_sources] {
+            *list = list.iter().filter_map(|&id| keep(id)).collect();
+        }
     }
 
     pub fn network_size(&self) -> (usize, usize) {

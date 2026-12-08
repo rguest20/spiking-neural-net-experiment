@@ -42,6 +42,23 @@ class RustEngineTest(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 RustSpikingBrain(MENUS, 1, **options)
 
+    def test_raw_engine_rejects_invalid_configuration_and_indices(self):
+        """The extension boundary reports invalid use as ValueError, never a Rust panic."""
+        from brain.engine import resolve_options
+        base = resolve_options(MENUS, 1)
+        for overrides in ({"menus": []}, {"menus": [0]}, {"relay_copies": 0}, {"plasticity": "bogus"},
+                          {"systems": ["reward"], "associative": False},
+                          {"associative": True, "systems": ["short-term"], "sensory_memory": 4}):
+            with self.subTest(overrides=overrides), self.assertRaises(ValueError):
+                spikebrain_engine.Engine({**base, **overrides})
+        engine = spikebrain_engine.Engine(base)
+        for call in (lambda: engine.sense(["x"], 5, True), lambda: engine.choose(["x"], 2, True),
+                     lambda: engine.motor_step(9, True), lambda: engine.motors(3),
+                     lambda: engine.register_action_group(0), lambda: engine.advance(-1, True),
+                     lambda: engine.r_set_continuous(4, True)):
+            with self.assertRaises(ValueError):
+                call()
+
     def test_factory_builds_rust_brains(self):
         with patch.dict(os.environ, {"SPIKEBRAIN_ENGINE": ""}):
             self.assertIsInstance(create_brain(MENUS, 1), RustSpikingBrain)

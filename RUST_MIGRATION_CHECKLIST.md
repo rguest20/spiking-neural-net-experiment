@@ -260,6 +260,32 @@ faster. Idle full-system ticks remain slower than learning ticks on both
 engines; the per-tick temporal-association pass over every sequence contact is
 the main remaining cost.
 
+## Correctness audit
+
+A targeted audit after the migration. The deleted Python implementation was
+restored from history in a separate worktree to check each finding against it.
+Each fix was preceded by a failing regression test
+(`engine/tests/audit_lifecycle.rs`, `audit_boundary.rs`, `retirement_memory.rs`,
+and `tests/test_rust_engine.py`).
+
+| Finding | In Python? | Kind | Resolution |
+|---|---|---|---|
+| `feedback(terminal=False)` closed the TD decision chain: `terminal` was never passed to the reward system, so an outcome inside an episode ended temporal-difference credit and the next decision started a new chain. | Yes | Defect (latent: every TD study gives terminal outcomes only) | A non-terminal outcome inside an open chain is held and credited at the next comparison, `r + discount * V(next) - V(previous)`. A terminal outcome closes the chain, including any held outcome. Behaviour without TD, and with terminal outcomes, is unchanged. |
+| Frustration-growth pair statistics took a zero-error observation at the first decision after sleep or a reset (or any bootstrap that made no comparison), because the stored decision drive survived while the chain was closed. | Yes | Defect | Shortfall statistics now learn only when a bootstrap actually compared two decision states. |
+| `cancel_pending_credit` did nothing for reward-system brains: neural actor tags and the open decision chain survived. | Yes | Defect against its documented contract | It also discards actor tags, the open chain and the stored decision edges and drive. |
+| A frozen (non-learning) decision in place leaves the decision chain open, so learning resumed afterwards compares across the evaluation. | Yes | Intended | Frozen decisions are experienced time without plasticity; protocols evaluate on deep copies. Documented, not changed. |
+| Other lifecycle state: terminal outcomes close the chain; `start_episode` does not reset associative state (episode boundaries are environmental events); `reset_activity`, `ablate_context` and `sleep` close the chain and clear suppression while keeping learned expectations. | Yes | Intended | Unchanged. |
+| The raw engine panicked or silently accepted invalid input: empty menus or action groups, `relay_copies=0`, unknown modes, reward-dependent mechanisms without the reward system, systems without associative recurrence, invalid menu indices, negative `advance`, non-finite rewards. | No; Python validated at construction and looked menus up by key | Defect at the Rust boundary | `Config::validate` enforces the Python construction rules in `Brain::new`. Menu indices, action-group sizes, tick counts and finite rewards are checked. Errors reach Python as `ValueError`. |
+| Compact sensory retirement only marked cells dead: ids were never reused and per-cell storage was kept. Over 41 grow-and-retire cycles (1,600 channels), live heap grew from 223 KB to 7.3 MB with 7 live neurons in 6,567 id slots. The Python reference stayed flat (+160 B). | No | Defect (Rust port) | Retirement now drops retired cells and renumbers survivors in order (the order a Python dict keeps after deletions). Live heap stays at 11.2 KB from the first cycle to the last. |
+
+Parity after the fixes: the same three lifecycle fixes were applied to the
+restored Python reference, and `tests/data/reference_traces.json.gz` was
+re-recorded from it. Only the three TD scenarios with non-terminal outcomes
+changed; Rust matches all 19. A 1,500-decision live lockstep against the
+patched reference over 6 configurations and 3 seeds shows no action or spike
+divergence. All 46 golden experiment runs and the 11 longer commands are
+unchanged, and so are their reported results.
+
 ## Internals inventory (resolved)
 
 At migration start, experiments and tests held about 505 `brain.lattice`

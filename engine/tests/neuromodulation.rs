@@ -111,7 +111,7 @@ fn pair(lattice: &mut Lattice, system: &mut RewardSystem) -> Vec<Id> {
 
 fn feedback(lattice: &mut Lattice, system: &mut RewardSystem, reward: f64) -> i64 {
     let tick = lattice.context_clock;
-    system.feedback(lattice, reward, tick).unwrap()
+    system.feedback(lattice, reward, tick, true).unwrap()
 }
 
 fn link(lattice: &Lattice, source: Id, target: Id) -> &Synapse {
@@ -710,9 +710,9 @@ fn invalid_feedback_and_time_leave_weights_unchanged() {
     let before = weight(&lattice, SOURCE, MOTOR);
     let clock = lattice.context_clock;
     for reward in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.01, -1.01] {
-        assert!(system.feedback(&mut lattice, reward, clock).is_err(), "reward {reward}");
+        assert!(system.feedback(&mut lattice, reward, clock, true).is_err(), "reward {reward}");
     }
-    assert!(system.feedback(&mut lattice, 1.0, clock - 1).is_err());
+    assert!(system.feedback(&mut lattice, 1.0, clock - 1, true).is_err());
     assert!(system.observe_tick(&mut lattice, &[], clock, true).is_err());
     assert_eq!(weight(&lattice, SOURCE, MOTOR), before);
 }

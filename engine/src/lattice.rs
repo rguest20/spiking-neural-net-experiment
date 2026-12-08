@@ -449,6 +449,110 @@ impl Lattice {
         self.drive_list.retain(|id| !removed.contains(id));
     }
 
+    /// Release retired cells: drop them from storage and renumber the survivors in
+    /// their existing order (the order a Python dict keeps after deletions).
+    /// Returns the old-to-new id map. Only lattices without developing systems or
+    /// associative evidence can be compacted; those hold no other cell references.
+    pub fn compact(&mut self) -> Result<Vec<Option<Id>>> {
+        if self.developing || self.evidence.is_some() || !self.sensory_inputs.is_empty() || !self.motors.is_empty()
+            || !self.dynamics.is_empty() || self.reward.is_some() || self.prediction.is_some()
+            || !self.memory_gate.is_empty() || !self.local_memory_gates.is_empty() {
+            return err("only lattices without developing systems can release retired cells");
+        }
+        let mut map = vec![None; self.nodes.len()];
+        let mut next = 0;
+        for (id, node) in self.nodes.iter().enumerate() {
+            if node.alive {
+                map[id] = Some(next);
+                next += 1;
+            }
+        }
+        let keep = |id: Id| map[id];
+        let remap_list = |list: &mut Vec<Id>| {
+            *list = list.iter().filter_map(|&id| keep(id)).collect();
+        };
+        fn retain_alive<T>(values: &mut Vec<T>, map: &[Option<Id>]) {
+            let mut index = 0;
+            values.retain(|_| {
+                let alive = map[index].is_some();
+                index += 1;
+                alive
+            });
+            values.shrink_to_fit();
+        }
+        let mut nodes = std::mem::take(&mut self.nodes);
+        nodes.retain(|node| node.alive);
+        for node in nodes.iter_mut() {
+            remap_list(&mut node.neighbours);
+            node.links.retain(|link| keep(link.target).is_some());
+            for link in node.links.iter_mut() {
+                link.target = keep(link.target).unwrap();
+            }
+            node.self_recurrence = node.self_recurrence.and_then(keep);
+            remap_list(&mut node.association_targets);
+            remap_list(&mut node.association_dirty);
+            remap_list(&mut node.sequence_targets);
+            node.target_activity = node.target_activity.iter().filter_map(|&(t, v)| keep(t).map(|t| (t, v))).collect();
+        }
+        nodes.shrink_to_fit();
+        self.nodes = nodes;
+        self.index = self.nodes.iter().enumerate().map(|(id, node)| (node.pos, id)).collect();
+        retain_alive(&mut self.spiked, &map);
+        retain_alive(&mut self.excitatory, &map);
+        retain_alive(&mut self.drive, &map);
+        retain_alive(&mut self.has_drive, &map);
+        retain_alive(&mut self.eligibility, &map);
+        retain_alive(&mut self.pending, &map);
+        retain_alive(&mut self.reference_thresholds, &map);
+        retain_alive(&mut self.intrinsic_eligible, &map);
+        retain_alive(&mut self.wake, &map);
+        retain_alive(&mut self.has_wake, &map);
+        retain_alive(&mut self.last_spike, &map);
+        remap_list(&mut self.spikes);
+        remap_list(&mut self.drive_list);
+        remap_list(&mut self.eligibility_list);
+        remap_list(&mut self.pending_list);
+        remap_list(&mut self.wake_list);
+        if let Some(treatment) = self.treatment.as_mut() {
+            let mut original = crate::ordmap::OrdMap::new();
+            for (id, value) in treatment.original.iter() {
+                if let Some(id) = keep(id) {
+                    original.insert(id, value);
+                }
+            }
+            treatment.original = original;
+            let remap_counts = |counts: &HashMap<Id, i64>| counts.iter().filter_map(|(&id, &v)| keep(id).map(|id| (id, v))).collect();
+            treatment.spike_counts = remap_counts(&treatment.spike_counts);
+            treatment.blank_spikes = remap_counts(&treatment.blank_spikes);
+            treatment.initial = treatment.initial.iter().filter_map(|(&id, &v)| keep(id).map(|id| (id, v))).collect();
+            treatment.propagated = treatment.propagated.iter()
+                .filter_map(|&(s, t)| Some((keep(s)?, keep(t)?))).collect();
+        }
+        if let Some(rule) = self.gate_override.as_mut() {
+            match (keep(rule.keep), keep(rule.release), keep(rule.move_motor)) {
+                (Some(k), Some(r), Some(m)) => {
+                    rule.keep = k;
+                    rule.release = r;
+                    rule.move_motor = m;
+                    remap_list(&mut rule.report_motors);
+                }
+                _ => self.gate_override = None,
+            }
+        }
+        if let Some(log) = self.tick_log.as_mut() {
+            for record in log.iter_mut() {
+                remap_list(&mut record.previous);
+                remap_list(&mut record.fired);
+                record.incoming = record.incoming.iter().filter_map(|&(s, t, w, e)| Some((keep(s)?, keep(t)?, w, e))).collect();
+                let pairs: Vec<_> = record.cells.iter().zip(&record.drive)
+                    .filter_map(|(c, &d)| keep(c.0).map(|id| ((id, c.1, c.2, c.3, c.4, c.5, c.6), d))).collect();
+                record.cells = pairs.iter().map(|p| p.0).collect();
+                record.drive = pairs.iter().map(|p| p.1).collect();
+            }
+        }
+        Ok(map)
+    }
+
     pub fn sort_by_pos(&self, ids: &mut [Id]) {
         ids.sort_by_key(|&id| self.nodes[id].pos);
     }

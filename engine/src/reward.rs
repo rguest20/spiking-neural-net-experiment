@@ -53,6 +53,12 @@ pub struct RewardSystem {
     pub td_traces: OrdMap<Id, f64>,
     pub last_td_error: f64,
     pub td_updates: i64,
+    /// Outcomes observed within an open decision chain, credited at the next comparison.
+    pub td_pending: f64,
+    /// Whether the last bootstrap compared two decision states.
+    pub last_compared: bool,
+    /// Whether the last outcome was held for the next comparison instead of closing the chain.
+    pub last_deferred: bool,
     pub frustration_gain: f64,
     pub frustration_decay: f64,
     pub frustration_suppression: bool,
@@ -106,6 +112,9 @@ impl RewardSystem {
             td_traces: OrdMap::new(),
             last_td_error: 0.0,
             td_updates: 0,
+            td_pending: 0.0,
+            last_compared: false,
+            last_deferred: false,
             frustration_gain: options.frustration_gain,
             frustration_decay: options.frustration_decay,
             frustration_suppression: options.frustration_suppression,
@@ -172,9 +181,7 @@ impl RewardSystem {
         self.alarm = 0.0;
         self.surprise_fast = 0.0;
         self.surprise_slow = 0.0;
-        self.td_value = None;
-        self.td_pred = [0.0, 0.0];
-        self.td_traces.clear();
+        self.close_chain();
         self.frustration.clear();
         self.last_shortfall = 0.0;
         for ((source, target), _) in self.fast_links.items() {
@@ -189,6 +196,20 @@ impl RewardSystem {
             }
         }
         self.fast_links.clear();
+    }
+
+    /// End the current decision chain without crediting it.
+    pub fn close_chain(&mut self) {
+        self.td_value = None;
+        self.td_pred = [0.0, 0.0];
+        self.td_traces.clear();
+        self.td_pending = 0.0;
+    }
+
+    /// Discard credit for an interrupted experience: actor tags and the open decision chain.
+    pub fn cancel_credit(&mut self) {
+        self.eligibility.clear();
+        self.close_chain();
     }
 
     pub fn register_source(&mut self, lattice: &mut Lattice, source: Id) -> Result<()> {
@@ -559,6 +580,7 @@ impl RewardSystem {
     }
 
     pub fn bootstrap(&mut self, lattice: &mut Lattice, tick: i64, sources: &[Id], intrinsic: f64, intrinsic_value: bool, decision_edges: &[Edge]) -> Result<i64> {
+        self.last_compared = false;
         if !self.td || !self.learning {
             return Ok(0);
         }
@@ -570,10 +592,12 @@ impl RewardSystem {
         let mut updates = 0;
         if let Some(previous) = self.td_value {
             let target = self.td_discount * value;
-            self.last_td_error = intrinsic + target - previous;
+            let outcome = std::mem::take(&mut self.td_pending);
+            self.last_td_error = intrinsic + outcome + target - previous;
+            self.last_compared = true;
             updates += self.actor_error(lattice, self.last_td_error, tick, 1.0, None)?;
             let traces = self.td_traces.clone();
-            let critic_target = target + if intrinsic_value { intrinsic } else { 0.0 };
+            let critic_target = target + outcome + if intrinsic_value { intrinsic } else { 0.0 };
             updates += self.critic_error(lattice, &traces, critic_target, self.td_pred);
             self.td_updates += 1;
             if self.frustration_gain != 0.0 && !decision_edges.is_empty() {
@@ -587,7 +611,13 @@ impl RewardSystem {
         Ok(updates)
     }
 
-    pub fn feedback(&mut self, lattice: &mut Lattice, reward: f64, tick: i64) -> Result<i64> {
+    /// Learn from an observed outcome.
+    ///
+    /// With temporal-difference learning, a non-terminal outcome inside an open
+    /// decision chain is held and credited at the next comparison
+    /// (`outcome + discount * V(next) - V(previous)`); a terminal outcome closes the
+    /// chain with `outcome - V(previous)`, including any held outcome.
+    pub fn feedback(&mut self, lattice: &mut Lattice, reward: f64, tick: i64, terminal: bool) -> Result<i64> {
         if !reward.is_finite() || !(-1.0..=1.0).contains(&reward) {
             return err("reward must be finite and in [-1, 1]");
         }
@@ -601,12 +631,22 @@ impl RewardSystem {
             self.tick = tick;
         }
         self.feedback_count += 1;
+        self.last_deferred = false;
+        let chain_open = self.td && self.td_value.is_some();
+        // Outcomes held earlier in the same transition count towards its comparison.
+        let total = if chain_open { reward + self.td_pending } else { reward };
         let expected = match self.td_value {
             Some(value) if self.td => value,
             _ => self.predicted_reward(),
         };
-        self.last_prediction_error = reward - expected;
+        self.last_prediction_error = total - expected;
         if !self.learning {
+            return Ok(0);
+        }
+        if chain_open && !terminal {
+            self.td_pending += reward;
+            self.last_deferred = true;
+            self.schedule_teacher(reward, tick);
             return Ok(0);
         }
         let error = self.last_prediction_error.abs();
@@ -619,21 +659,26 @@ impl RewardSystem {
                 actor_gain += self.alarm_gain * self.alarm;
             }
         }
-        let mut updates = self.actor_error(lattice, self.last_prediction_error, tick, actor_gain, Some(reward))?;
+        let mut updates = self.actor_error(lattice, self.last_prediction_error, tick, actor_gain, Some(total))?;
         let mut traces = self.critic_traces(lattice, tick);
         let mut predicted = self.prediction;
-        if self.td && self.td_value.is_some() {
+        if chain_open {
             traces = self.td_traces.clone();
             predicted = self.td_pred;
         }
-        let critic_updates = self.critic_error(lattice, &traces, reward, predicted);
+        let critic_updates = self.critic_error(lattice, &traces, total, predicted);
         if self.td {
-            self.td_value = None;
-            self.td_traces.clear();
+            self.close_chain();
         }
         self.critic_updates += critic_updates;
         updates += critic_updates;
         self.reward_updates += updates;
+        self.schedule_teacher(reward, tick);
+        Ok(updates)
+    }
+
+    /// The observed outcome reaches the reward cells as a teacher pulse on the next tick.
+    fn schedule_teacher(&mut self, reward: f64, tick: i64) {
         if reward != 0.0 {
             let target = if reward > 0.0 { self.positive } else { self.negative };
             let currents = self.teacher.entry(tick + 1).or_default();
@@ -643,7 +688,6 @@ impl RewardSystem {
                 None => currents.push((target, pmax(0.0, value))),
             }
         }
-        Ok(updates)
     }
 
     pub fn prediction_cells(&self) -> [f64; 2] {

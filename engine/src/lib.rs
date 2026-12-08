@@ -225,12 +225,14 @@ mod python {
         }
 
         /// Drive received by each motor of an action group on the last tick.
-        fn last_motor_drive(&self, menu: usize) -> Vec<f64> {
-            self.brain.controllers[menu].iter().map(|&id| self.brain.lattice.last_drive(id)).collect()
+        fn last_motor_drive(&self, menu: usize) -> PyResult<Vec<f64>> {
+            self.brain.check_menu(menu)?;
+            Ok(self.brain.controllers[menu].iter().map(|&id| self.brain.lattice.last_drive(id)).collect())
         }
 
-        fn motors(&self, menu: usize) -> Vec<(i32, i32)> {
-            self.brain.controllers[menu].iter().map(|&id| self.brain.lattice.pos(id)).collect()
+        fn motors(&self, menu: usize) -> PyResult<Vec<(i32, i32)>> {
+            self.brain.check_menu(menu)?;
+            Ok(self.brain.controllers[menu].iter().map(|&id| self.brain.lattice.pos(id)).collect())
         }
 
         /// Copy neural state into plain Python values (same layout as `brain.diagnostics.python_snapshot`).
@@ -387,8 +389,10 @@ mod python {
             r::set_context_mode(&mut self.brain, mode)
         }
 
-        fn r_set_continuous(&mut self, menu: usize, value: bool) {
+        fn r_set_continuous(&mut self, menu: usize, value: bool) -> PyResult<()> {
+            self.brain.check_menu(menu)?;
             self.brain.continuous_override.insert(menu, value);
+            Ok(())
         }
 
         fn r_set_node(&mut self, pos: (i32, i32), fields: &Bound<'_, PyDict>) -> PyResult<()> {
