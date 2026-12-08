@@ -5,7 +5,7 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
 from .context_doors import DOOR, KEYS
 from .signaling import CHIRPS
 
@@ -87,7 +87,7 @@ def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None, re
     if repetitions < 1:
         raise ValueError("repetitions must be positive")
     if brain is None:
-        brain = SpikingBrain((KEYS, CHIRPS), seed + 1000, plasticity="aversive")
+        brain = create_brain((KEYS, CHIRPS), seed + 1000, plasticity="aversive")
     for task in TASKS:
         brain.register_action_group(task.actions)
     reports = {}

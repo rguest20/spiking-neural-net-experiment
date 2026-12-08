@@ -6,7 +6,8 @@ from collections import defaultdict
 from copy import deepcopy
 from random import Random
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
+from brain.diagnostics import size
 
 
 MENU = ("press-left", "press-right", "press-up")
@@ -96,7 +97,7 @@ def evaluate_indistinguishable(brain, seed, trials=48):
 
 
 def run(seed, *, trials, clutter, variable_gap, misleading, sleep_every=True, extensions=True):
-    brain = SpikingBrain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
+    brain = create_brain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
                          recurrent_context=True)
     rng = Random(seed + 1)
     first_trials = trials // 2
@@ -163,7 +164,7 @@ def run(seed, *, trials, clutter, variable_gap, misleading, sleep_every=True, ex
     return {
         "seed": seed, "training_trials": trials, "clutter_marks": clutter,
         "variable_timing": variable_gap, "misleading_outcome_rate": misleading,
-        "sleep_enabled": sleep_every, "nodes": len(brain.lattice.nodes),
+        "sleep_enabled": sleep_every, "nodes": size(brain)[0],
         "first_context_before_second": first_context, "scores": panels,
         "within_sequence_rule_revision": extensions_report.get("within_sequence_rule_revision"),
         **extensions_report,

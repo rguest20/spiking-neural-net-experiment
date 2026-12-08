@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from itertools import product
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
 
 
 MENU = ("report-fresh", "report-expired")
@@ -25,7 +25,7 @@ class Probe:
 
 
 def _brain(seed: int) -> SpikingBrain:
-    return SpikingBrain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
+    return create_brain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
                         recurrent_context=True)
 
 

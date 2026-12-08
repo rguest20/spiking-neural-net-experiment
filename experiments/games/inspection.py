@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
 from .context_doors import DOOR, KEYS
 from .diagnostics import decision_trace
 
@@ -134,7 +134,7 @@ def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
     training = world.visits(key_repetitions, (False,)) + world.visits(inspection_repetitions, (False, True))
     probes = world.visits(8, (False, True))
     if brain is None:
-        brain = SpikingBrain((INSPECTION_ACTIONS, KEYS), seed + 1000, plasticity="aversive")
+        brain = create_brain((INSPECTION_ACTIONS, KEYS), seed + 1000, plasticity="aversive")
     brain.register_action_group(INSPECTION_ACTIONS)
     brain.register_action_group(KEYS)
     before = frozen_shared(world, brain, probes, seed + 2000)

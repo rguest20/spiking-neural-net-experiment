@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from json import dumps
 from random import Random
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
+from brain.diagnostics import size
 from experiments.games.inspection import DOOR, KEYS, PlaqueWorld
 
 
@@ -60,11 +61,11 @@ def run(seed, *, source_repeats=36, target_repeats=32):
     world = PlaqueWorld(seed)
     training = world.visits(target_repeats, (False, True))
     held_out = world.visits(8, (False, True))
-    initial = SpikingBrain((KEYS,), seed + 1000, plasticity="aversive", recurrent_context=True)
+    initial = create_brain((KEYS,), seed + 1000, plasticity="aversive", recurrent_context=True)
     results = {}
     for condition in ("fresh", "aligned", "mismatched"):
         brain = deepcopy(initial)
-        nodes = len(brain.lattice.nodes)
+        nodes = size(brain)[0]
         source = SourceWorld(world.sigil, tuple(reversed(world.keys)) if condition == "mismatched"
                              else tuple(world.keys))
         source_rng = Random(seed + 3000)
@@ -95,7 +96,7 @@ def run(seed, *, source_repeats=36, target_repeats=32):
             "source_before": source_before,
             "source_after": source_probe(brain, source, seed + 6000),
             "target": targets, "shared_marks_removed": ablated, "initial_nodes": nodes,
-            "nodes": len(brain.lattice.nodes),
+            "nodes": size(brain)[0],
         }
     return {"seed": seed, "source_lessons": source_repeats * 4,
             "target_trials": len(training), "target_probe_trials": len(held_out),

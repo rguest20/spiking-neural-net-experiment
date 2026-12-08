@@ -4,7 +4,7 @@ import random
 from collections import Counter
 from copy import deepcopy
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
 
 
 CHIRPS = ("chirp_1", "chirp_2", "chirp_3")
@@ -37,7 +37,7 @@ def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
     mapping = dict(zip(world.sample(CHIRPS, 3), (*LIGHTS, "none"), strict=True))
     first_mapping = mapping.copy()
     if brain is None:
-        brain = SpikingBrain((CHIRPS,), seed + 1000, plasticity="aversive")
+        brain = create_brain((CHIRPS,), seed + 1000, plasticity="aversive")
     brain.register_action_group(CHIRPS)
     before = frozen_shared(brain, mapping, seed + 3000)
     random_baseline = frozen_shared(brain, mapping, seed + 3000, random_policy=True)

@@ -5,7 +5,7 @@ import random
 from copy import deepcopy
 from itertools import combinations, product
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
 from rule_crossing.neural import channels
 from rule_crossing.simulator import Crossing, GATES
 from rule_crossing.types import Party
@@ -103,7 +103,7 @@ def shared_first_sensitivity(brain, delay, seed):
 def run_paired(game: str, seed: int, episodes: int, *, brain: SpikingBrain | None = None) -> list[str]:
     world = Crossing(6, "relational-xor", seed)
     practice, held_out = paired_pools(world, game)
-    learner = brain if brain is not None else SpikingBrain((GATES,), seed + 1000, recurrent_context=True)
+    learner = brain if brain is not None else create_brain((GATES,), seed + 1000, recurrent_context=True)
     learner.register_action_group(GATES)
     schedule = random.Random(seed + 2000)
     probe_seed = seed + 5000
@@ -140,7 +140,7 @@ def run_paired(game: str, seed: int, episodes: int, *, brain: SpikingBrain | Non
 def run_delayed(seed: int, episodes: int, delay: int, *, brain: SpikingBrain | None = None) -> list[str]:
     practice, held_out = delayed_pools(seed)
     if brain is None:
-        brain = SpikingBrain((GATES,), seed + 1000, recurrent_context=True)
+        brain = create_brain((GATES,), seed + 1000, recurrent_context=True)
     brain.register_action_group(GATES)
     schedule = random.Random(seed + 2000)
     probe_seed = seed + 3000
@@ -181,7 +181,7 @@ def main():
     args = parser.parse_args()
     if args.episodes < 0 or args.delay < 0:
         parser.error("episodes and delay must be nonnegative")
-    brains = {seed: SpikingBrain((GATES,), seed + 1000, recurrent_context=True)
+    brains = {seed: create_brain((GATES,), seed + 1000, recurrent_context=True)
               for seed in args.seeds}
     for game, seed in product(args.game, args.seeds):
         print(f"\n{game} · seed {seed}", flush=True)

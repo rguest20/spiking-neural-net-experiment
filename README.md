@@ -14,6 +14,21 @@ Spikebrain capabilities. The supervised, hand-wired picture-word studies and
 `association_stress` were also removed; their scores are not evidence of
 shared-brain learning.
 
+## Rust engine
+
+The shared brain also runs in a Rust engine (`engine/`), which reproduces the
+Python reference exactly and runs 14-42x faster. `brain.create_brain(menus,
+seed, **options)` uses it when the extension is built; `engine="python"` or
+`SPIKEBRAIN_ENGINE=python` selects the Python reference. Studies that inspect
+reference internals still build `SpikingBrain` directly. Build, parity results
+and remaining work are in the [migration checklist](RUST_MIGRATION_CHECKLIST.md).
+
+```sh
+python -m pip install maturin
+(cd engine && maturin develop --release)
+python -m experiments.engine_parity --steps 600
+```
+
 ## Shared-brain experiment
 
 `SpikingBrain` shares sensory receptors and relays across action groups on one

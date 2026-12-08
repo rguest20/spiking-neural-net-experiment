@@ -4,7 +4,7 @@ import random
 from collections import Counter
 from copy import deepcopy
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
 
 
 CUPS = ("cup:0", "cup:1", "cup:2")
@@ -62,7 +62,7 @@ def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None, ro
     if rounds < 1:
         raise ValueError("rounds must be positive")
     if brain is None:
-        brain = SpikingBrain((CUPS,), seed + 1000, plasticity="aversive")
+        brain = create_brain((CUPS,), seed + 1000, plasticity="aversive")
     brain.register_action_group(CUPS)
     before = frozen_shared(brain, seed + 3000)
     random_baseline = frozen_shared(brain, seed + 3000, random_policy=True)

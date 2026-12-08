@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Callable
 from copy import deepcopy
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
 
 from .diagnostics import decision_trace
 
@@ -54,7 +54,7 @@ def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
     if isinstance(sleep_every, bool) or not isinstance(sleep_every, int) or sleep_every < 0:
         raise ValueError("sleep_every must be a nonnegative integer")
     if brain is None:
-        brain = SpikingBrain((FORAGE_ACTIONS,), seed + 1000, plasticity="aversive")
+        brain = create_brain((FORAGE_ACTIONS,), seed + 1000, plasticity="aversive")
     brain.register_action_group(FORAGE_ACTIONS)
     world, random_policy = random.Random(seed), random.Random(seed + 2000)
     before = frozen_shared(brain, 0, seed + 3000)

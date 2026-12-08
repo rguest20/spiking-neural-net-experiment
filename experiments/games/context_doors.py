@@ -5,7 +5,7 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
 
 
 KEYS = ("bronze", "glass", "iron")
@@ -76,7 +76,7 @@ def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
     probes = [Trial(door, delay, frozenset({f"clutter:{clutter}"}))
               for clutter in range(12) for delay in range(2, 6) for door in range(2)]
     if brain is None:
-        brain = SpikingBrain((KEYS,), seed + 1000, plasticity="aversive")
+        brain = create_brain((KEYS,), seed + 1000, plasticity="aversive")
     brain.register_action_group(KEYS)
     before = frozen_shared(brain, probes, signs, initial, seed + 2000)
     random_baseline = frozen_shared(brain, probes, signs, initial, seed + 2000, random_policy=True)

@@ -1,0 +1,376 @@
+"""Python interface to the Rust brain engine.
+
+``RustSpikingBrain`` accepts the same construction options as the Python
+reference ``SpikingBrain`` and exposes the same experience interface:
+observations (``sense``/``choose``), available action groups, elapsed time
+(``advance``) and outcomes (``feedback``). All neural state lives in Rust.
+
+Read-only diagnostics (``snapshot``, ``network_size``, ``counters``) are
+scientific instrumentation. The ``ablate_*``/``reset_*`` methods are explicit
+research interventions and must not be used by ordinary environments.
+"""
+
+from math import isfinite
+from numbers import Real
+
+from .developing import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS, SYSTEMS
+from .lattice import CONTEXT_MODES
+from .cooperative import CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, PLASTICITY_MODES
+
+try:
+    import spikebrain_engine as _native
+except ImportError:  # pragma: no cover - exercised only without the built extension
+    _native = None
+
+
+def available() -> bool:
+    """Whether the compiled Rust engine is importable."""
+    return _native is not None
+
+
+def _real(value) -> bool:
+    return not isinstance(value, bool) and isinstance(value, Real) and isfinite(value)
+
+
+def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, associative=False, systems=(),
+                    reward_pairing_decay=0.5, reward_tag_capture=1.0, reward_reconsolidation=True,
+                    readout_decay=None, predictive_associations=True, inhibitory_readout=None,
+                    bias_credit=True, reward_alarm_gain=0.0, surprise_exploration=0.0,
+                    surprise_mode="volatility", reward_fast_gain=None, reward_fast_volatility=False,
+                    conjunctions=None, reward_attention=None, conjunction_fast_consolidation=None,
+                    sensory_memory=None, memory_action_reset=None, reward_td=False, td_discount=1.0,
+                    novelty_gain=0.0, novelty_value=True, frustration_gain=0.0, frustration_decay=0.95,
+                    frustration_mode="suppress", learned_memory_release=False, memory_keep_refresh=False,
+                    memory_release_scope="global", local_gate_noise="bounded", plasticity="baseline",
+                    curiosity="none", credit="relay", exploration="standard", context_mode="off",
+                    action_recency_gain=1.0, action_recency_decay=0.9) -> dict:
+    """Validate options exactly as ``SpikingBrain`` does and return the engine configuration."""
+    if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
+        raise ValueError("menus must be nonempty and contain distinct actions")
+    if len(set(menus)) != len(menus):
+        raise ValueError("menus must be distinct")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be an integer")
+    if isinstance(relay_copies, bool) or not isinstance(relay_copies, int) or relay_copies < 1:
+        raise ValueError("relay_copies must be a positive integer")
+    if not isinstance(recurrent_context, bool):
+        raise ValueError("recurrent_context must be a boolean")
+    if not isinstance(associative, bool):
+        raise ValueError("associative must be a boolean")
+    if (not isinstance(systems, tuple) or any(system not in SYSTEMS for system in systems)
+            or len(set(systems)) != len(systems)):
+        raise ValueError(f"systems must be a tuple of distinct names from {SYSTEMS}")
+    if not isinstance(learned_memory_release, bool):
+        raise ValueError("learned_memory_release must be a boolean")
+    if memory_release_scope not in ("global", "local"):
+        raise ValueError("memory_release_scope must be 'global' or 'local'")
+    if memory_release_scope == "local" and not learned_memory_release:
+        raise ValueError("local release requires a learned release gate")
+    if local_gate_noise not in ("bounded", "gumbel"):
+        raise ValueError("local_gate_noise must be 'bounded' or 'gumbel'")
+    if local_gate_noise != "bounded" and memory_release_scope != "local":
+        raise ValueError("local_gate_noise requires local release")
+    if not isinstance(memory_keep_refresh, bool) or (memory_keep_refresh and not learned_memory_release):
+        raise ValueError("memory_keep_refresh requires a learned release gate")
+    if learned_memory_release:
+        if memory_action_reset is not None and memory_action_reset is not False:
+            raise ValueError("learned release replaces fixed memory action reset")
+        memory_action_reset = False
+    integrated = {"inhibitory_readout": inhibitory_readout, "conjunctions": conjunctions,
+                  "reward_attention": reward_attention, "reward_fast_gain": reward_fast_gain,
+                  "conjunction_fast_consolidation": conjunction_fast_consolidation,
+                  "sensory_memory": sensory_memory, "memory_action_reset": memory_action_reset}
+    for name, value in integrated.items():
+        if value is None:
+            integrated[name] = INTEGRATED_OPTIONS[name] if "reward" in systems else PREVIOUS_DEFAULTS[name]
+    inhibitory_readout = integrated["inhibitory_readout"]
+    conjunctions = integrated["conjunctions"]
+    reward_attention = integrated["reward_attention"]
+    reward_fast_gain = integrated["reward_fast_gain"]
+    conjunction_fast_consolidation = integrated["conjunction_fast_consolidation"]
+    sensory_memory = integrated["sensory_memory"]
+    memory_action_reset = integrated["memory_action_reset"]
+    if reward_pairing_decay is not None and (not _real(reward_pairing_decay) or not 0 <= reward_pairing_decay <= 1):
+        raise ValueError("reward_pairing_decay must be None or finite and in [0, 1]")
+    if not _real(reward_tag_capture) or not 0 <= reward_tag_capture <= 1:
+        raise ValueError("reward_tag_capture must be finite and in [0, 1]")
+    if not isinstance(reward_reconsolidation, bool):
+        raise ValueError("reward_reconsolidation must be a boolean")
+    if readout_decay is not None and (not _real(readout_decay) or not 0 < readout_decay < 1):
+        raise ValueError("readout_decay must be None or finite and in (0, 1)")
+    if readout_decay is not None and not (associative or systems):
+        raise ValueError("slow readout currents require associative recurrence")
+    if not isinstance(predictive_associations, bool):
+        raise ValueError("predictive_associations must be a boolean")
+    predictive_associations = predictive_associations and (associative or bool(systems))
+    if not isinstance(inhibitory_readout, bool):
+        raise ValueError("inhibitory_readout must be a boolean")
+    if inhibitory_readout and "reward" not in systems:
+        raise ValueError("inhibitory readout learns only through the neural reward system")
+    if not isinstance(bias_credit, bool):
+        raise ValueError("bias_credit must be a boolean")
+    if not _real(reward_alarm_gain) or reward_alarm_gain < 0:
+        raise ValueError("reward_alarm_gain must be finite and nonnegative")
+    if not _real(surprise_exploration) or surprise_exploration < 0:
+        raise ValueError("surprise_exploration must be finite and nonnegative")
+    if surprise_exploration and "reward" not in systems:
+        raise ValueError("surprise-scaled exploration needs neural prediction errors")
+    if surprise_mode not in ("volatility", "absolute"):
+        raise ValueError("surprise_mode must be 'volatility' or 'absolute'")
+    if not _real(reward_fast_gain) or reward_fast_gain < 0:
+        raise ValueError("reward_fast_gain must be finite and nonnegative")
+    if not isinstance(reward_fast_volatility, bool):
+        raise ValueError("reward_fast_volatility must be a boolean")
+    if not isinstance(conjunctions, bool):
+        raise ValueError("conjunctions must be a boolean")
+    if conjunctions and "reward" not in systems:
+        raise ValueError("conjunction growth is driven by neural prediction errors")
+    if not isinstance(reward_attention, bool):
+        raise ValueError("reward_attention must be a boolean")
+    if not _real(conjunction_fast_consolidation) or not 0 <= conjunction_fast_consolidation <= 1:
+        raise ValueError("conjunction_fast_consolidation must be finite and in [0, 1]")
+    if isinstance(sensory_memory, bool) or not isinstance(sensory_memory, int) or sensory_memory < 0:
+        raise ValueError("sensory_memory must be a nonnegative integer hold window")
+    if not isinstance(memory_action_reset, bool):
+        raise ValueError("memory_action_reset must be a boolean")
+    if sensory_memory and "reward" not in systems:
+        raise ValueError("sensory memory readout learns through the neural reward system")
+    if learned_memory_release and not sensory_memory:
+        raise ValueError("learned release requires sensory memory")
+    if not isinstance(reward_td, bool):
+        raise ValueError("reward_td must be a boolean")
+    if reward_td and "reward" not in systems:
+        raise ValueError("temporal-difference learning needs the neural reward system")
+    if not _real(novelty_gain) or novelty_gain < 0:
+        raise ValueError("novelty_gain must be finite and nonnegative")
+    if novelty_gain and not reward_td:
+        raise ValueError("novelty enters learning through the temporal-difference error")
+    if not _real(td_discount) or not 0 <= td_discount <= 1:
+        raise ValueError("td_discount must be finite and in [0, 1]")
+    if not isinstance(novelty_value, bool):
+        raise ValueError("novelty_value must be a boolean")
+    if not _real(frustration_gain) or frustration_gain < 0:
+        raise ValueError("frustration_gain must be finite and nonnegative")
+    if frustration_gain and not reward_td:
+        raise ValueError("frustration compares temporal-difference errors with expectations")
+    if not _real(frustration_decay) or not 0 < frustration_decay < 1:
+        raise ValueError("frustration_decay must be finite and in (0, 1)")
+    if frustration_mode not in ("suppress", "growth", "attention"):
+        raise ValueError("frustration_mode must be suppress, growth or attention")
+    if frustration_gain and frustration_mode != "suppress" and not conjunctions:
+        raise ValueError("frustration-driven growth requires conjunctions")
+    associative = associative or bool(systems)
+    if associative and recurrent_context:
+        raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
+    # CooperativeBrain options
+    if plasticity not in PLASTICITY_MODES:
+        raise ValueError(f"unknown plasticity mode {plasticity!r}")
+    if curiosity not in CURIOSITY_MODES:
+        raise ValueError(f"unknown curiosity mode {curiosity!r}")
+    if credit not in CREDIT_MODES or exploration not in EXPLORATION_MODES:
+        raise ValueError("unknown credit or exploration mode")
+    if isinstance(action_recency_gain, bool) or not isfinite(action_recency_gain) or action_recency_gain <= 0:
+        raise ValueError("action recency gain must be finite and positive")
+    if (isinstance(action_recency_decay, bool) or not isfinite(action_recency_decay)
+            or not 0 < action_recency_decay < 1):
+        raise ValueError("action recency decay must be finite and in (0, 1)")
+    if plasticity == "covariance" and credit != "relay":
+        raise ValueError("covariance eligibility requires relay-centered reward credit")
+    if plasticity == "value" and credit != "action":
+        raise ValueError("value plasticity requires action-conditioned reward credit")
+    if context_mode not in CONTEXT_MODES:
+        raise ValueError(f"unknown context mode {context_mode!r}")
+    return {
+        "seed": seed, "menus": [len(menu) for menu in menus],
+        "plasticity": plasticity, "curiosity": curiosity, "credit": credit, "exploration": exploration,
+        "context_mode": context_mode, "action_recency_gain": float(action_recency_gain),
+        "action_recency_decay": float(action_recency_decay), "relay_copies": relay_copies,
+        "recurrent_context": recurrent_context, "associative": associative, "systems": list(systems),
+        "reward_pairing_decay": None if reward_pairing_decay is None else float(reward_pairing_decay),
+        "reward_tag_capture": float(reward_tag_capture), "reward_reconsolidation": reward_reconsolidation,
+        "readout_decay": None if readout_decay is None else float(readout_decay),
+        "predictive_associations": predictive_associations, "inhibitory_readout": inhibitory_readout,
+        "bias_credit": bias_credit, "reward_alarm_gain": float(reward_alarm_gain),
+        "surprise_exploration": float(surprise_exploration), "surprise_mode": surprise_mode,
+        "reward_fast_gain": float(reward_fast_gain), "reward_fast_volatility": reward_fast_volatility,
+        "conjunctions": conjunctions, "reward_attention": reward_attention,
+        "conjunction_fast_consolidation": float(conjunction_fast_consolidation),
+        "sensory_memory": sensory_memory, "memory_action_reset": memory_action_reset,
+        "reward_td": reward_td, "td_discount": float(td_discount), "novelty_gain": float(novelty_gain),
+        "novelty_value": novelty_value, "frustration_gain": float(frustration_gain),
+        "frustration_decay": float(frustration_decay), "frustration_mode": frustration_mode,
+        "learned_memory_release": learned_memory_release, "memory_keep_refresh": memory_keep_refresh,
+        "memory_release_scope": memory_release_scope, "local_gate_noise": local_gate_noise,
+    }
+
+
+class _DecisionNoise:
+    """Research control matching ``brain.rng.seed(n)`` on the Python reference.
+
+    Frozen probes reseed exploration and competition noise so matched
+    evaluations see the same draws. No other random-number access is exposed.
+    """
+
+    def __init__(self, native):
+        self._native = native
+
+    def seed(self, value: int) -> None:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError("the Rust engine accepts integer decision seeds only")
+        self._native.seed_decisions(value)
+
+
+def _features(features) -> list[str]:
+    values = list(features)
+    if any(not isinstance(feature, str) for feature in values):
+        raise TypeError("the Rust engine encodes string features only")
+    return values
+
+
+class RustSpikingBrain:
+    """A ``SpikingBrain`` whose neural state and learning run in the Rust engine."""
+
+    engine = "rust"
+
+    def __init__(self, menus, seed, **options):
+        if _native is None:
+            raise ImportError("spikebrain_engine is not built; run `maturin develop --release` in engine/")
+        menus = tuple(tuple(menu) for menu in menus)
+        self._config = resolve_options(menus, seed, **options)
+        self._native = _native.Engine(self._config)
+        self._menus: list[tuple] = list(menus)
+        self._menu_index = {menu: index for index, menu in enumerate(menus)}
+        for name in ("relay_copies", "recurrent_context", "associative", "systems", "inhibitory_readout",
+                     "sensory_memory", "memory_action_reset", "learned_memory_release", "memory_keep_refresh",
+                     "memory_release_scope", "readout_decay", "bias_credit", "reward_td", "curiosity"):
+            setattr(self, name, self._config[name] if name != "systems" else tuple(self._config[name]))
+        self.context_mode = self._config["context_mode"]
+        self.plasticity_mode = self._config["plasticity"]
+        self.credit_mode = self._config["credit"]
+        self.exploration_mode = self._config["exploration"]
+
+    # ----- ordinary experience interface ---------------------------------
+
+    @property
+    def menus(self) -> tuple:
+        return tuple(self._menus)
+
+    def _menu(self, menu) -> int:
+        try:
+            return self._menu_index[tuple(menu)]
+        except KeyError:
+            raise KeyError(menu) from None
+
+    def sense(self, features, menu, *, learn: bool) -> None:
+        """Present an observation without selecting an action."""
+        self._native.sense(_features(features), self._menu(menu), bool(learn))
+
+    def choose(self, features, menu, *, learn: bool):
+        index = self._menu(menu)
+        action = self._native.choose(_features(features), index, bool(learn))
+        return None if action is None else self._menus[index][action]
+
+    def motor_step(self, menu, *, learn: bool):
+        index = self._menu(menu)
+        action = self._native.motor_step(index, bool(learn))
+        return None if action is None else self._menus[index][action]
+
+    def advance(self, menu, ticks: int, *, learn: bool) -> None:
+        """Advance unobserved time while suppressing motor activity."""
+        if isinstance(ticks, bool) or not isinstance(ticks, int) or ticks < 0:
+            raise ValueError("ticks must be a nonnegative integer")
+        self._menu(menu)
+        self._native.advance(ticks, bool(learn))
+
+    def feedback(self, reward: float, *, terminal: bool) -> None:
+        self._native.feedback(float(reward), bool(terminal))
+
+    def register_action_group(self, menu) -> None:
+        """Add available effectors without replacing the existing lattice or its learned synapses."""
+        menu = tuple(menu)
+        if not menu or len(set(menu)) != len(menu):
+            raise ValueError("an action group must contain distinct actions")
+        if menu in self._menu_index:
+            return
+        self._menu_index[menu] = self._native.register_action_group(len(menu))
+        self._menus.append(menu)
+
+    def start_episode(self) -> None:
+        """Legacy self-recurrence reset; associative state has no episode reset."""
+        self._native.start_episode()
+
+    def cancel_pending_credit(self) -> None:
+        """Discard credit for an interrupted experience without inventing an outcome."""
+        self._native.cancel_pending_credit()
+
+    def sleep(self, *, compact: bool = False, min_idle_ticks: int = 1000, max_weight: float = 0.04,
+              max_channels: int = 8):
+        if not isinstance(compact, bool):
+            raise ValueError("compact must be a boolean")
+        for name, value in (("min_idle_ticks", min_idle_ticks), ("max_channels", max_channels)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if not _real(max_weight) or not 0 <= max_weight <= 0.65:
+            raise ValueError("max_weight must be finite and in [0, 0.65]")
+        report = self._native.sleep(compact, min_idle_ticks, float(max_weight), max_channels)
+        if report is None:
+            return None
+        retired, nodes, remaining = report
+        return {"retired_channels": retired, "retired_nodes": nodes, "remaining_nodes": remaining}
+
+    # ----- explicit research interventions --------------------------------
+
+    @property
+    def rng(self) -> _DecisionNoise:
+        """Reseedable decision noise for matched frozen probes (``brain.rng.seed(n)``)."""
+        return _DecisionNoise(self._native)
+
+    def reset_activity(self) -> None:
+        """Clear transient neural activity without changing learned synapses."""
+        self._native.reset_activity()
+
+    def reset_action_recency(self) -> None:
+        self._native.reset_action_recency()
+
+    def ablate_context(self) -> None:
+        """Remove transient and contextual activity without changing learned synapses."""
+        self._native.ablate_context()
+
+    def ablate_associations(self) -> None:
+        """Lesion all recurrent associative contacts for an explicit experimental control."""
+        self._native.ablate_associations()
+
+    def ablate_sequences(self) -> None:
+        """An explicit frozen-evaluation intervention, not an environment action."""
+        self._native.ablate_sequences()
+
+    # ----- read-only diagnostics -------------------------------------------
+
+    def snapshot(self) -> dict:
+        return self._native.snapshot()
+
+    def network_size(self) -> tuple[int, int]:
+        return self._native.network_size()
+
+    def counters(self) -> dict:
+        return self._native.counters()
+
+    def spikes(self) -> list:
+        return self._native.spikes()
+
+    def last_motor_drive(self, menu) -> dict:
+        """Drive each action's motor received on the last tick."""
+        index = self._menu(menu)
+        return dict(zip(self._menus[index], self._native.last_motor_drive(index)))
+
+    def motor_positions(self, menu) -> list:
+        return self._native.motors(self._menu(menu))
+
+    def __getattr__(self, name):
+        if name in ("decisions", "sleeps", "consolidations", "reward_updates", "curiosity_total",
+                    "curiosity_outcomes", "last_tied", "last_quiet", "last_exploratory", "expectation"):
+            return self._native.counters()[name]
+        if name == "lattice":
+            raise AttributeError("the Rust engine keeps neural state private; use snapshot() or "
+                                 "brain.diagnostics for read-only instrumentation")
+        raise AttributeError(name)

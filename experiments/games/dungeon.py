@@ -4,7 +4,7 @@ import random
 from copy import deepcopy
 from dataclasses import dataclass, replace
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
 
 
 ROOMS = {"courtyard": (0, 0), "hallway": (0, 1), "vault": (0, 2), "garden": (1, 1)}
@@ -88,7 +88,7 @@ def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
     if episodes < 1:
         raise ValueError("episodes must be positive")
     if brain is None:
-        brain = SpikingBrain((ACTIONS,), seed + 1000, plasticity="aversive")
+        brain = create_brain((ACTIONS,), seed + 1000, plasticity="aversive")
     brain.register_action_group(ACTIONS)
     world = random.Random(seed)
     before = frozen_shared(brain, seed + 3000, "red", adaptive=adaptive)

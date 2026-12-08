@@ -4,7 +4,7 @@ import argparse
 from copy import deepcopy
 from random import Random
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
 from experiments.games import temporal_context as temporal
 from experiments.games.playground import VAULT_ACTIONS, Rules, World
 from experiments.unified_brain import vault_trials
@@ -15,10 +15,10 @@ def run(seed, trials, *, isolated=False):
         raise ValueError("trials must be positive")
     options = {"plasticity": "aversive", "exploration": "leaky-homeostatic", "recurrent_context": True}
     if isolated:
-        temporal_brain = SpikingBrain((temporal.MENU,), seed, **options)
-        vault_brain = SpikingBrain((VAULT_ACTIONS,), seed + 1, **options)
+        temporal_brain = create_brain((temporal.MENU,), seed, **options)
+        vault_brain = create_brain((VAULT_ACTIONS,), seed + 1, **options)
     else:
-        temporal_brain = vault_brain = SpikingBrain((temporal.MENU, VAULT_ACTIONS), seed, **options)
+        temporal_brain = vault_brain = create_brain((temporal.MENU, VAULT_ACTIONS), seed, **options)
     rules = Rules.generate(seed + 1)
     vault_world = World(seed + 2, rules)
     vault_test = vault_trials(seed + 3, rules, heldout=True)

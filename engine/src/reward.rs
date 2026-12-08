@@ -1,0 +1,652 @@
+//! Spike-timed reward modulation and neural outcome prediction (`NeuralRewardSystem`).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use crate::lattice::{Edge, Lattice};
+use crate::node::{err, Id, Kind, Node, Result, SynKind, LABILE_LIMIT};
+use crate::ordmap::OrdMap;
+use crate::pymath::{pmax, pmin, ppow, psum};
+
+pub struct RewardOptions {
+    pub decay: f64,
+    pub critic_decay: f64,
+    pub pairing_decay: Option<f64>,
+    pub tag_capture: f64,
+    pub reconsolidate: bool,
+    pub alarm_gain: f64,
+    pub fast_gain: f64,
+    pub fast_volatility: bool,
+    pub attention: bool,
+    pub fast_consolidation: f64,
+    pub td: bool,
+    pub td_discount: f64,
+    pub frustration_gain: f64,
+    pub frustration_decay: f64,
+    pub frustration_suppression: bool,
+}
+
+#[derive(Clone)]
+pub struct RewardSystem {
+    pub positive: Id,
+    pub negative: Id,
+    pub motors: HashSet<Id>,
+    rate: f64,
+    critic_rate: f64,
+    decay: f64,
+    critic_decay: f64,
+    pairing_decay: f64,
+    tag_capture: f64,
+    reconsolidate: bool,
+    alarm_gain: f64,
+    pub alarm: f64,
+    fast_gain: f64,
+    fast_decay: f64,
+    fast_volatility: bool,
+    attention: bool,
+    outcome_stats: HashMap<Edge, (f64, f64)>,
+    fast_consolidation: f64,
+    pub consolidating_sources: HashSet<Id>,
+    td: bool,
+    td_discount: f64,
+    td_value: Option<f64>,
+    td_pred: [f64; 2],
+    td_traces: OrdMap<Id, f64>,
+    pub last_td_error: f64,
+    pub td_updates: i64,
+    frustration_gain: f64,
+    frustration_decay: f64,
+    frustration_suppression: bool,
+    action_expectation: HashMap<Edge, f64>,
+    pub frustration: HashMap<Edge, (f64, i64)>,
+    pub last_shortfall: f64,
+    fast_links: OrdMap<Edge, i64>,
+    pub surprise_fast: f64,
+    pub surprise_slow: f64,
+    prediction_decay: f64,
+    pub sources: HashSet<Id>,
+    pre: OrdMap<Id, i64>,
+    pub eligibility: OrdMap<Edge, (f64, i64)>,
+    prediction: [f64; 2],
+    tick: i64,
+    pub learning: bool,
+    teacher: BTreeMap<i64, Vec<(Id, f64)>>,
+    teacher_delivered: HashSet<i64>,
+    pub last_prediction_error: f64,
+    pub feedback_count: i64,
+    pub reward_updates: i64,
+    pub critic_updates: i64,
+}
+
+impl RewardSystem {
+    pub fn new(options: RewardOptions) -> Self {
+        RewardSystem {
+            positive: usize::MAX,
+            negative: usize::MAX,
+            motors: HashSet::new(),
+            rate: 0.1,
+            critic_rate: 0.16,
+            decay: options.decay,
+            critic_decay: options.critic_decay,
+            pairing_decay: options.pairing_decay.unwrap_or(options.decay),
+            tag_capture: options.tag_capture,
+            reconsolidate: options.reconsolidate,
+            alarm_gain: options.alarm_gain,
+            alarm: 0.0,
+            fast_gain: options.fast_gain,
+            fast_decay: 0.99,
+            fast_volatility: options.fast_volatility,
+            attention: options.attention,
+            outcome_stats: HashMap::new(),
+            fast_consolidation: options.fast_consolidation,
+            consolidating_sources: HashSet::new(),
+            td: options.td,
+            td_discount: options.td_discount,
+            td_value: None,
+            td_pred: [0.0, 0.0],
+            td_traces: OrdMap::new(),
+            last_td_error: 0.0,
+            td_updates: 0,
+            frustration_gain: options.frustration_gain,
+            frustration_decay: options.frustration_decay,
+            frustration_suppression: options.frustration_suppression,
+            action_expectation: HashMap::new(),
+            frustration: HashMap::new(),
+            last_shortfall: 0.0,
+            fast_links: OrdMap::new(),
+            surprise_fast: 0.0,
+            surprise_slow: 0.0,
+            prediction_decay: 0.8,
+            sources: HashSet::new(),
+            pre: OrdMap::new(),
+            eligibility: OrdMap::new(),
+            prediction: [0.0, 0.0],
+            tick: 0,
+            learning: false,
+            teacher: BTreeMap::new(),
+            teacher_delivered: HashSet::new(),
+            last_prediction_error: 0.0,
+            feedback_count: 0,
+            reward_updates: 0,
+            critic_updates: 0,
+        }
+    }
+
+    /// Add the two innate outcome cells to the lattice.
+    pub fn attach(&mut self, lattice: &mut Lattice) -> Result<()> {
+        let mut ids = Vec::new();
+        for column in 0..2 {
+            let mut cell = Node::new((-3, column), Kind::Plain, vec![]);
+            cell.threshold = 0.1;
+            cell.refractory_ticks = 0;
+            cell.fixed_infrastructure = true;
+            cell.membrane_retention = 0.0;
+            ids.push(lattice.add_node(cell)?);
+        }
+        self.positive = ids[0];
+        self.negative = ids[1];
+        Ok(())
+    }
+
+    fn cells(&self) -> [Id; 2] {
+        [self.positive, self.negative]
+    }
+
+    fn is_cell(&self, id: Id) -> bool {
+        id == self.positive || id == self.negative
+    }
+
+    pub fn volatility(&self) -> f64 {
+        pmax(0.0, self.surprise_fast - self.surprise_slow)
+    }
+
+    pub fn predicted_reward(&self) -> f64 {
+        self.prediction[0] - self.prediction[1]
+    }
+
+    pub fn reset_activity(&mut self, lattice: &mut Lattice) {
+        self.pre.clear();
+        self.eligibility.clear();
+        self.prediction = [0.0, 0.0];
+        self.teacher.clear();
+        self.teacher_delivered.clear();
+        self.alarm = 0.0;
+        self.surprise_fast = 0.0;
+        self.surprise_slow = 0.0;
+        self.td_value = None;
+        self.td_pred = [0.0, 0.0];
+        self.td_traces.clear();
+        self.frustration.clear();
+        self.last_shortfall = 0.0;
+        for ((source, target), _) in self.fast_links.items() {
+            if !lattice.alive(source) {
+                continue;
+            }
+            if let Some(link) = lattice.nodes[source].link_mut(target) {
+                if link.kind != SynKind::Plain {
+                    link.fast = 0.0;
+                    link.refresh_weight();
+                }
+            }
+        }
+        self.fast_links.clear();
+    }
+
+    pub fn register_source(&mut self, lattice: &mut Lattice, source: Id) -> Result<()> {
+        let node = &lattice.nodes[source];
+        if !node.kind.is_credit() || node.inhibitory || node.fixed_infrastructure {
+            return err("reward sources must be excitatory plastic credit relays");
+        }
+        if self.sources.contains(&source) {
+            return Ok(());
+        }
+        for cell in self.cells() {
+            if node.link_index(cell).is_some() || node.neighbours.contains(&cell) {
+                return err("reward contacts already exist");
+            }
+        }
+        for cell in self.cells() {
+            let node = &mut lattice.nodes[source];
+            node.neighbours.push(cell);
+            node.forge_link(cell, 0.0, true)?;
+        }
+        self.sources.insert(source);
+        Ok(())
+    }
+
+    pub fn discard_removed_contacts(&mut self, lattice: &mut Lattice, edges: &[Edge]) -> Result<()> {
+        for &(source, target) in edges {
+            if lattice.alive(source) && lattice.nodes[source].link_index(target).is_some() {
+                return err("contacts must be removed from the lattice first");
+            }
+        }
+        for &(source, target) in edges {
+            self.eligibility.remove(&(source, target));
+            lattice.reward_dirty.remove(&(source, target));
+            if lattice.alive(source) {
+                lattice.nodes[source].association_dirty.retain(|&t| t != target);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn pending_currents(&mut self, tick: i64) -> Result<Vec<(Id, f64)>> {
+        if tick < 0 || tick <= self.tick {
+            return err("pending currents require a future neural tick");
+        }
+        let old: Vec<i64> = self.teacher.range(..tick).map(|(&t, _)| t).collect();
+        for t in old {
+            self.teacher.remove(&t);
+        }
+        let currents = self.teacher.remove(&tick).unwrap_or_default();
+        if !currents.is_empty() {
+            self.teacher_delivered.insert(tick);
+        }
+        Ok(currents)
+    }
+
+    fn eligible(&self, lattice: &Lattice, source: Id, target: Id) -> Option<usize> {
+        if !lattice.alive(source) {
+            return None;
+        }
+        let node = &lattice.nodes[source];
+        if node.kind.is_interneuron() {
+            let index = node.link_index(target)?;
+            let link = &node.links[index];
+            if !self.motors.contains(&target)
+                || link.kind != SynKind::Inhibitory
+                || !link.plastic
+                || ![link.labile, link.stable].iter().all(|v| v.is_finite() && *v >= 0.0)
+            {
+                return None;
+            }
+            return Some(index);
+        }
+        if !node.kind.is_credit() || node.inhibitory || node.fixed_infrastructure || !lattice.alive(target) {
+            return None;
+        }
+        let target_node = &lattice.nodes[target];
+        if target_node.inhibitory {
+            return None;
+        }
+        if !self.motors.contains(&target)
+            && !self.is_cell(target)
+            && (!target_node.kind.is_credit() || target_node.fixed_infrastructure)
+        {
+            return None;
+        }
+        let index = node.link_index(target)?;
+        let link = &node.links[index];
+        if !link.is_replay()
+            || !link.plastic
+            || ![link.weight, link.labile, link.stable].iter().all(|v| v.is_finite() && *v >= 0.0)
+        {
+            return None;
+        }
+        Some(index)
+    }
+
+    pub fn observe_tick(&mut self, lattice: &mut Lattice, previous: &[Id], tick: i64, learning: bool) -> Result<()> {
+        if tick < 0 || tick <= self.tick {
+            return err("observed ticks must strictly increase");
+        }
+        let elapsed = (tick - self.tick) as f64;
+        let teacher = self.teacher_delivered.contains(&tick);
+        self.teacher_delivered.retain(|&t| t > tick);
+        for (index, cell) in self.cells().into_iter().enumerate() {
+            self.prediction[index] *= ppow(self.prediction_decay, elapsed);
+            if lattice.spiked[cell] && !teacher {
+                self.prediction[index] = 1.0;
+            }
+        }
+        self.tick = tick;
+        self.learning = learning;
+        if !learning {
+            return Ok(());
+        }
+        if !self.fast_links.is_empty() {
+            self.decay_fast(lattice, tick);
+        }
+        for &source in previous {
+            if self.sources.contains(&source) {
+                self.pre.insert(source, tick - 1);
+            }
+        }
+        if !lattice.spikes.is_empty() {
+            for (source, pre_tick) in self.pre.items() {
+                let gap = (tick - pre_tick - 1).max(0) as f64;
+                let strength = ppow(self.pairing_decay, gap);
+                if strength < 1e-6 {
+                    if ppow(self.critic_decay, gap) < 1e-6 {
+                        self.pre.remove(&source);
+                    }
+                    continue;
+                }
+                if !lattice.alive(source) {
+                    continue;
+                }
+                let targets: Vec<Id> = lattice.nodes[source].links.iter().map(|l| l.target).filter(|&t| lattice.spiked[t]).collect();
+                for target in targets {
+                    if teacher && self.is_cell(target) {
+                        continue;
+                    }
+                    if self.eligible(lattice, source, target).is_none() {
+                        continue;
+                    }
+                    let edge = (source, target);
+                    let (old, old_tick) = self.eligibility.get(&edge).unwrap_or((0.0, tick));
+                    let value = pmin(1.0, old * ppow(self.decay, (tick - old_tick) as f64) + strength);
+                    self.eligibility.insert(edge, (value, tick));
+                }
+            }
+        }
+        for &source in &lattice.spikes {
+            if self.sources.contains(&source) {
+                self.pre.insert(source, tick);
+            }
+        }
+        Ok(())
+    }
+
+    fn reliability(&self, edge: Edge) -> f64 {
+        let (mean, square) = self.outcome_stats.get(&edge).copied().unwrap_or((0.0, 0.0));
+        1.0 / (1.0 + 4.0 * pmax(0.0, square - mean * mean))
+    }
+
+    fn consolidate_fast(&mut self, lattice: &mut Lattice) {
+        for ((source, target), _) in self.fast_links.items() {
+            if !self.consolidating_sources.contains(&source) || !lattice.alive(source) {
+                continue;
+            }
+            let Some(link) = lattice.nodes[source].link_mut(target) else { continue };
+            if link.kind == SynKind::Plain || link.fast == 0.0 {
+                continue;
+            }
+            let moved = self.fast_consolidation * link.fast;
+            link.labile = pmin(LABILE_LIMIT, pmax(0.0, link.labile + moved));
+            link.fast -= moved;
+            link.refresh_weight();
+            lattice.reward_dirty.insert((source, target));
+        }
+    }
+
+    fn decay_fast(&mut self, lattice: &mut Lattice, tick: i64) {
+        for (edge, last) in self.fast_links.items() {
+            let (source, target) = edge;
+            let link = if lattice.alive(source) { lattice.nodes[source].link_mut(target) } else { None };
+            let Some(link) = link.filter(|l| l.kind != SynKind::Plain) else {
+                self.fast_links.remove(&edge);
+                continue;
+            };
+            link.fast *= ppow(self.fast_decay, (tick - last) as f64);
+            if link.fast.abs() < 1e-4 {
+                link.fast = 0.0;
+                self.fast_links.remove(&edge);
+            } else {
+                self.fast_links.insert(edge, tick);
+            }
+            link.refresh_weight();
+        }
+    }
+
+    fn change(&mut self, lattice: &mut Lattice, source: Id, target: Id, change: f64) -> bool {
+        let Some(index) = self.eligible(lattice, source, target) else { return false };
+        if change == 0.0 {
+            return false;
+        }
+        let volatility = self.volatility();
+        let fast_gain = if self.fast_gain != 0.0 && self.motors.contains(&target) {
+            Some(self.fast_gain * if self.fast_volatility { pmin(1.0, 3.0 * volatility) } else { 1.0 })
+        } else {
+            None
+        };
+        let node = &mut lattice.nodes[source];
+        let link = &mut node.links[index];
+        let before = (link.labile, link.stable, link.contradictions, link.weight);
+        let change = if link.kind == SynKind::Inhibitory { -change } else { change };
+        link.labile = pmin(LABILE_LIMIT, pmax(0.0, link.labile + change));
+        if let Some(gain) = fast_gain {
+            link.fast = pmax(-LABILE_LIMIT, pmin(LABILE_LIMIT, link.fast + gain * change));
+            self.fast_links.insert((source, target), self.tick);
+        }
+        if change < 0.0 && link.stable > link.labile && self.reconsolidate {
+            // A reactivated, contradicted memory becomes labile.
+            link.stable = pmax(link.labile, link.stable + change);
+        } else if change < 0.0 && link.stable > link.labile {
+            link.contradict(pmin(0.04, change.abs()));
+        } else if change > 0.0 {
+            link.contradictions = (link.contradictions - 1).max(0);
+        }
+        link.refresh_weight();
+        if before == (link.labile, link.stable, link.contradictions, link.weight) {
+            return false;
+        }
+        if node.kind == Kind::Associative && node.association_targets.contains(&target) {
+            node.mark_association_dirty(target);
+        }
+        lattice.reward_dirty.insert((source, target));
+        true
+    }
+
+    fn critic_traces(&mut self, lattice: &Lattice, tick: i64) -> OrdMap<Id, f64> {
+        let mut traces = OrdMap::new();
+        for (source, pre_tick) in self.pre.items() {
+            let elapsed = (tick - pre_tick) as f64;
+            let value = ppow(self.critic_decay, elapsed);
+            if !lattice.alive(source) || (value < 1e-6 && ppow(self.pairing_decay, elapsed) < 1e-6) {
+                self.pre.remove(&source);
+            } else if value >= 1e-6 {
+                traces.insert(source, value);
+            }
+        }
+        traces
+    }
+
+    fn critic_error(&mut self, lattice: &mut Lattice, traces: &OrdMap<Id, f64>, target: f64, predicted: [f64; 2]) -> i64 {
+        let total = pmax(1.0, psum(traces.iter().map(|(_, v)| v)));
+        let mut updates = 0;
+        for (source, trace) in traces.items() {
+            for (index, cell) in self.cells().into_iter().enumerate() {
+                let desired = pmax(0.0, if index == 0 { target } else { -target });
+                let error = desired - predicted[index];
+                updates += self.change(lattice, source, cell, self.critic_rate * error * trace / total) as i64;
+            }
+        }
+        updates
+    }
+
+    fn actor_error(&mut self, lattice: &mut Lattice, error: f64, tick: i64, actor_gain: f64, outcome: Option<f64>) -> Result<i64> {
+        let reward = outcome.unwrap_or(0.0);
+        let mut active: Vec<(Edge, f64)> = Vec::new();
+        for (edge, (value, tagged)) in self.eligibility.items() {
+            let value = value * ppow(self.decay, (tick - tagged) as f64);
+            if value < 1e-6 || self.eligible(lattice, edge.0, edge.1).is_none() {
+                self.eligibility.remove(&edge);
+                let (source, target) = edge;
+                if !lattice.alive(source) || lattice.nodes[source].link_index(target).is_none() {
+                    self.discard_removed_contacts(lattice, &[edge])?;
+                }
+                continue;
+            }
+            active.push((edge, value));
+        }
+        let weighted: Vec<(Edge, f64)> = active
+            .iter()
+            .map(|&(edge, value)| {
+                let factor = if self.attention && self.motors.contains(&edge.1) { self.reliability(edge) } else { 1.0 };
+                (edge, value * factor)
+            })
+            .collect();
+        let mut totals: HashMap<Id, f64> = HashMap::new();
+        for &((_, target), value) in &weighted {
+            *totals.entry(target).or_insert(0.0) += value;
+        }
+        let mut updates = 0;
+        for &((source, target), value) in &weighted {
+            let polarity = if target == self.negative { -1.0 } else { 1.0 };
+            let gain = if self.is_cell(target) { 1.0 } else { actor_gain };
+            let change = gain * self.rate * error * polarity * value / pmax(1.0, totals[&target]);
+            updates += self.change(lattice, source, target, change) as i64;
+        }
+        if self.attention && outcome.is_some() {
+            for &(edge, _) in &active {
+                if self.motors.contains(&edge.1) {
+                    let (mean, square) = self.outcome_stats.get(&edge).copied().unwrap_or((0.0, 0.0));
+                    self.outcome_stats.insert(edge, (mean + 0.05 * (reward - mean), square + 0.05 * (reward * reward - square)));
+                }
+            }
+        }
+        if self.fast_consolidation != 0.0 && !self.consolidating_sources.is_empty() {
+            self.consolidate_fast(lattice);
+        }
+        let remaining = 1.0 - self.tag_capture * pmin(1.0, reward.abs());
+        if remaining < 1.0 {
+            // Synaptic tag capture: converting a tag into plasticity uses it up.
+            for &(edge, value) in &active {
+                if remaining * value < 1e-6 {
+                    self.eligibility.remove(&edge);
+                } else {
+                    self.eligibility.insert(edge, (remaining * value, tick));
+                }
+            }
+        }
+        Ok(updates)
+    }
+
+    pub fn value_of(&self, lattice: &Lattice, sources: &[Id]) -> (f64, f64) {
+        let mut drive = [0.0, 0.0];
+        for &source in sources {
+            if !lattice.alive(source) || !self.sources.contains(&source) {
+                continue;
+            }
+            for (index, cell) in self.cells().into_iter().enumerate() {
+                if let Some(link) = lattice.nodes[source].link(cell) {
+                    drive[index] += pmax(0.0, link.weight);
+                }
+            }
+        }
+        (pmin(1.0, drive[0]), pmin(1.0, drive[1]))
+    }
+
+    pub fn suppression(&self, edge: Edge, tick: i64) -> f64 {
+        match self.frustration.get(&edge) {
+            None => 0.0,
+            Some(&(value, written)) => pmin(0.9, value * ppow(self.frustration_decay, (tick - written).max(0) as f64)),
+        }
+    }
+
+    fn frustrate(&mut self, edges: &[Edge], error: f64, tick: i64) -> f64 {
+        let mut shortfall: f64 = 0.0;
+        for &edge in edges {
+            let expected = self.action_expectation.get(&edge).copied().unwrap_or(0.0);
+            let missing = pmax(0.0, expected - error);
+            shortfall = pmax(shortfall, missing);
+            if self.frustration_suppression {
+                let mut current = self.suppression(edge, tick);
+                if error >= expected {
+                    current *= 0.5;
+                }
+                current += self.frustration_gain * missing;
+                if current > 1e-4 {
+                    self.frustration.insert(edge, (current, tick));
+                } else {
+                    self.frustration.remove(&edge);
+                }
+            }
+            self.action_expectation.insert(edge, expected + 0.1 * (error - expected));
+        }
+        self.last_shortfall = shortfall;
+        shortfall
+    }
+
+    pub fn bootstrap(&mut self, lattice: &mut Lattice, tick: i64, sources: &[Id], intrinsic: f64, intrinsic_value: bool, decision_edges: &[Edge]) -> Result<i64> {
+        if !self.td || !self.learning {
+            return Ok(0);
+        }
+        if !intrinsic.is_finite() {
+            return err("intrinsic reward must be finite");
+        }
+        let pred = self.value_of(lattice, sources);
+        let value = pred.0 - pred.1;
+        let mut updates = 0;
+        if let Some(previous) = self.td_value {
+            let target = self.td_discount * value;
+            self.last_td_error = intrinsic + target - previous;
+            updates += self.actor_error(lattice, self.last_td_error, tick, 1.0, None)?;
+            let traces = self.td_traces.clone();
+            let critic_target = target + if intrinsic_value { intrinsic } else { 0.0 };
+            updates += self.critic_error(lattice, &traces, critic_target, self.td_pred);
+            self.td_updates += 1;
+            if self.frustration_gain != 0.0 && !decision_edges.is_empty() {
+                self.frustrate(decision_edges, self.last_td_error, tick);
+            }
+        }
+        self.td_value = Some(value);
+        self.td_pred = [pred.0, pred.1];
+        self.td_traces = self.critic_traces(lattice, tick);
+        self.reward_updates += updates;
+        Ok(updates)
+    }
+
+    pub fn feedback(&mut self, lattice: &mut Lattice, reward: f64, tick: i64) -> Result<i64> {
+        if !reward.is_finite() || !(-1.0..=1.0).contains(&reward) {
+            return err("reward must be finite and in [-1, 1]");
+        }
+        if tick < 0 || tick < self.tick {
+            return err("feedback cannot precede the last neural tick");
+        }
+        let elapsed = tick - self.tick;
+        if elapsed != 0 {
+            let factor = ppow(self.prediction_decay, elapsed as f64);
+            self.prediction = [self.prediction[0] * factor, self.prediction[1] * factor];
+            self.tick = tick;
+        }
+        self.feedback_count += 1;
+        let expected = match self.td_value {
+            Some(value) if self.td => value,
+            _ => self.predicted_reward(),
+        };
+        self.last_prediction_error = reward - expected;
+        if !self.learning {
+            return Ok(0);
+        }
+        let error = self.last_prediction_error.abs();
+        self.surprise_fast += 0.2 * (error - self.surprise_fast);
+        self.surprise_slow += 0.02 * (error - self.surprise_slow);
+        let mut actor_gain = 1.0;
+        if self.alarm_gain != 0.0 {
+            self.alarm += 0.1 * (pmax(0.0, -self.last_prediction_error) - self.alarm);
+            if self.last_prediction_error < 0.0 {
+                actor_gain += self.alarm_gain * self.alarm;
+            }
+        }
+        let mut updates = self.actor_error(lattice, self.last_prediction_error, tick, actor_gain, Some(reward))?;
+        let mut traces = self.critic_traces(lattice, tick);
+        let mut predicted = self.prediction;
+        if self.td && self.td_value.is_some() {
+            traces = self.td_traces.clone();
+            predicted = self.td_pred;
+        }
+        let critic_updates = self.critic_error(lattice, &traces, reward, predicted);
+        if self.td {
+            self.td_value = None;
+            self.td_traces.clear();
+        }
+        self.critic_updates += critic_updates;
+        updates += critic_updates;
+        self.reward_updates += updates;
+        if reward != 0.0 {
+            let target = if reward > 0.0 { self.positive } else { self.negative };
+            let currents = self.teacher.entry(tick + 1).or_default();
+            let value = reward.abs() + 0.1;
+            match currents.iter_mut().find(|(t, _)| *t == target) {
+                Some(entry) => entry.1 = pmax(entry.1, value),
+                None => currents.push((target, pmax(0.0, value))),
+            }
+        }
+        Ok(updates)
+    }
+
+    pub fn prediction_cells(&self) -> [f64; 2] {
+        self.prediction
+    }
+}

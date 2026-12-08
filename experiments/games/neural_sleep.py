@@ -5,7 +5,7 @@ import random
 from collections import Counter
 from copy import deepcopy
 
-from brain import SpikingBrain
+from brain import SpikingBrain, create_brain
 
 
 MENU = ("press-left", "press-right")
@@ -22,7 +22,7 @@ CONDITIONS = {"wake only": None, "sleep every 8 trials": 8, "sleep every 32 tria
 
 
 def _brain(seed: int) -> SpikingBrain:
-    return SpikingBrain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
+    return create_brain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
                         recurrent_context=True)
 
 
