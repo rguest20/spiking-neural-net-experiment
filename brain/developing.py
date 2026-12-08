@@ -40,7 +40,9 @@ class DevelopingLattice(AssociativeLattice):
                  reward_reconsolidation: bool = False, reward_alarm_gain: float = 0.0,
                  reward_fast_gain: float = 0.0, reward_fast_volatility: bool = False,
                  reward_attention: bool = False, reward_fast_consolidation: float = 0.0,
-                 reward_td: bool = False, reward_td_discount: float = 1.0):
+                 reward_td: bool = False, reward_td_discount: float = 1.0,
+                 reward_frustration_gain: float = 0.0, reward_frustration_decay: float = 0.95,
+                 reward_frustration_suppression: bool = True):
         super().__init__(nodes=nodes, context_mode=context_mode)
         self.systems = systems
         self.rng = Random(seed)
@@ -53,7 +55,10 @@ class DevelopingLattice(AssociativeLattice):
                                reconsolidate=reward_reconsolidation, alarm_gain=reward_alarm_gain,
                                fast_gain=reward_fast_gain, fast_volatility=reward_fast_volatility,
                                attention=reward_attention, fast_consolidation=reward_fast_consolidation,
-                               td=reward_td, td_discount=reward_td_discount)
+                               td=reward_td, td_discount=reward_td_discount,
+                               frustration_gain=reward_frustration_gain,
+                               frustration_decay=reward_frustration_decay,
+                               frustration_suppression=reward_frustration_suppression)
             if "reward" in systems else None
         )
         self.prediction = (PredictionCircuit(self, seed ^ 0xFA57, replay="replay" in systems,
@@ -100,6 +105,8 @@ class DevelopingLattice(AssociativeLattice):
     def effective_weight(self, source: Position, target: Position) -> float:
         weight = super().effective_weight(source, target)
         edge = source, target
+        if self.reward_system is not None and self.reward_system.frustration and edge in self.reward_system.frustration:
+            weight *= 1.0 - self.reward_system.suppression(edge, self.context_clock)
         if edge in self._transmission_gains:
             return weight * self._transmission_gains[edge]
         state = self.dynamics.get(edge)

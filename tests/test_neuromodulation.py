@@ -427,6 +427,26 @@ class NeuralRewardSystemTest(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 self.circuit(**options)
 
+    def test_frustration_suppresses_contacts_that_fall_short_of_their_expectation(self):
+        _, system, _ = self.circuit(td=True, frustration_gain=1.0, frustration_decay=0.5)
+        edge = (SOURCE, MOTOR)
+        self.assertEqual(system._frustrate([edge], 0.0, 0), 0.0)
+        self.assertNotIn(edge, system.frustration)
+        for tick in range(1, 30):
+            system._frustrate([edge], 1.0, tick)
+        shortfall = system._frustrate([edge], 0.0, 30)
+        self.assertGreater(shortfall, 0.9)
+        self.assertGreater(system.suppression(edge, 30), 0.8)
+        self.assertLess(system.suppression(edge, 32), system.suppression(edge, 30) * 0.3)
+        decayed = system.suppression(edge, 33)
+        system._frustrate([edge], 1.0, 33)
+        self.assertLess(system.suppression(edge, 33), decayed)
+        system.reset_activity()
+        self.assertEqual(system.suppression(edge, 33), 0.0)
+        for value in (0.0, 1.0, True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.circuit(td=True, frustration_decay=value)
+
     def test_pairing_decay_validation_and_default(self):
         _, system, _ = self.circuit(decay=0.99)
         self.assertEqual(system.pairing_decay, system.decay)

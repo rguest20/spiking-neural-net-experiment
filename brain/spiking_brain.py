@@ -50,7 +50,8 @@ class SpikingBrain(CooperativeBrain):
                  conjunction_fast_consolidation: float | None = None, sensory_memory: int | None = None,
                  memory_action_reset: bool | None = None, reward_td: bool = False,
                  td_discount: float = 1.0, novelty_gain: float = 0.0, novelty_value: bool = True,
-                 **options):
+                 frustration_gain: float = 0.0, frustration_decay: float = 0.95,
+                 frustration_mode: str = "suppress", **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -180,6 +181,26 @@ class SpikingBrain(CooperativeBrain):
         if not isinstance(novelty_value, bool):
             raise ValueError("novelty_value must be a boolean")
         self.novelty_value = novelty_value
+        if (isinstance(frustration_gain, bool) or not isinstance(frustration_gain, Real)
+                or not isfinite(frustration_gain) or frustration_gain < 0):
+            raise ValueError("frustration_gain must be finite and nonnegative")
+        if frustration_gain and not reward_td:
+            raise ValueError("frustration compares temporal-difference errors with expectations")
+        if (isinstance(frustration_decay, bool) or not isinstance(frustration_decay, Real)
+                or not isfinite(frustration_decay) or not 0 < frustration_decay < 1):
+            raise ValueError("frustration_decay must be finite and in (0, 1)")
+        if frustration_mode not in ("suppress", "growth", "attention"):
+            raise ValueError("frustration_mode must be suppress, growth or attention")
+        if frustration_gain and frustration_mode != "suppress" and not conjunctions:
+            raise ValueError("frustration-driven growth requires conjunctions")
+        self.frustration_gain = float(frustration_gain)
+        self.frustration_decay = float(frustration_decay)
+        self.frustration_mode = frustration_mode
+        # Shortfalls are smaller than terminal errors and have their own accumulator.
+        self._frustration_growth = (ConjunctionGrowth(threshold=0.025)
+                                    if frustration_gain and frustration_mode != "suppress" else None)
+        self._decision_edges: frozenset = frozenset()
+        self._decision_drive: dict[Position, float] = {}
         self._exposures: dict[Position, int] = {}
         associative = associative or bool(systems)
         if associative and recurrent_context:
@@ -222,7 +243,10 @@ class SpikingBrain(CooperativeBrain):
                                      reward_fast_volatility=self.reward_fast_volatility,
                                      reward_attention=self.reward_attention,
                                      reward_fast_consolidation=self.conjunction_fast_consolidation,
-                                     reward_td=self.reward_td, reward_td_discount=self.td_discount)
+                                     reward_td=self.reward_td, reward_td_discount=self.td_discount,
+                                     reward_frustration_gain=self.frustration_gain,
+                                     reward_frustration_decay=self.frustration_decay,
+                                     reward_frustration_suppression=self.frustration_mode == "suppress")
         if self.associative:
             return AssociativeLattice(nodes={}, context_mode=context_mode)
         return super()._make_lattice(context_mode)
@@ -275,7 +299,27 @@ class SpikingBrain(CooperativeBrain):
     def motor_step(self, menu, *, learn):
         if learn and self.reward_td:
             self._bootstrap()
-        return super().motor_step(menu, learn=learn)
+        motors = self.controllers[menu].motors
+        if learn and self._frustration_growth is not None:
+            # Capture currents before the motor competition advances the lattice.
+            drives = {
+                source: tuple(max(0.0, self.lattice.effective_weight(source, motor)) for motor in motors)
+                for source in self._association_relays if source in self.lattice.spikes
+            }
+        action = super().motor_step(menu, learn=learn)
+        if learn and self.frustration_gain:
+            if action is None:
+                self._decision_edges = frozenset()
+                self._decision_drive = {}
+            else:
+                index = menu.index(action)
+                motor = motors[index]
+                self._decision_edges = frozenset(
+                    (source, motor) for source in self.last_decision_sources
+                    if motor in self.lattice.nodes[source].links)
+                if self._frustration_growth is not None:
+                    self._decision_drive = {source: weights[index] for source, weights in drives.items()}
+        return action
 
     def _bootstrap(self):
         """Temporal-difference step, with intrinsic reward from habituating sensory novelty."""
@@ -286,13 +330,25 @@ class SpikingBrain(CooperativeBrain):
             intrinsic = self.novelty_gain * novelty
         for relay in active:
             self._exposures[relay] = self._exposures.get(relay, 0) + 1
-        self.lattice.reward_system.bootstrap(self.lattice.context_clock, self.lattice.spikes, intrinsic,
-                                             intrinsic_value=self.novelty_value)
+        system = self.lattice.reward_system
+        system.bootstrap(self.lattice.context_clock, self.lattice.spikes, intrinsic,
+                         intrinsic_value=self.novelty_value, decision_edges=self._decision_edges)
+        if self._frustration_growth is not None:
+            if self._decision_drive:
+                self._grow_from_shortfall(system.last_shortfall * self.frustration_gain)
+        elif self.frustration_gain and self._decision_edges and system.last_shortfall > 0:
+            # Repeated failure of an expected consequence marks the active combination as distinct.
+            if self._conjunction_growth is not None:
+                self._grow_conjunction(-system.last_shortfall)
+        if self.frustration_gain:
+            system.last_shortfall = 0.0
 
     def feedback(self, reward: float, *, terminal: bool):
         if isinstance(self.lattice, DevelopingLattice) and self.lattice.reward_system is not None:
             system = self.lattice.reward_system
             self.reward_updates += system.feedback(reward, self.lattice.context_clock)
+            if self._frustration_growth is not None:
+                self._decision_drive.clear()
             if self._conjunction_growth is not None and system._learning:
                 self._grow_conjunction(system.last_prediction_error)
         else:
@@ -327,6 +383,7 @@ class SpikingBrain(CooperativeBrain):
 
     def ablate_context(self) -> None:
         """Remove transient and contextual activity without changing learned synapses."""
+        self._decision_drive.clear()
         self.lattice.reset_activity()
         self.lattice.reset_context()
 
@@ -516,12 +573,26 @@ class SpikingBrain(CooperativeBrain):
         active = [source for source in getattr(self, "last_decision_sources", ())
                   if source in self._association_relays]
         pair = self._conjunction_growth.observe(active, error)
-        if pair is None:
-            return
+        if pair is not None:
+            self._add_conjunction(pair)
+
+    def _grow_from_shortfall(self, shortfall: float):
+        """Recruit a coincidence cell for the sensory activity preceding a shortfall."""
+        growth = self._frustration_growth
+        drive = self._decision_drive
+        relative_drive = None
+        if self.frustration_mode == "attention":
+            strongest = max(drive.values()) or 1.0
+            relative_drive = {source: value / strongest for source, value in drive.items()}
+        pair = growth.observe(drive, shortfall, relative_drive=relative_drive,
+                              existing=self._conjunction_growth.grown)
+        if pair is not None:
+            growth.grown[pair] = self._add_conjunction(pair)
+
+    def _add_conjunction(self, pair):
         position = (-8, len(self._conjunction_cells))
         cell = ConjunctionCell((), refractory_ticks=0, membrane_retention=0.0, parents=pair)
         self.lattice.add_node(position, cell)
-        motors = tuple(motor for controller in self.controllers.values() for motor in controller.motors)
         for controller in self.controllers.values():
             for motor in controller.motors:
                 cell.neighbours += (motor,)
@@ -535,6 +606,7 @@ class SpikingBrain(CooperativeBrain):
         self.lattice.reward_system.consolidating_sources.add(position)
         self._conjunction_growth.grown[pair] = position
         self._conjunction_cells.append(position)
+        return position
 
     def _grow_memory(self, sensor, column, motors):
         """Persistent cells loaded only by this channel's own sensor."""

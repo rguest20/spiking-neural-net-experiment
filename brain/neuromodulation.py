@@ -65,6 +65,10 @@ class NeuralRewardSystem:
     value`` then teaches actor contacts through their existing tags, and the
     previous state's sources through a snapshot of their critic traces. An
     observed outcome closes the chain with ``reward - previous value``.
+    ``frustration_gain`` compares each TD error with the running expectation
+    of the contacts that drove the previous decision. The largest shortfall
+    is available to other plasticity rules. With ``frustration_suppression``,
+    a shortfall also temporarily reduces that contact's effective weight.
     ``alarm_gain`` scales actor learning from worse-than-predicted outcomes by
     ``1 + alarm_gain * alarm``, where ``alarm`` is a running average of recent
     unexpected badness. Predicted punishment and positive surprise are not
@@ -80,7 +84,8 @@ class NeuralRewardSystem:
         reconsolidate: bool = False, alarm_gain: float = 0.0,
         fast_gain: float = 0.0, fast_decay: float = 0.99, fast_volatility: bool = False,
         attention: bool = False, fast_consolidation: float = 0.0,
-        td: bool = False, td_discount: float = 0.9,
+        td: bool = False, td_discount: float = 0.9, frustration_gain: float = 0.0,
+        frustration_decay: float = 0.95, frustration_suppression: bool = True,
     ) -> None:
         for name, value in (("rate", rate), ("critic_rate", critic_rate)):
             if not isinstance(value, Real) or not isfinite(value) or value <= 0:
@@ -150,6 +155,20 @@ class NeuralRewardSystem:
         self._td_traces: dict[Position, float] = {}
         self.last_td_error = 0.0
         self.td_updates = 0
+        if (isinstance(frustration_gain, bool) or not isinstance(frustration_gain, Real)
+                or not isfinite(frustration_gain) or frustration_gain < 0):
+            raise ValueError("frustration_gain must be finite and nonnegative")
+        if (isinstance(frustration_decay, bool) or not isinstance(frustration_decay, Real)
+                or not isfinite(frustration_decay) or not 0 < frustration_decay < 1):
+            raise ValueError("frustration_decay must be finite and in (0, 1)")
+        if not isinstance(frustration_suppression, bool):
+            raise ValueError("frustration_suppression must be a boolean")
+        self.frustration_gain = float(frustration_gain)
+        self.frustration_decay = float(frustration_decay)
+        self.frustration_suppression = frustration_suppression
+        self.action_expectation: dict[Edge, float] = {}
+        self.frustration: dict[Edge, tuple[float, int]] = {}
+        self.last_shortfall = 0.0
         self.fast_links: dict[Edge, int] = {}
         # Fast and slow running averages of unsigned prediction error.
         self.surprise_fast = 0.0
@@ -201,6 +220,8 @@ class NeuralRewardSystem:
         self._td_value = None
         self._td_pred = [0.0, 0.0]
         self._td_traces = {}
+        self.frustration.clear()
+        self.last_shortfall = 0.0
         for source, target in self.fast_links:
             link = self.lattice.nodes.get(source, None)
             link = link.links.get(target) if link is not None else None
@@ -478,7 +499,35 @@ class NeuralRewardSystem:
                     drive[index] += max(0.0, link.weight)
         return min(1.0, drive[0]), min(1.0, drive[1])
 
-    def bootstrap(self, tick: int, sources, intrinsic: float = 0.0, *, intrinsic_value: bool = True) -> int:
+    def suppression(self, edge: Edge, tick: int) -> float:
+        state = self.frustration.get(edge)
+        if state is None:
+            return 0.0
+        value, written = state
+        return min(0.9, value * self.frustration_decay ** max(0, tick - written))
+
+    def _frustrate(self, edges, error: float, tick: int) -> float:
+        """Compare an error with the expectation of the contacts that drove the decision."""
+        shortfall = 0.0
+        for edge in edges:
+            expected = self.action_expectation.get(edge, 0.0)
+            missing = max(0.0, expected - error)
+            shortfall = max(shortfall, missing)
+            if self.frustration_suppression:
+                current = self.suppression(edge, tick)
+                if error >= expected:
+                    current *= 0.5
+                current += self.frustration_gain * missing
+                if current > 1e-4:
+                    self.frustration[edge] = current, tick
+                else:
+                    self.frustration.pop(edge, None)
+            self.action_expectation[edge] = expected + 0.1 * (error - expected)
+        self.last_shortfall = shortfall
+        return shortfall
+
+    def bootstrap(self, tick: int, sources, intrinsic: float = 0.0, *, intrinsic_value: bool = True,
+                  decision_edges=()) -> int:
         """Temporal-difference step at a decision, before its action is taken.
 
         With ``intrinsic_value=False`` the intrinsic reward teaches the actor
@@ -498,6 +547,8 @@ class NeuralRewardSystem:
             updates += self._critic_error(self._td_traces, target + (intrinsic if intrinsic_value else 0.0),
                                           self._td_pred)
             self.td_updates += 1
+            if self.frustration_gain and decision_edges:
+                self._frustrate(decision_edges, self.last_td_error, tick)
         self._td_value = value
         self._td_pred = list(pred)
         self._td_traces = self._critic_traces(tick)

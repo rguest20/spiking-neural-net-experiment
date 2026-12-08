@@ -124,17 +124,22 @@ cleared by action. Pass `PREVIOUS_DEFAULTS` from `brain.developing` to
 reproduce the pre-integration brain; see
 [integrated default](EXPERIMENTS.md#integrated-default) and
 [selective working memory](EXPERIMENTS.md#selective-working-memory).
+The systems add heterogeneous synaptic facilitation and depression,
+spike-based reward prediction with elapsed-time neural eligibility, a fast
+temporal population coupled to slower sensory plasticity, internally
+initiated spontaneous replay and motor efference copies.
+
 Opt-in temporal-difference learning (`reward_td=True`) lets value propagate
-through multi-step tasks. On two of six seeds it learned the dungeon's
-six-step plan from the courtyard; see
-[dungeon](EXPERIMENTS.md#dungeon-temporal-difference-learning-and-novelty).
-Opt-in novelty curiosity (`novelty_gain`) did not help. They add heterogeneous
-synaptic facilitation/depression, spike-based reward prediction with
-elapsed-time neural eligibility, a fast temporal population coupled to slower
-sensory plasticity, internally initiated spontaneous replay and actual-motor
-efference copies. They do not supply plans, rules, feature combinations or
-episode memories. Episode labels never clear neural credit or thought.
-The empty `systems=()` default preserves previous behavior.
+through multi-step tasks. Novelty curiosity (`novelty_gain`) and suppressing
+contacts after TD shortfalls did not help in the initial dungeon
+experiments. With `reward_td=True` and `frustration_gain=1.0`, the opt-in
+`frustration_mode="growth"` routes shortfalls to sensory conjunction growth.
+Five of six seeds learned the courtyard route with growth, versus two of
+six with TD alone. All frozen blue-key starts failed.
+[Dungeon experiments](EXPERIMENTS.md#follow-up-on-frustration-and-sensory-conjunctions)
+
+Episode boundaries leave neural credit and activity to the learner. The
+empty `systems=()` default preserves previous behavior.
 
 With `"reward"` enabled, actor credit uses three local mechanisms:
 

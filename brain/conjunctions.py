@@ -10,7 +10,7 @@ feature meaning is used; the pair statistic is a supplied structural-plasticity
 rule built from local co-activity and the broadcast prediction error.
 """
 
-from collections.abc import Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from .cooperative import CreditRelay
@@ -44,16 +44,22 @@ class ConjunctionGrowth:
         self.pairs: dict[tuple[Position, Position], PairStatistic] = {}
         self.grown: dict[tuple[Position, Position], Position] = {}
 
-    def observe(self, active: list[Position], error: float) -> tuple[Position, Position] | None:
+    def observe(self, active: Iterable[Position], error: float, *,
+                relative_drive: Mapping[Position, float] | None = None,
+                existing: Container[tuple[Position, Position]] = ()) -> tuple[Position, Position] | None:
         best, best_error = None, 0.0
         active = sorted(active)
         for index, first in enumerate(active):
             for second in active[index + 1:]:
                 pair = first, second
-                if pair in self.grown:
+                if pair in self.grown or pair in existing:
                     continue
                 statistic = self.pairs.setdefault(pair, PairStatistic())
-                statistic.error += self.rate * (error - statistic.error)
+                signal = error
+                if relative_drive is not None:
+                    # Prefer a weakly represented feature alongside a stronger contributor.
+                    signal *= abs(relative_drive[first] - relative_drive[second])
+                statistic.error += self.rate * (signal - statistic.error)
                 statistic.count += 1
                 if (statistic.count >= self.minimum and abs(statistic.error) >= self.threshold
                         and abs(statistic.error) > best_error):

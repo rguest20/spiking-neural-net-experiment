@@ -1665,7 +1665,39 @@ are repetitions of an action that no longer changes the observed state. This
 motivates a general *frustration/surprise* mechanism: when an action's
 expected consequence does not occur, the brain should temporarily reduce
 confidence in its current preference and attend to features that
-distinguish the situation. It is not yet implemented.
+distinguish the situation. It was implemented next, and it did not help
+(see below).
+
+**Frustration (opt-in, negative result).** `frustration_gain` (requires
+`reward_td`) keeps, for each contact that drove a learning decision, a slow
+expectation of its TD error (an EMA with rate 0.1). When a step falls short of
+that expectation, the contact's effective weight is temporarily suppressed:
+by the shortfall times the gain, capped at 0.9, decaying by
+`frustration_decay` per tick, and halved again after a step that meets the
+expectation. A shortfall also offers the conjunction growth rule an error
+signal. Nothing in it refers to rooms, keys or actions.
+
+The test used the same 3,072-episode mixed-start dungeon and six seeds as the
+TD-only condition:
+
+| Condition | Seeds learning the courtyard plan | Wins per 1,024 episodes, last block (courtyard/hall-blue/garden-blue) | Frozen panel | Repeats without state change | Conjunctions |
+|---|---|---|---|---|---|
+| TD | 29, 59 | 170–183 / 1–3 / 0 on learners | 10/30 on learners (courtyard 10/10, blue 0) | 0.16–0.48 | 109–136 on learners |
+| TD + frustration, decay 0.95 | none | seed 59 only: 20 / 4 / 0 | 0/30 on every seed | 0.16–0.33 | 0–9 |
+| TD + frustration, decay 0.8 | none | 0–127 / 0–4 / 0–1 | 0/30 on every seed | 0.15–0.38 | 0–26 |
+
+Frustration made behaviour more varied and slightly reduced looping. With the
+brief variant, training wins rose on some seeds (seed 17: 29 → 127). But no
+seed formed a habit that survived frozen greedy evaluation, and both previous
+learners lost their courtyard plan. The likely cause, which is a hypothesis
+and not traced at the spike level, is that while TD values are still forming,
+ordinary non-improving steps count as shortfalls against early lucky
+expectations. The suppression then acts as exploration noise on exactly the
+contacts that TD is strengthening, and it also starves the outcome-based
+conjunction statistic. Suppressing an action preference is not the same as
+attending to the features that distinguish the situation. That second half,
+attention to discriminating features, is still missing. Frustration remains
+opt-in and off by default.
 
 **Interpretation.** Temporal-difference bootstrapping is the mechanism that
 turns rare successes into a learned multi-step plan. It does so only when
@@ -1673,11 +1705,88 @@ early exploration happens to produce a few wins, which occurred on two of six
 seeds. TD and novelty remain opt-in; they have not been evaluated across the
 whole curriculum, whose dungeon stage is only 128–512 episodes long.
 
-Next steps:
+#### Follow-up on frustration and sensory conjunctions
 
-- exploration that reliably produces first successes;
-- key-colour conditioning (room × key conjunctions) for the longer chains;
-- evaluation of TD in the full curriculum.
+The follow-up asks whether TD shortfalls can help the brain learn distinct
+actions for different sensory contexts. It compares TD alone, the original
+suppression rule with decay 0.8, and two alternatives that send the shortfall
+to the existing conjunction-growth mechanism.
+
+- `frustration_mode="growth"` applies the shortfall uniformly to sensory
+  pairs that fired before the preceding action.
+- `frustration_mode="attention"` scales each pair's signal by the difference
+  between the two relays' contributions to the winning motor. Each current
+  is normalized by the strongest active sensory relay's current. This
+  favors pairing a weakly represented feature with a stronger contributor.
+
+Both alternatives use gain 1.0 and leave motor transmission unsuppressed.
+They average shortfalls, including zero shortfalls on steps that met
+expectations, in a separate statistic from terminal outcome errors. The
+average uses a rate of 0.2 and can grow a cell after at least eight
+co-activations and a score of 0.025. The conjunction cell spikes only when
+both parent sensors fire. Its motor weights learn through ordinary reward
+credit. Pair growth uses spikes and contact currents, so the experiment
+provides no designated key, room or torch pairs.
+
+```sh
+python3 -m experiments.dungeon_frustration --seeds 17 29 59 --jobs 4
+python3 -m experiments.dungeon_frustration --seeds 47 61 67 --conditions td growth --jobs 4
+```
+
+Each condition receives 3,072 interleaved starts through the existing
+dungeon environment and a frozen 30-episode panel with unseen scenery.
+All conditions use the full curriculum's motor groups and integrated
+reward configuration. The per-episode scenery seed is the brain seed plus
+1,009 plus the zero-based episode index. The frozen panel uses the brain
+seed plus 2,404. This setup did not reproduce the historical TD scores for
+seeds 29 and 59, so conclusions use the fresh matched controls.
+
+Pilot results for seeds 17, 29 and 59. Each start has 30 frozen trials
+across the three seeds. The repeated-move fraction in the last training
+block counts successive identical actions that both left the scene unchanged.
+
+| Condition | Seeds winning from the frozen courtyard | Frozen courtyard / hall-blue / garden-blue | Repeated-move fraction | Total conjunctions (from shortfalls) |
+| --- | --- | --- | --- | --- |
+| TD | none | 0 / 0 / 0 | 0.22–0.30 | 3–33 (0) |
+| TD + suppression | none | 0 / 0 / 0 | 0.13–0.21 | 0–6 (shared statistic) |
+| TD + uniform growth | 17, 29, 59 | 30 / 0 / 0 | 0.29–0.34 | 367–382 (365–377) |
+| TD + attention-weighted growth | 29, 59 | 20 / 0 / 0 | 0.24–0.35 | 26–316 (23–210) |
+
+All untrained frozen probes scored zero. In the last 1,024 training
+episodes, uniform growth won 173–218 times from the courtyard and 2–32
+times from the hallway with the blue key. The blue-key wins were confined
+to exploratory training. Suppression reduced repeats. Uniform growth
+increased repeats on two seeds and still acquired the courtyard route on
+all three.
+
+The confirmation used seeds 47, 61 and 67 and repeated TD alone and
+uniform growth. Both conditions scored 10/10 from the courtyard on 47 and
+61, and 0/10 on 67. In the final training block, courtyard wins on
+47 and 61 rose from 179 and 150 with TD to 188 and 211 with growth.
+Seed 67 grew 298 conjunctions and never won in training. Across all six
+seeds, TD learned the courtyard route on **2/6** and uniform growth on
+**5/6**. The confirmation added no new frozen courtyard learners relative
+to TD. Every frozen blue-key probe failed under both conditions.
+
+The new growth rule adds capacity. Its gains are consistent with useful
+conjunction activity, with changed exploration during training, or with
+both. Attention weighting reduced the number of recruited cells at this
+gain, so this comparison does not isolate pair selection from network
+size. The courtyard routes survived unfamiliar scenery. This study
+started with untrained brains. Retention of previously acquired skills and
+transfer to a different lock rule remain open.
+
+Next experiments
+
+- Ablate the shortfall-grown cells on frozen copies to check whether they
+  still contribute to the learned courtyard route.
+- Compare uniform and attention-weighted recruitment at matched cell
+  counts to test the effect of pair selection.
+- Test whether focused blue-key training after courtyard acquisition can
+  teach the longer routes while retaining the courtyard route. Learned
+  predictions of sensory consequences could provide a more direct signal
+  when an action stalls.
+- Evaluate TD in the full curriculum.
 
 ### CPU scaling and GPU decision
 

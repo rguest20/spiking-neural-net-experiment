@@ -133,6 +133,37 @@ class DevelopingBrainTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SpikingBrain((MENU,), 17, systems=("replay",), conjunctions=True)
 
+    def test_shortfalls_grow_conjunctions_for_the_previous_decision(self):
+        brain = SpikingBrain((MENU,), 17, systems=("reward",), reward_td=True,
+                             frustration_gain=1.0, frustration_mode="growth")
+        reward = brain.lattice.reward_system
+        for _ in range(8):
+            brain.choose(frozenset({"a", "b"}), MENU, learn=True)
+            for edge in brain._decision_edges:
+                reward.action_expectation[edge] = 0.5
+            brain.choose(frozenset({"c", "d"}), MENU, learn=True)
+        parents = tuple((-1, brain.receptors[MENU, (cue,)][1]) for cue in ("a", "b"))
+        self.assertEqual(set(brain._frustration_growth.grown), {parents})
+        self.assertFalse(reward.frustration)
+        self.assertEqual(len(brain._conjunction_cells), 1)
+        brain.feedback(-1, terminal=True)
+        self.assertFalse(brain._decision_drive)
+        before = copy.deepcopy(brain._frustration_growth.pairs)
+        brain.choose(frozenset({"a", "b"}), MENU, learn=False)
+        self.assertEqual(brain._frustration_growth.pairs, before)
+
+    def test_attention_shortfall_prefers_pair_with_unequal_drive(self):
+        from brain.conjunctions import ConjunctionGrowth
+        growth = ConjunctionGrowth(rate=1.0, minimum=1)
+        a, b, c = (-1, 1), (-1, 2), (-1, 3)
+        active = {a: 1.0, b: 0.9, c: 0.25}
+        self.assertEqual(growth.observe(active, 1.0, relative_drive=active), (a, c))
+        self.assertEqual(growth.observe(active, 1.0, relative_drive=active, existing={(a, c)}), (b, c))
+        for options in ({"frustration_mode": "unknown"},
+                        {"frustration_gain": 1.0, "frustration_mode": "attention", "conjunctions": False}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                SpikingBrain((MENU,), 17, systems=("reward",), reward_td=True, **options)
+
     def test_sensory_memory_holds_observed_evidence_and_clears_on_action(self):
         def held(reset, ticks, *, lesion=False):
             brain = SpikingBrain((MENU,), 17, systems=("reward",), sensory_memory=6,
@@ -180,7 +211,9 @@ class DevelopingBrainTests(unittest.TestCase):
         relay = (-1, brain.receptors[MENU, ("A",)][1])
         self.assertEqual(brain._exposures[relay], 12)
         for options in ({"novelty_gain": 0.5}, {"reward_td": True, "novelty_gain": -1.0},
-                        {"reward_td": True, "td_discount": 2.0}):
+                        {"reward_td": True, "td_discount": 2.0}, {"frustration_gain": 1.0},
+                        {"reward_td": True, "frustration_gain": -1.0},
+                        {"reward_td": True, "frustration_gain": 1.0, "frustration_decay": 1.0}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 SpikingBrain((MENU,), 17, systems=("reward",), **options)
         with self.assertRaises(ValueError):
