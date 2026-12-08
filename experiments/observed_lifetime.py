@@ -8,8 +8,8 @@ from pathlib import Path
 from time import perf_counter
 import tracemalloc
 
-from brain import SpikingBrain
-from brain.lattice import CONTEXT_MODES
+from brain import create_brain
+from brain.options import CONTEXT_MODES
 from experiments.context_fixed_budget import weights
 from experiments.games import dungeon, foraging, inspection
 from experiments.games.demonstrations import (
@@ -30,9 +30,9 @@ def run(seed, mode, order, *, foraging_repeats=30, dungeon_repeats=6, inspection
         raise ValueError("all observation budgets must be positive")
     tracemalloc.start()
     started = perf_counter()
-    brain = SpikingBrain(MENUS, seed + 1000, plasticity="aversive", context_mode=mode,
+    brain = create_brain(MENUS, seed + 1000, plasticity="aversive", context_mode=mode,
                          recurrent_context=True)
-    nodes = len(brain.lattice.nodes)
+    nodes = len(brain.research.nodes)
     initial = weights(brain)
     world = inspection.PlaqueWorld(seed + 200)
     world.visits(inspection_repetitions, (False, True))
@@ -85,7 +85,7 @@ def run(seed, mode, order, *, foraging_repeats=30, dungeon_repeats=6, inspection
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     return {"seed": seed, "mode": mode, "order": order, "initial_nodes": nodes,
-            "nodes": len(brain.lattice.nodes), "training": training,
+            "nodes": len(brain.research.nodes), "training": training,
             "snapshots": snapshots, "changed_weights": changed,
             "seconds": round(elapsed, 2), "peak_mib": round(peak / 2**20, 2)}
 

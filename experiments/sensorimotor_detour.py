@@ -4,7 +4,7 @@ import argparse
 import json
 from dataclasses import dataclass
 
-from brain.lattice import Position
+Position = tuple[int, int]
 
 
 MOVES = ((-1, 0), (0, 1), (1, 0), (0, -1))

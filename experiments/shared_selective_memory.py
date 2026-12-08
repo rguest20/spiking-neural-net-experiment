@@ -4,7 +4,8 @@ import random
 from copy import deepcopy
 from itertools import product
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
+from brain.diagnostics import size
 from experiments.sensorimotor_detour import Detour, MOVES
 
 
@@ -12,7 +13,7 @@ ACTIONS = tuple(f"move:{index}" for index in range(len(MOVES)))
 PATTERNS = tuple(product(range(2), repeat=5))
 
 
-def episode(brain: SpikingBrain, signals: tuple[int | None, ...], goal: int, *,
+def episode(brain: RustSpikingBrain, signals: tuple[int | None, ...], goal: int, *,
             learn: bool, ablate_context: bool = False, random_policy: random.Random | None = None,
             late: frozenset[str] | None = None) -> bool:
     world = Detour(goal)
@@ -34,7 +35,7 @@ def episode(brain: SpikingBrain, signals: tuple[int | None, ...], goal: int, *,
             return reward > 0
 
 
-def probe(brain: SpikingBrain, relevant: int, seed: int, *, flip: bool = False,
+def probe(brain: RustSpikingBrain, relevant: int, seed: int, *, flip: bool = False,
           ablate_context: bool = False, random_policy: bool = False) -> int:
     frozen = deepcopy(brain)
     frozen.rng.seed(seed)
@@ -47,7 +48,7 @@ def probe(brain: SpikingBrain, relevant: int, seed: int, *, flip: bool = False,
     return correct
 
 
-def train(brain: SpikingBrain, rng: random.Random, relevant: int, episodes: int, *, warmup: bool = False):
+def train(brain: RustSpikingBrain, rng: random.Random, relevant: int, episodes: int, *, warmup: bool = False):
     for number in range(episodes):
         if warmup:
             goal = rng.randrange(2)
@@ -66,9 +67,9 @@ def run(seed: int, relevant: int, episodes: int, warmup: int):
         raise ValueError("invalid channel or training budget")
     results = {}
     for recurrent in (False, True):
-        brain = SpikingBrain((ACTIONS,), seed + 1000,
+        brain = create_brain((ACTIONS,), seed + 1000,
                              plasticity="aversive", recurrent_context=recurrent)
-        initial_nodes = len(brain.lattice.nodes)
+        initial_nodes = size(brain)[0]
         before = probe(brain, relevant, seed + 2000)
         random_baseline = probe(brain, relevant, seed + 2000, random_policy=True)
         rng = random.Random(seed + 100)
@@ -89,7 +90,7 @@ def run(seed: int, relevant: int, episodes: int, warmup: int):
             "before": before, "random": random_baseline, "early": early,
             "learned": learned, "flipped": flipped, "context_reset": reset,
             "replacement_before": replacement_before, "replacement_after": replacement_after,
-            "original_after": retained, "initial_nodes": initial_nodes, "nodes": len(brain.lattice.nodes),
+            "original_after": retained, "initial_nodes": initial_nodes, "nodes": size(brain)[0],
         }
     return {"seed": seed, "relevant_channel": relevant, "probe_trials": len(PATTERNS),
             "warmup": warmup, "episodes_per_rule": episodes, "results": results}

@@ -4,7 +4,7 @@ import argparse
 from copy import deepcopy
 from random import Random
 
-from brain import SpikingBrain, create_brain
+from brain import create_brain
 from experiments.games import temporal_context as temporal
 from experiments.games.playground import VAULT_ACTIONS, Rules, World
 from experiments.unified_brain import vault_trials

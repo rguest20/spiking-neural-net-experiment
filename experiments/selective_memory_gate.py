@@ -7,7 +7,7 @@ from itertools import product
 from json import dumps
 from random import Random
 
-from brain import SpikingBrain
+from brain import create_brain
 
 
 MOVE = ("empty-slot",)
@@ -29,8 +29,8 @@ def _card(slot, color):
 
 
 def _held(brain, card):
-    receptor = brain.receptors.get((REPORT, (card,)))
-    return receptor is not None and (-9, receptor[1]) in brain.lattice.spikes
+    receptor = brain.research.receptor(REPORT, (card,))
+    return receptor is not None and (-9, receptor[1]) in brain.research.spikes
 
 
 def _episode(brain, colors, emptied, delay, *, learn, replacement=None, report_slot=None):
@@ -74,9 +74,9 @@ def _schedule(delays, replacement):
 
 
 def _silence_release(brain):
-    for _, release in brain.lattice.local_memory_gates.values():
-        for link in brain.lattice.nodes[release].links.values():
-            link.weight = 0.0
+    for _, release in brain.research.lattice.local_memory_gates.values():
+        for target in brain.research.nodes[release].links:
+            brain.research.set_link(release, target, weight=0.0)
 
 
 def _assess(brain, seed, *, replacement=False, lesion=False):
@@ -181,7 +181,7 @@ def _warmup(brain, seed, trials):
 
 
 def run(seed, condition, trials, revision_trials=0, warmup_trials=0, heldout=False):
-    brain = SpikingBrain((MOVE, REPORT), seed, systems=("reward",), sensory_memory=HOLD,
+    brain = create_brain((MOVE, REPORT), seed, systems=("reward",), sensory_memory=HOLD,
                          conjunctions=False, **OPTIONS[condition])
     probe_seed = seed + 2000
     untrained = _assess(brain, probe_seed)

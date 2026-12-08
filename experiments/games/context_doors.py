@@ -5,7 +5,7 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 
-from brain import SpikingBrain, create_brain
+from brain import RustSpikingBrain, create_brain
 
 
 KEYS = ("bronze", "glass", "iron")
@@ -26,7 +26,7 @@ def schedule(world: random.Random, rounds: int) -> list[Trial]:
     return [Trial(door, world.randint(2, 5), frozenset({f"clutter:{world.randrange(12)}"})) for door in doors]
 
 
-def shared_trial(brain: SpikingBrain, trial: Trial, sign: frozenset[str], key: str, *, learn: bool,
+def shared_trial(brain: RustSpikingBrain, trial: Trial, sign: frozenset[str], key: str, *, learn: bool,
                  random_policy: random.Random | None = None,
                  reset_before_choice: bool = False) -> tuple[bool, bool]:
     brain.start_episode()
@@ -42,7 +42,7 @@ def shared_trial(brain: SpikingBrain, trial: Trial, sign: frozenset[str], key: s
     return opened, action is None
 
 
-def frozen_shared(brain: SpikingBrain, trials: list[Trial], signs: tuple[frozenset[str], ...],
+def frozen_shared(brain: RustSpikingBrain, trials: list[Trial], signs: tuple[frozenset[str], ...],
                   rules: tuple[str, ...], seed: int, *, random_policy: bool = False,
                   reset_before_choice: bool = False) -> Counter[str]:
     probe = deepcopy(brain)
@@ -58,7 +58,7 @@ def frozen_shared(brain: SpikingBrain, trials: list[Trial], signs: tuple[frozens
     return stats
 
 
-def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
+def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None,
                 practice_rounds: int = 48, reversal_rounds: int = 16,
                 ablate_context: bool = False) -> dict:
     """Present the sign and subsequent frames separately, without an external memory."""

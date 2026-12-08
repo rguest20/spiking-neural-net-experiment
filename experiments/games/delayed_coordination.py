@@ -6,7 +6,8 @@ from copy import deepcopy
 from random import Random
 
 from .coordination_retention import (
-    ORIGINAL, ROOM_ENCODINGS, ROTATED, evaluate, immediate_actions, practice, probe_scenes, relay_contacts, scores,
+    ORIGINAL, ROOM_ENCODINGS, ROTATED, evaluate, immediate_actions, practice, probe_scenes, receptor_relay,
+    relay_contacts, scores,
 )
 from .playground import ENTRIES, SIGNALS, Config
 from .playground_report import game
@@ -18,7 +19,7 @@ def delayed_choice(brain, pulse, cue, delay, *, learn, reset_activity=False):
     if pulse is not None:
         brain.sense(frozenset({pulse}), SIGNALS, learn=learn)
     if reset_activity:
-        brain.lattice.reset_activity()
+        brain.reset_activity()
     brain.advance(SIGNALS, delay, learn=learn)
     brain.sense(cue, ENTRIES, learn=learn)
     return brain.motor_step(ENTRIES, learn=learn)
@@ -90,9 +91,10 @@ def retaining_only(agents, component):
     """Use one component of the learned synapses in an otherwise matched frozen pair."""
     copies = deepcopy(agents)
     for brain in copies:
-        for key in brain.receptors:
-            for link in relay_contacts(brain, key).values():
-                link.weight = getattr(link, component)
+        for key in brain.research.state.receptors:
+            relay = receptor_relay(brain, key)
+            for target, link in relay_contacts(brain, key).items():
+                brain.research.set_link(relay, target, weight=getattr(link, component))
     return copies
 
 

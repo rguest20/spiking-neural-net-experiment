@@ -1,7 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from brain import SpikingBrain
+from brain import create_brain
+from brain.diagnostics import size
 from experiments import integrated_brain, memory_overwrite, sensorimotor_detour
 from experiments.fixed_sensory_budget import FixedSensoryBrain
 from experiments.games import inspection_transfer
@@ -15,29 +16,29 @@ class SharedDetourAndIntegratedTests(unittest.TestCase):
     def test_detour_does_not_instantiate_external_latch(self):
         brains = []
         def make_brain(*args, **kwargs):
-            brain = SpikingBrain(*args, **kwargs)
+            brain = create_brain(*args, **kwargs)
             brains.append(brain)
             return brain
 
-        with patch("experiments.shared_detour.SpikingBrain", side_effect=make_brain):
+        with patch("experiments.shared_detour.create_brain", side_effect=make_brain):
             result = run_detour(11, 1)
         for condition, brain in zip(result["results"].values(), brains, strict=True):
             self.assertGreater(condition["nodes"], condition["initial_nodes"])
-            self.assertEqual(condition["nodes"], len(brain.lattice.nodes))
+            self.assertEqual(condition["nodes"], size(brain)[0])
             self.assertLessEqual(condition["after"], result["probe_trials"])
 
     def test_integrated_run_does_not_instantiate_legacy_circuits(self):
         brains = []
         def make_brain(*args, **kwargs):
-            brain = SpikingBrain(*args, **kwargs)
+            brain = create_brain(*args, **kwargs)
             brains.append(brain)
             return brain
 
-        with patch("experiments.shared_integrated_brain.SpikingBrain", side_effect=make_brain):
+        with patch("experiments.shared_integrated_brain.create_brain", side_effect=make_brain):
             result = run_integrated(11, 1, 2)
         for condition, brain in zip(result["results"].values(), brains, strict=True):
             self.assertGreater(condition["nodes"], condition["initial_nodes"])
-            self.assertEqual(condition["nodes"], len(brain.lattice.nodes))
+            self.assertEqual(condition["nodes"], size(brain)[0])
             for stage in ("before", "after_old", "after_new", "context_reset", "random"):
                 self.assertEqual(set(condition[stage]), {"old_signs", "new_signs", "update", "distractor"})
 
@@ -49,20 +50,20 @@ class SharedDetourAndIntegratedTests(unittest.TestCase):
 
         brains = []
         def make_brain(*args, **kwargs):
-            brain = SpikingBrain(*args, **kwargs)
+            brain = create_brain(*args, **kwargs)
             brains.append(brain)
             return brain
 
         fixed = FixedSensoryBrain((INSPECTION_ACTIONS, KEYS), 19, channels=12, plasticity="aversive")
         with patch.object(inspection_transfer.TransferWorld, "sample_visits", small_sample), \
-             patch.object(inspection_transfer, "SpikingBrain", side_effect=make_brain):
+             patch.object(inspection_transfer, "create_brain", side_effect=make_brain):
             result = inspection_transfer.play_shared(19, False)
             control = inspection_transfer.play_shared(19, False, brain=fixed)
         self.assertEqual(len(brains), 1)
         self.assertGreater(result["nodes"], result["initial_nodes"])
-        self.assertEqual(result["nodes"], len(brains[0].lattice.nodes))
+        self.assertEqual(result["nodes"], size(brains[0])[0])
         self.assertEqual(control["initial_nodes"], control["nodes"])
-        self.assertEqual(control["nodes"], len(fixed.lattice.nodes))
+        self.assertEqual(control["nodes"], size(fixed)[0])
 
     def test_picture_encodes_only_observed_pixels(self):
         self.assertEqual(picture({(8, 2), (8, 3)}), frozenset({"pixel:8:2", "pixel:8:3"}))

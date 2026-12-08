@@ -2,7 +2,8 @@ import unittest
 from copy import deepcopy
 from unittest.mock import patch
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain
+from brain.diagnostics import snapshot
 from experiments import shared_sleep
 from experiments.fixed_sensory_budget import FixedSensoryBrain
 
@@ -34,11 +35,13 @@ class SharedSleepTests(unittest.TestCase):
 
     def test_frozen_queries_leave_original_brain_unchanged(self):
         brain = FixedSensoryBrain(shared_sleep.MENUS, 17, channels=199, plasticity="aversive")
-        self.assertIsInstance(brain, SpikingBrain)
+        self.assertIsInstance(brain, RustSpikingBrain)
         shared_sleep.train(brain, shared_sleep.samples(17, 1), sleep=True)
         before = deepcopy(brain)
         shared_sleep.score(brain, shared_sleep.probes(17, 2), 19)
-        self.assertEqual(brain.lattice.nodes, before.lattice.nodes)
+        self.assertEqual(snapshot(brain), snapshot(before))
+        self.assertEqual({position: repr(node) for position, node in brain.research.nodes.items()},
+                         {position: repr(node) for position, node in before.research.nodes.items()})
         self.assertEqual(brain.rng.getstate(), before.rng.getstate())
 
     def test_budgets_must_be_positive(self):

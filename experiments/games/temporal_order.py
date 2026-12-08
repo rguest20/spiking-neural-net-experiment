@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from itertools import product
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
 
 
 MENU = ("report-left", "report-right")
@@ -28,13 +28,13 @@ class Score:
     order_changes: int = 0
 
 
-def _brain(seed: int) -> SpikingBrain:
-    return SpikingBrain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
+def _brain(seed: int) -> RustSpikingBrain:
+    return create_brain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
                         recurrent_context=True)
 
 
 def _present(
-    brain: SpikingBrain, first: str, last: str, gap: int, delay: int, *, learn: bool,
+    brain: RustSpikingBrain, first: str, last: str, gap: int, delay: int, *, learn: bool,
     clear_context: bool = False,
 ) -> str | None:
     brain.start_episode()
@@ -52,7 +52,7 @@ def _target(order: tuple[str, str], mapping: dict[str, str], rule: str) -> str:
 
 
 def _evaluate(
-    brain: SpikingBrain, pairs: tuple[tuple[str, str], ...], mapping: dict[str, str],
+    brain: RustSpikingBrain, pairs: tuple[tuple[str, str], ...], mapping: dict[str, str],
     rule: str, seed: int, *, clear_context: bool = False,
 ) -> Score:
     frozen = deepcopy(brain)

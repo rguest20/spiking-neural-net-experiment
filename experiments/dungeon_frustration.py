@@ -6,7 +6,7 @@ from copy import deepcopy
 import json
 from random import Random
 
-from brain import SpikingBrain
+from brain import create_brain
 from experiments.games import dungeon
 from experiments.learner_curriculum import MENUS, SYSTEMS
 
@@ -56,7 +56,7 @@ def panel(brain, seed):
 
 
 def run(condition, seed, episodes):
-    brain = SpikingBrain(MENUS, seed, systems=SYSTEMS["full"], reward_td=True, **CONDITIONS[condition])
+    brain = create_brain(MENUS, seed, systems=SYSTEMS["full"], reward_td=True, **CONDITIONS[condition])
     panel_seed = seed + 2404
     initial = panel(brain, panel_seed)
     blocks = []
@@ -78,11 +78,12 @@ def run(condition, seed, episodes):
         blocks.append({"wins": wins, "moves": moves, "repeats": repeats})
 
     # Read-only instrumentation, outside the learner's environment interface.
-    growth = brain._frustration_growth
+    state = brain.research.state
+    growth = state.frustration_growth
     return {"condition": condition, "seed": seed, "episodes": episodes, "before": initial,
             "training": blocks, "first_win": first_win, "frozen": panel(brain, panel_seed),
-            "conjunctions": len(brain._conjunction_cells),
-            "shortfall_conjunctions": len(growth.grown) if growth is not None else 0}
+            "conjunctions": len(state.conjunction_cells),
+            "shortfall_conjunctions": len(growth["grown"]) if growth is not None else 0}
 
 
 def main():

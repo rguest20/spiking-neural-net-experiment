@@ -7,7 +7,7 @@ from itertools import product
 from json import dumps
 from random import Random
 
-from brain import SpikingBrain
+from brain import create_brain
 from experiments.learner_curriculum import (
     DETOUR_MENU, MENUS, SYSTEMS, _detour_episode, _detour_panel, _train_detour,
 )
@@ -56,7 +56,7 @@ def _practice_visible_reports(brain, seed, trials):
 def run_reports(seed, trials, condition, variant):
     schedule, readout_control, warmup = variant
     options = (REPORT_OPTIONS | MAINTENANCE_OPTIONS)[condition]
-    brain = SpikingBrain((*MENUS, MOVE, REPORT), seed, systems=SYSTEMS["full"], **options)
+    brain = create_brain((*MENUS, MOVE, REPORT), seed, systems=SYSTEMS["full"], **options)
     _practice_visible_reports(brain, seed, warmup)
     _practice_paired_reports(brain, seed, trials - warmup, REPORT_SCHEDULES[schedule])
     panels = {moves: _two_report_panel(brain, seed + 2000, moves=moves) for moves in REPORT_PROBE_MOVES}
@@ -92,25 +92,26 @@ def _paired_detour_panel(brain, seed, *, visible, lesion=None):
     if lesion is not None:
         brain = deepcopy(brain)
         if lesion == "release":
-            if brain.lattice.memory_gate:
-                positions = (brain.lattice.memory_gate[1],)
+            gates = brain.research.lattice
+            if gates.memory_gate:
+                positions = (gates.memory_gate[1],)
             else:
-                positions = tuple(release for _, release in brain.lattice.local_memory_gates.values())
+                positions = tuple(release for _, release in gates.local_memory_gates.values())
         elif lesion == "cue_hold_readout":
             # Keep the sensory pulse and hold dynamics. Remove only the cue's hold-cell outputs.
             positions = []
             for goal in range(len(GOALS)):
-                receptor = brain.receptors.get((DETOUR_MENU, (f"detour:light:{goal}",)))
+                receptor = brain.research.receptor(DETOUR_MENU, (f"detour:light:{goal}",))
                 if receptor is not None:
                     positions.extend((row, receptor[1]) for row in (-9, -10))
         else:
             raise ValueError(f"unknown detour lesion {lesion!r}")
         for position in positions:
-            if position not in brain.lattice.nodes:
+            if position not in brain.research.nodes:
                 continue
-            for target, link in brain.lattice.nodes[position].links.items():
+            for target in brain.research.nodes[position].links:
                 if target != position:
-                    link.weight = 0.0
+                    brain.research.set_link(position, target, weight=0.0)
     final_positions = [{"left": 0, "right": 0, "other": 0} for _ in GOALS]
     both_won = 0
     for repeat in range(12):
@@ -139,19 +140,21 @@ def _detour_gate_controls(brain, seed, *, visible, paired):
 def _trace_brief_cue(brain, seed, goal):
     probe = deepcopy(brain)
     probe.rng.seed(seed)
-    receptor = probe.receptors.get((DETOUR_MENU, (f"detour:light:{goal}",)))
+    receptor = probe.research.receptor(DETOUR_MENU, (f"detour:light:{goal}",))
     memory = (-9, receptor[1]) if receptor is not None else None
-    gate = probe.lattice.memory_gate or probe.lattice.local_memory_gates.get(memory, ())
+    gates = probe.research.lattice
+    gate = gates.memory_gate or gates.local_memory_gates.get(memory, ())
     release = gate[1] if gate else None
     path, decisions = [], []
     motor_step = probe.motor_step
 
     def trace_motor_step(menu, *, learn):
         action = motor_step(menu, learn=learn)
-        other_releases = sum(pair[1] in probe.lattice.spikes for position, pair in
-                             probe.lattice.local_memory_gates.items() if position != memory)
-        decisions.append({"action": action, "cue_held": memory in probe.lattice.spikes,
-                          "release": release in probe.lattice.spikes, "other_releases": other_releases})
+        spikes = probe.research.spikes
+        other_releases = sum(pair[1] in spikes for position, pair in
+                             probe.research.lattice.local_memory_gates.items() if position != memory)
+        decisions.append({"action": action, "cue_held": memory in spikes,
+                          "release": release in spikes, "other_releases": other_releases})
         return action
 
     probe.motor_step = trace_motor_step
@@ -175,7 +178,7 @@ def _continuous_brief_detour(brain, seed, gap):
 def run_detour(seed, trials, condition, variant):
     cue, starts, training_steps = variant
     options = (DETOUR_OPTIONS | LOCAL_DETOUR_OPTIONS)[condition]
-    brain = SpikingBrain(MENUS, seed, systems=SYSTEMS["full"], sensory_memory=32, **options)
+    brain = create_brain(MENUS, seed, systems=SYSTEMS["full"], sensory_memory=32, **options)
     visible = cue == "visible"
     start_positions = MIXED_STARTS if starts == "mixed" else None
     snapshots = []
@@ -207,7 +210,7 @@ def run_detour(seed, trials, condition, variant):
 
 
 def run_transfer(seed, trials, condition, training_steps):
-    brain = SpikingBrain(MENUS, seed, systems=SYSTEMS["full"], sensory_memory=32, **TRANSFER_OPTIONS[condition])
+    brain = create_brain(MENUS, seed, systems=SYSTEMS["full"], sensory_memory=32, **TRANSFER_OPTIONS[condition])
 
     def practice(learner, offset, visible):
         return [_train_detour(learner, seed + 6007 * (offset + stage), min(512, trials - start),

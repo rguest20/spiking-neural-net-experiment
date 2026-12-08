@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from json import dumps
 from random import Random
 
-from brain import SpikingBrain, create_brain
+from brain import create_brain
 from brain.diagnostics import size
 from experiments.games.inspection import DOOR, KEYS, PlaqueWorld
 

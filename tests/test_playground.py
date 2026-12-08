@@ -3,7 +3,7 @@ import unittest
 from copy import deepcopy
 from unittest.mock import patch
 
-from brain.cooperative import CooperativeBrain
+from brain import RustSpikingBrain, create_brain
 from experiments.games.curiosity import ACTIONS as CURIOSITY_ACTIONS
 from experiments.games.curiosity import World as CuriosityWorld
 from experiments.games.curiosity import frozen_accuracy
@@ -20,10 +20,60 @@ from experiments.games.prisoners_choice import ACTIONS as PRISONERS_ACTIONS, STA
 
 def synapses(brain):
     return {
-        (source, target): vars(link).copy()
-        for source, node in brain.lattice.nodes.items()
+        (source, target): dict(link._data)
+        for source, node in brain.research.nodes.items()
         for target, link in node.links.items()
     }
+
+
+def relay(brain, menu, key=()):
+    """The credit relay behind a sensory channel of an action group."""
+    return brain.research.nodes[brain.research.receptor(menu, key)].neighbours[0]
+
+
+def motors(brain, menu):
+    return brain.research.motors(menu)
+
+
+def link(brain, source, target):
+    return brain.research.link(source, target)
+
+
+def eligibility(brain):
+    return dict(brain.research.state.eligibility)
+
+
+def motor_bias(brain):
+    return dict(brain.research.state.motor_bias)
+
+
+def credit(brain, trace, reward, *, terminal):
+    """Present an explicit eligibility trace, then deliver an ordinary outcome."""
+    brain.research.set_eligibility(trace)
+    brain.feedback(reward, terminal=terminal)
+
+
+def anneal(menu, seed=17, decisions=10_000, **options):
+    """A brain whose exploration-annealing schedule is set to ``decisions`` past decisions."""
+    brain = create_brain((menu,), seed, **options)
+    brain.research.set_counters(decisions=decisions)
+    return brain
+
+
+def assert_private_state(test, a, b):
+    """Two learners must not share neural state, decision noise or credit traces."""
+    test.assertIsNot(a, b)
+    before = synapses(b), b.rng.getstate(), eligibility(b), motor_bias(b), b.research.state.dirty
+    noise, trace = a.rng.getstate(), eligibility(a)
+    a.rng.seed(123_456)
+    source, target = next((s, t) for s, node in a.research.nodes.items() for t in node.links)
+    original = link(a, source, target).weight
+    a.research.set_link(source, target, weight=original + 0.125)
+    a.research.set_eligibility({(source, target): 0.5})
+    test.assertEqual((synapses(b), b.rng.getstate(), eligibility(b), motor_bias(b), b.research.state.dirty), before)
+    a.research.set_link(source, target, weight=original)
+    a.research.set_eligibility(trace)
+    a.rng.setstate(noise)
 
 
 class PlaygroundEnvironmentTests(unittest.TestCase):
@@ -309,7 +359,7 @@ class PrisonersChoiceTests(unittest.TestCase):
         def choose(_brain, features, menu, *, learn):
             return "emit:1" if menu == SIGNALS else "betray" if "heard:0" in features else "cooperate"
 
-        with patch.object(CooperativeBrain, "choose", choose):
+        with patch.object(RustSpikingBrain, "choose", choose):
             lines = prisoners_interventions(47, simulator.config, simulator.world.rules, simulator.agents)
         self.assertIn("rollout listener choices changed 36/36; first-round choices changed 12/12; "
                       "mean points/match delta A +6.00, B -3.00", lines[0])
@@ -392,9 +442,7 @@ class PrisonersChoiceTests(unittest.TestCase):
         rounds = [turn.prisoners_round for turn in simulator.warmup_history if turn.prisoners_round is not None]
         self.assertEqual([result.number for result in rounds], [1, 2, 3] * 2)
         self.assertIs(simulator.agents, agents)
-        self.assertIsNot(agents[0].lattice.nodes, agents[1].lattice.nodes)
-        self.assertIsNot(agents[0].eligibility, agents[1].eligibility)
-        self.assertIsNot(agents[0].rng, agents[1].rng)
+        assert_private_state(self, *agents)
         self.assertIsNone(simulator.world.prisoners)
         self.assertEqual(simulator.world.lobby_turn, 0)
         simulator.run()
@@ -447,8 +495,7 @@ class PlaygroundLearningTests(unittest.TestCase):
             self.assertEqual([tuple(action is not None for action in turn.actions) for turn in public],
                              [(True, False), (False, True)] * 2)
         self.assertIs(simulator.agents, agents)
-        self.assertIsNot(agents[0].lattice.nodes, agents[1].lattice.nodes)
-        self.assertIsNot(agents[0].motor_bias, agents[1].motor_bias)
+        assert_private_state(self, *agents)
         self.assertEqual(simulator.world.wins, dict.fromkeys(STATIONS, 0))
         self.assertEqual(simulator.world.lobby_turn, 0)
         before = len(simulator.warmup_history)
@@ -517,9 +564,7 @@ class PlaygroundLearningTests(unittest.TestCase):
         self.assertTrue(all(turn.station == "warmup" and turn.actions == (None, None)
                             for turn in warmup if any(turn.asleep)))
         self.assertEqual(set(turn.station for turn in warmup if not any(turn.asleep)), set(STATIONS))
-        self.assertIsNot(a.lattice.nodes, b.lattice.nodes)
-        self.assertIsNot(a.eligibility, b.eligibility)
-        self.assertTrue(set(map(id, a.lattice.nodes.values())).isdisjoint(map(id, b.lattice.nodes.values())))
+        assert_private_state(self, a, b)
         self.assertGreater(a.reward_updates, 0)
         self.assertGreater(b.reward_updates, 0)
         simulator.run()
@@ -553,16 +598,13 @@ class PlaygroundLearningTests(unittest.TestCase):
         edges = []
         for brain in simulator.agents:
             while True:
-                brain.eligibility.clear()
+                brain.research.set_eligibility({})
                 if brain.choose(frozenset({"station:lobby", "grove:depleted"}), ENTRIES, learn=True) == "enter:grove":
                     break
-            edge = next(iter(brain.eligibility))
-            node = brain.lattice.nodes[edge[0]]
-            node.hits = 100_000
-            link = node.links[edge[1]]
-            link.labile = link.stable = 0.3
-            link.refresh_weight()
-            edges.append(link)
+            edge = next(iter(eligibility(brain)))
+            brain.research.set_node(edge[0], hits=100_000)
+            brain.research.set_link(*edge, labile=0.3, stable=0.3, refresh=True)
+            edges.append((brain, edge))
         simulator.world.ready_at["grove"] = 24
         with patch.object(simulator, "_choose", side_effect=[
             ("silent", False, False), ("silent", False, False),
@@ -571,18 +613,17 @@ class PlaygroundLearningTests(unittest.TestCase):
             turn = simulator.step(reversal=False)
         self.assertEqual(turn.outcome.event, "station_depleted")
         self.assertEqual(turn.credit, (-0.25, -0.25))
-        self.assertTrue(all(link.contradictions == 1 for link in edges))
-        self.assertTrue(all(not brain.eligibility for brain in simulator.agents))
+        self.assertTrue(all(link(brain, *edge).contradictions == 1 for brain, edge in edges))
+        self.assertTrue(all(not eligibility(brain) for brain in simulator.agents))
 
     def test_private_spotlight_and_delayed_completion_credit(self):
         config = Config(rounds=20, sleep_every=0, signal_ticks=1, spotlight=True, plasticity="combined")
         simulator = game(17, config, rules=Rules("spotted", "striped", VAULT_ACTIONS))
         traced = []
         for brain in simulator.agents:
-            with patch.object(brain.rng, "random", return_value=0.75):
-                brain.choose(frozenset(), SIGNALS, learn=True)
-            self.assertTrue(brain.eligibility)
-            traced.append(brain.eligibility.copy())
+            brain.choose(frozenset(), SIGNALS, learn=True)
+            self.assertTrue(eligibility(brain))
+            traced.append(eligibility(brain))
         weights = [synapses(brain) for brain in simulator.agents]
         offer = Spotlight("vault", 1)
         with (patch.object(simulator.world, "offer_spotlight", return_value=offer),
@@ -598,7 +639,7 @@ class PlaygroundLearningTests(unittest.TestCase):
         for brain, before, edges in zip(simulator.agents, weights, traced):
             after = synapses(brain)
             self.assertTrue(all(after[edge] == before[edge] for edge in edges))
-        self.assertEqual([brain.eligibility for brain in simulator.agents], traced)
+        self.assertEqual([eligibility(brain) for brain in simulator.agents], traced)
         trial = simulator.world.trial("vault", "alpha")
         with (patch.object(simulator.world, "trial", return_value=trial),
               patch.object(simulator, "_choose", side_effect=[
@@ -609,30 +650,26 @@ class PlaygroundLearningTests(unittest.TestCase):
         for before, brain, edges in zip(weights, simulator.agents, traced):
             after = synapses(brain)
             self.assertTrue(all(after[edge]["labile"] > before[edge]["labile"] for edge in edges))
-            self.assertFalse(brain.eligibility)
+            self.assertFalse(eligibility(brain))
 
     def test_same_seed_and_independent_lattices(self):
         config = Config(rounds=46)
         first, second = game(17, config), game(17, config)
         self.assertEqual(first.run(), second.run())
         a, b = first.agents
-        self.assertIsNot(a.rng, b.rng)
-        self.assertIsNot(a.lattice.nodes, b.lattice.nodes)
-        self.assertIsNot(a.eligibility, b.eligibility)
-        self.assertIsNot(a.dirty, b.dirty)
-        self.assertTrue(set(map(id, a.lattice.nodes.values())).isdisjoint(map(id, b.lattice.nodes.values())))
+        assert_private_state(self, a, b)
         self.assertEqual(synapses(a), synapses(second.agents[0]))
 
     def test_signal_observations_enter_shared_recurrent_lattice(self):
         a, b = pair(17)
         a.sense(frozenset({"heard:2"}), SIGNALS, learn=True)
-        receptor = a.receptors[SIGNALS, ("heard:2",)]
-        relay, = a.lattice.nodes[receptor].neighbours
-        self.assertIn(relay, a.lattice.spikes)
-        self.assertNotIn(("heard:2",), b._shared_receptors)
+        receptor = a.research.receptor(SIGNALS, ("heard:2",))
+        heard, = a.research.nodes[receptor].neighbours
+        self.assertIn(heard, a.research.spikes)
+        self.assertNotIn(("heard:2",), dict(b.research.channels()))
         self.assertFalse(hasattr(a, "incoming_activity"))
         a.sleep()
-        self.assertFalse(a.lattice.spikes)
+        self.assertFalse(a.research.spikes)
 
     def test_agents_can_reply_in_both_directions_before_task_action(self):
         config = Config(rounds=20, sleep_every=0, signal_ticks=3)
@@ -677,69 +714,65 @@ class PlaygroundLearningTests(unittest.TestCase):
         self.assertFalse(any("heard:0" in cue for cue in turn.observations))
 
     def test_terminal_feedback_updates_earlier_signals_and_final_action(self):
-        brain = CooperativeBrain(MENUS, 17)
+        brain = create_brain(MENUS, 17)
         brain.choose(frozenset({"cue:earlier"}), SIGNALS, learn=True)
-        signal_edges = brain.eligibility.copy()
+        signal_edges = eligibility(brain)
         brain.feedback(0.25, terminal=False)
         self.assertTrue(signal_edges)
-        self.assertEqual(brain.eligibility, signal_edges)
+        self.assertEqual(eligibility(brain), signal_edges)
         brain.choose(frozenset({"cue:later"}), VAULT_ACTIONS, learn=True)
-        self.assertTrue(all(brain.eligibility[edge] < value for edge, value in signal_edges.items()))
-        later = set(brain.eligibility) - set(signal_edges)
+        self.assertTrue(all(eligibility(brain)[edge] < value for edge, value in signal_edges.items()))
+        later = set(eligibility(brain)) - set(signal_edges)
         before = synapses(brain)
         brain.feedback(1.0, terminal=True)
         after = synapses(brain)
-        self.assertFalse(brain.eligibility)
+        self.assertFalse(eligibility(brain))
         self.assertTrue(later)
         self.assertTrue(all(after[edge]["labile"] > before[edge]["labile"]
                             for edge in itertools.chain(signal_edges, later)))
 
     def test_habituation_redistributes_credit_within_the_same_budget(self):
-        brain = CooperativeBrain(MENUS, 17, plasticity="habituation")
-        brain._encode(frozenset({"mark"}), SIGNALS, grow=True)
-        bias = brain.lattice.nodes[brain.receptors[SIGNALS, ()]].neighbours[0]
-        rare = brain.lattice.nodes[brain.receptors[SIGNALS, ("mark",)]].neighbours[0]
-        target = brain.controllers[SIGNALS].motors[0]
-        bias_node, rare_node = brain.lattice.nodes[bias], brain.lattice.nodes[rare]
-        bias_node.hits = 16
-        rare_node.hits = 1
-        before = [node.links[target].labile for node in (bias_node, rare_node)]
-        brain.eligibility = {(bias, target): 1.0, (rare, target): 1.0}
-        brain.feedback(1.0, terminal=True)
-        changes = [node.links[target].labile - previous for node, previous in zip((bias_node, rare_node), before)]
+        brain = create_brain(MENUS, 17, plasticity="habituation")
+        brain.research.encode(frozenset({"mark"}), SIGNALS, grow=True)
+        bias = relay(brain, SIGNALS)
+        rare = relay(brain, SIGNALS, ("mark",))
+        target = motors(brain, SIGNALS)[0]
+        brain.research.set_node(bias, hits=16)
+        brain.research.set_node(rare, hits=1)
+        before = [link(brain, source, target).labile for source in (bias, rare)]
+        credit(brain, {(bias, target): 1.0, (rare, target): 1.0}, 1.0, terminal=True)
+        changes = [link(brain, source, target).labile - previous for source, previous in zip((bias, rare), before)]
         self.assertAlmostEqual(changes[1], 4 * changes[0])
         self.assertAlmostEqual(sum(changes), 0.42)
 
     def test_prediction_error_keeps_feedback_horizons_separate(self):
-        brain = CooperativeBrain(MENUS, 17, plasticity="prediction-error")
-        source = brain.lattice.nodes[brain.receptors[SIGNALS, ()]].neighbours[0]
-        node = brain.lattice.nodes[source]
-        first, second, *_ = brain.controllers[SIGNALS].motors
-        brain.eligibility = {(source, first): 1.0, (source, second): 1.0}
-        brain.feedback(0.25, terminal=False)
+        brain = create_brain(MENUS, 17, plasticity="prediction-error")
+        source = relay(brain, SIGNALS)
+        first, second, *_ = motors(brain, SIGNALS)
+        credit(brain, {(source, first): 1.0, (source, second): 1.0}, 0.25, terminal=False)
+        node = brain.research.nodes[source]
         self.assertAlmostEqual(node.intermediate_reward, 0.025)
         self.assertEqual(node.terminal_reward, 0.0)
         brain.feedback(1.0, terminal=True)
+        node = brain.research.nodes[source]
         self.assertAlmostEqual(node.intermediate_reward, 0.025)
         self.assertAlmostEqual(node.terminal_reward, 0.1)
-        before = node.links[first].labile
-        brain.eligibility = {(source, first): 1.0}
-        brain.feedback(0.0, terminal=True)
-        self.assertLess(node.links[first].labile, before)
-        self.assertAlmostEqual(node.terminal_reward, 0.09)
+        before = link(brain, source, first).labile
+        credit(brain, {(source, first): 1.0}, 0.0, terminal=True)
+        self.assertLess(link(brain, source, first).labile, before)
+        self.assertAlmostEqual(brain.research.nodes[source].terminal_reward, 0.09)
 
     def test_local_progress_reacts_to_improving_prediction_not_constant_error(self):
         menu = ("first", "second")
 
         def experiment(rewards):
-            brain = CooperativeBrain((menu,), 17, curiosity="progress")
-            source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
-            target = brain.controllers[menu].motors[0]
+            brain = create_brain((menu,), 17, curiosity="progress")
+            source = relay(brain, menu)
+            target = motors(brain, menu)[0]
             increments = []
             for reward in rewards:
                 previous = brain.curiosity_total
-                brain.eligibility = {(source, target): 1.0}
-                brain.feedback(reward, terminal=True)
+                credit(brain, {(source, target): 1.0}, reward, terminal=True)
                 increments.append(brain.curiosity_total - previous)
             return brain, increments
 
@@ -747,29 +780,27 @@ class PlaygroundLearningTests(unittest.TestCase):
         steady_brain, steady = experiment([1, -1] * 150)
         self.assertGreater(sum(improving[-50:]), sum(steady[-50:]) + 0.5)
         self.assertEqual(steady_brain.curiosity_outcomes, 300)
-        node = steady_brain.lattice.nodes[steady_brain.receptors[menu, ()]].neighbours[0]
-        self.assertEqual(steady_brain.lattice.nodes[node].curiosity_observations, 300)
+        node = relay(steady_brain, menu)
+        self.assertEqual(steady_brain.research.nodes[node].curiosity_observations, 300)
 
     def test_action_credit_learns_distinct_outcomes_on_same_relay(self):
         menu = ("first", "second")
-        brain = CooperativeBrain((menu,), 17, credit="action", curiosity="progress")
-        source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
-        node = brain.lattice.nodes[source]
-        targets = brain.controllers[menu].motors
+        brain = create_brain((menu,), 17, credit="action", curiosity="progress")
+        source = relay(brain, menu)
+        targets = motors(brain, menu)
         for n in range(600):
             target = targets[n % 2]
-            brain.eligibility = {(source, target): 1.0}
-            brain.feedback(1.0 if n % 2 == 0 else -1.0, terminal=True)
-        first, second = [node.links[target].prediction for target in targets]
+            credit(brain, {(source, target): 1.0}, 1.0 if n % 2 == 0 else -1.0, terminal=True)
+        first, second = [link(brain, source, target).prediction for target in targets]
         self.assertGreater(first.terminal_reward, 0.999)
         self.assertLess(second.terminal_reward, -0.999)
         self.assertLess(first.fast_error, 0.001)
         self.assertLess(second.fast_error, 0.001)
         self.assertEqual(first.curiosity_observations, 300)
         self.assertEqual(second.curiosity_observations, 300)
-        self.assertEqual(node.terminal_reward, 0.0)
-        brain.eligibility = {(source, targets[0]): 1.0}
-        brain.feedback(0.25, terminal=False)
+        self.assertEqual(brain.research.nodes[source].terminal_reward, 0.0)
+        credit(brain, {(source, targets[0]): 1.0}, 0.25, terminal=False)
+        first, second = [link(brain, source, target).prediction for target in targets]
         self.assertAlmostEqual(first.intermediate_reward, 0.025)
         self.assertEqual(second.intermediate_reward, 0.0)
 
@@ -782,45 +813,34 @@ class PlaygroundLearningTests(unittest.TestCase):
         before = deepcopy([synapses(brain) for brain in agents])
         game(19, config, agents=agents, frozen=True).run()
         self.assertEqual([synapses(brain) for brain in agents], before)
-        for a_node, b_node in zip(*[list(brain.lattice.nodes.values()) for brain in agents]):
-            for a_link, b_link in zip(a_node.links.values(), b_node.links.values()):
-                if hasattr(a_link, "prediction") and hasattr(b_link, "prediction"):
-                    self.assertIsNot(a_link.prediction, b_link.prediction)
+        assert_private_state(self, *agents)
 
     def test_symmetric_feedback_preserves_frequent_noisy_success_and_weakens_failures(self):
         menu = ("first", "second")
         for mode in ("aversive", "symmetric"):
-            brain = CooperativeBrain((menu,), 17, credit="action", plasticity=mode)
-            source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
-            node = brain.lattice.nodes[source]
-            node.hits = 10_000
-            target = brain.controllers[menu].motors[0]
-            link = node.links[target]
-            link.labile = 0.4
-            link.refresh_weight()
+            brain = create_brain((menu,), 17, credit="action", plasticity=mode)
+            source = relay(brain, menu)
+            brain.research.set_node(source, hits=10_000)
+            target = motors(brain, menu)[0]
+            brain.research.set_link(source, target, labile=0.4, refresh=True)
             for n in range(1000):
-                brain.eligibility = {(source, target): 1.0}
-                brain.feedback(-1.0 if n % 4 == 3 else 1.0, terminal=True)
+                credit(brain, {(source, target): 1.0}, -1.0 if n % 4 == 3 else 1.0, terminal=True)
             if mode == "aversive":
-                self.assertLess(link.labile, 0.02)
+                self.assertLess(link(brain, source, target).labile, 0.02)
             else:
-                self.assertGreater(link.labile, 0.2)
+                self.assertGreater(link(brain, source, target).labile, 0.2)
                 for _ in range(20):
-                    brain.eligibility = {(source, target): 1.0}
-                    brain.feedback(-0.25, terminal=True)
-                self.assertLess(link.labile, 0.02)
+                    credit(brain, {(source, target): 1.0}, -0.25, terminal=True)
+                self.assertLess(link(brain, source, target).labile, 0.02)
 
     def test_broad_exploration_samples_weak_motors_without_sharing_noise(self):
         menu = ("first", "second", "third")
         weak_counts = {}
         for mode in ("standard", "broad"):
-            brain = CooperativeBrain((menu,), 17, exploration=mode)
-            brain.decisions = 10_000
-            source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
-            for index, target in enumerate(brain.controllers[menu].motors):
-                link = brain.lattice.nodes[source].links[target]
-                link.labile = 0.65 if index == 0 else 0.012
-                link.refresh_weight()
+            brain = anneal(menu, exploration=mode)
+            source = relay(brain, menu)
+            for index, target in enumerate(motors(brain, menu)):
+                brain.research.set_link(source, target, labile=0.65 if index == 0 else 0.012, refresh=True)
             choices = [brain.choose(frozenset(), menu, learn=True) for _ in range(1000)]
             weak_counts[mode] = sum(choice in menu[1:] for choice in choices)
         self.assertGreater(weak_counts["broad"], 150)
@@ -828,210 +848,194 @@ class PlaygroundLearningTests(unittest.TestCase):
 
     def test_motor_homeostasis_reopens_weak_actions_and_freezes_with_the_brain(self):
         menu = ("first", "second", "third")
-        brain = CooperativeBrain((menu,), 17, exploration="homeostatic")
-        brain.decisions = 10_000
-        source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
-        for index, target in enumerate(brain.controllers[menu].motors):
-            link = brain.lattice.nodes[source].links[target]
-            link.labile = 0.65 if index == 0 else 0.012
-            link.refresh_weight()
+        brain = anneal(menu, exploration="homeostatic")
+        source = relay(brain, menu)
+        for index, target in enumerate(motors(brain, menu)):
+            brain.research.set_link(source, target, labile=0.65 if index == 0 else 0.012, refresh=True)
         choices = [brain.choose(frozenset(), menu, learn=True) for _ in range(2000)]
         self.assertTrue(all(choices[-1000:].count(action) > 250 for action in menu))
-        self.assertAlmostEqual(sum(brain.motor_bias.values()), 0.0)
-        before = brain.motor_bias.copy()
+        self.assertAlmostEqual(sum(motor_bias(brain)[motor] for motor in motors(brain, menu)), 0.0)
+        before = motor_bias(brain)
         brain.sleep()
         for _ in range(100):
             brain.choose(frozenset(), menu, learn=False)
-        self.assertEqual(brain.motor_bias, before)
+        self.assertEqual(motor_bias(brain), before)
         simulator = game(17, Config(rounds=20, exploration="homeostatic"))
         simulator.run()
         agents = deepcopy(simulator.agents)
-        biases = [agent.motor_bias.copy() for agent in agents]
+        biases = [motor_bias(agent) for agent in agents]
         game(19, simulator.config, agents=agents, frozen=True).run()
-        self.assertEqual([agent.motor_bias for agent in agents], biases)
+        self.assertEqual([motor_bias(agent) for agent in agents], biases)
 
     def test_action_recency_reopens_weak_actions_only_during_learning(self):
         menu = ("first", "second", "third")
-        brain = CooperativeBrain((menu,), 17, exploration="action-recency",
-                                 action_recency_gain=1.0, action_recency_decay=0.9)
-        brain.decisions = 10_000
-        source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
-        for index, target in enumerate(brain.controllers[menu].motors):
-            link = brain.lattice.nodes[source].links[target]
-            link.labile = 0.65 if index == 0 else 0.012
-            link.refresh_weight()
+        brain = anneal(menu, exploration="action-recency", action_recency_gain=1.0, action_recency_decay=0.9)
+        source = relay(brain, menu)
+        for index, target in enumerate(motors(brain, menu)):
+            brain.research.set_link(source, target, labile=0.65 if index == 0 else 0.012, refresh=True)
         choices = [brain.choose(frozenset(), menu, learn=True) for _ in range(2000)]
         self.assertTrue(all(choices[-1000:].count(action) > 50 for action in menu))
-        recency = {motor: brain.lattice.nodes[motor].action_recency
-                   for motor in brain.controllers[menu].motors}
+
+        def recency():
+            return {motor: brain.research.nodes[motor].action_recency for motor in motors(brain, menu)}
+
+        before = recency()
         for _ in range(20):
             self.assertEqual(brain.choose(frozenset(), menu, learn=False), "first")
-        self.assertEqual(
-            recency,
-            {motor: brain.lattice.nodes[motor].action_recency
-             for motor in brain.controllers[menu].motors},
-        )
+        self.assertEqual(before, recency())
         brain.reset_action_recency()
-        self.assertTrue(all(value == 0.0 for motor, value in {
-            motor: brain.lattice.nodes[motor].action_recency
-            for motor in brain.controllers[menu].motors
-        }.items()))
+        self.assertTrue(all(value == 0.0 for value in recency().values()))
         for options in ({"action_recency_gain": 0.0}, {"action_recency_gain": float("inf")},
                         {"action_recency_decay": 0.0}, {"action_recency_decay": 1.0}):
             with self.subTest(options=options), self.assertRaises(ValueError):
-                CooperativeBrain((menu,), 17, exploration="action-recency", **options)
+                create_brain((menu,), 17, exploration="action-recency", **options)
 
     def test_reward_homeostasis_preserves_productive_repetition_and_neutral_outcomes(self):
         menu = ("first", "second", "third")
-        brain = CooperativeBrain((menu,), 17, exploration="reward-homeostatic")
-        brain.decisions = 10_000
-        source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
-        for index, target in enumerate(brain.controllers[menu].motors):
-            link = brain.lattice.nodes[source].links[target]
-            link.labile = 0.65 if index == 0 else 0.012
-            link.refresh_weight()
+        brain = anneal(menu, exploration="reward-homeostatic")
+        source = relay(brain, menu)
+        for index, target in enumerate(motors(brain, menu)):
+            brain.research.set_link(source, target, labile=0.65 if index == 0 else 0.012, refresh=True)
+        contacts = {target: link(brain, source, target) for target in motors(brain, menu)}
         first_choices = 0
-        with patch.object(brain, "_reward", return_value=False):
-            for _ in range(1000):
-                first_choices += brain.choose(frozenset(), menu, learn=True) == "first"
-                brain.feedback(1.0, terminal=True)
+        for _ in range(1000):
+            first_choices += brain.choose(frozenset(), menu, learn=True) == "first"
+            brain.feedback(1.0, terminal=True)
+            # Hold the readout weights fixed so only motor homeostasis can change the policy.
+            for target, contact in contacts.items():
+                brain.research.set_link(source, target, labile=contact.labile, stable=contact.stable,
+                                        fast=contact.fast, contradictions=contact.contradictions,
+                                        weight=contact.weight)
         self.assertGreater(first_choices, 950)
-        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+        self.assertTrue(all(bias == 0 for bias in motor_bias(brain).values()))
         brain.choose(frozenset(), menu, learn=True)
         brain.feedback(0.0, terminal=True)
-        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
-        self.assertFalse(brain.eligibility)
+        self.assertTrue(all(bias == 0 for bias in motor_bias(brain).values()))
+        self.assertFalse(eligibility(brain))
 
     def test_terminal_homeostasis_matches_feedback_timing_without_reward_sign(self):
         menu = ("first", "second", "third")
-        brain = CooperativeBrain((menu,), 17, exploration="terminal-homeostatic")
+        brain = create_brain((menu,), 17, exploration="terminal-homeostatic")
         brain.choose(frozenset(), menu, learn=True)
-        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+        self.assertTrue(all(bias == 0 for bias in motor_bias(brain).values()))
         brain.feedback(1.0, terminal=False)
-        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
-        eligibility = brain.eligibility.copy()
+        self.assertTrue(all(bias == 0 for bias in motor_bias(brain).values()))
+        trace = eligibility(brain)
         brain.feedback(0.0, terminal=True)
-        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+        self.assertTrue(all(bias == 0 for bias in motor_bias(brain).values()))
         for reward in (-1.0, 1.0):
-            brain.motor_bias = dict.fromkeys(brain.motor_bias, 0.0)
-            brain.eligibility = eligibility.copy()
-            with patch.object(brain, "_reward", return_value=False):
-                brain.feedback(reward, terminal=True)
+            for motor in motor_bias(brain):
+                brain.research.set_motor_bias(motor, 0.0)
+            credit(brain, trace, reward, terminal=True)
             if reward < 0:
-                negative = brain.motor_bias.copy()
-        self.assertEqual(brain.motor_bias, negative)
+                negative = motor_bias(brain)
+        self.assertEqual(motor_bias(brain), negative)
         self.assertAlmostEqual(max(negative.values()), 0.01 * 2 / 3)
         self.assertAlmostEqual(sum(negative.values()), 0.0)
 
     def test_leaky_homeostasis_discount_applies_only_during_active_choices(self):
         menu = ("first", "second")
-        brain = CooperativeBrain((menu,), 17, exploration="leaky-homeostatic")
-        first, second = brain.controllers[menu].motors
-        brain.motor_bias.update({first: 0.5, second: -0.5})
+        brain = create_brain((menu,), 17, exploration="leaky-homeostatic")
+        first, second = motors(brain, menu)
+        brain.research.set_motor_bias(first, 0.5)
+        brain.research.set_motor_bias(second, -0.5)
         brain.choose(frozenset(), menu, learn=False)
-        self.assertEqual(brain.motor_bias, {first: 0.5, second: -0.5})
+        self.assertEqual(motor_bias(brain), {first: 0.5, second: -0.5})
         action = brain.choose(frozenset(), menu, learn=True)
         delta = 0.01 * (float(action == "first") - 0.5)
-        self.assertAlmostEqual(brain.motor_bias[first], 0.995 * 0.5 + delta)
-        self.assertAlmostEqual(brain.motor_bias[second], 0.995 * -0.5 - delta)
+        self.assertAlmostEqual(motor_bias(brain)[first], 0.995 * 0.5 + delta)
+        self.assertAlmostEqual(motor_bias(brain)[second], 0.995 * -0.5 - delta)
 
     def test_precision_aversive_slow_weights_can_still_change_after_contradictions(self):
         menu = ("first",)
-        brain = CooperativeBrain((menu,), 17, plasticity="precision-aversive")
-        brain._encode(frozenset({"cue"}), menu, grow=True)
-        motor, = brain.controllers[menu].motors
-        sources = [brain.lattice.nodes[brain.receptors[menu, key]].neighbours[0] for key in ((), ("cue",))]
+        brain = create_brain((menu,), 17, plasticity="precision-aversive")
+        brain.research.encode(frozenset({"cue"}), menu, grow=True)
+        motor, = motors(brain, menu)
+        sources = [relay(brain, menu, key) for key in ((), ("cue",))]
         for source, hits in zip(sources, (100, 1), strict=True):
-            node = brain.lattice.nodes[source]
-            node.hits = hits
-            node.links[motor].stable = 0.6
-            node.links[motor].contradictions = 2
-            brain.eligibility[source, motor] = 1.0
-        brain.feedback(-1.0, terminal=True)
-        common, rare = [brain.lattice.nodes[source].links[motor] for source in sources]
+            brain.research.set_node(source, hits=hits)
+            brain.research.set_link(source, motor, stable=0.6, contradictions=2)
+        credit(brain, {(source, motor): 1.0 for source in sources}, -1.0, terminal=True)
+        common, rare = [link(brain, source, motor) for source in sources]
         self.assertAlmostEqual(common.stable, 0.6 * (1 - 0.004))
         self.assertAlmostEqual(rare.stable, 0.6 * (1 - 0.04))
 
     def test_local_homeostasis_only_adapts_the_contacts_that_contributed(self):
         menu = ("first", "second")
-        brain = CooperativeBrain((menu,), 17, exploration="local-homeostatic")
-        first, second = brain.controllers[menu].motors
-        brain._encode(frozenset({"cue", "other"}), menu, grow=True)
-        receptor = brain.lattice.nodes[brain.receptors[menu, ("cue",)]]
-        active = brain.lattice.nodes[receptor.neighbours[0]].links
-        receptor = brain.lattice.nodes[brain.receptors[menu, ("other",)]]
-        inactive = brain.lattice.nodes[receptor.neighbours[0]].links
-        active[first].motor_inhibition = 0.5
-        active[second].motor_inhibition = -0.5
+        brain = create_brain((menu,), 17, exploration="local-homeostatic")
+        first, second = motors(brain, menu)
+        brain.research.encode(frozenset({"cue", "other"}), menu, grow=True)
+        active, inactive = relay(brain, menu, ("cue",)), relay(brain, menu, ("other",))
+        brain.research.set_link(active, first, motor_inhibition=0.5)
+        brain.research.set_link(active, second, motor_inhibition=-0.5)
         self.assertEqual(brain.choose(frozenset({"cue"}), menu, learn=False), "second")
-        self.assertEqual(active[first].motor_inhibition, 0.5)
+        self.assertEqual(link(brain, active, first).motor_inhibition, 0.5)
         action = brain.choose(frozenset({"cue"}), menu, learn=True)
         delta = 0.01 * (float(action == "first") - 0.5)
-        self.assertAlmostEqual(active[first].motor_inhibition, 0.995 * 0.5 + delta)
-        self.assertAlmostEqual(active[second].motor_inhibition, 0.995 * -0.5 - delta)
-        self.assertTrue(all(link.motor_inhibition == 0 for link in inactive.values()))
-        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+        self.assertAlmostEqual(link(brain, active, first).motor_inhibition, 0.995 * 0.5 + delta)
+        self.assertAlmostEqual(link(brain, active, second).motor_inhibition, 0.995 * -0.5 - delta)
+        self.assertTrue(all(contact.motor_inhibition == 0
+                            for contact in brain.research.nodes[inactive].links.values()))
+        self.assertTrue(all(bias == 0 for bias in motor_bias(brain).values()))
 
     def test_reward_homeostasis_uses_delayed_firing_and_relaxes_successful_inhibition(self):
         first_menu, second_menu = ("first", "second"), ("third", "fourth")
-        brain = CooperativeBrain((first_menu, second_menu), 17, exploration="reward-homeostatic")
+        brain = create_brain((first_menu, second_menu), 17, exploration="reward-homeostatic")
         first = brain.choose(frozenset(), first_menu, learn=True)
-        first_motor = brain.controllers[first_menu].motors[first_menu.index(first)]
+        first_motor = motors(brain, first_menu)[first_menu.index(first)]
         brain.feedback(0.0, terminal=False)
         second = brain.choose(frozenset(), second_menu, learn=True)
-        second_motor = brain.controllers[second_menu].motors[second_menu.index(second)]
+        second_motor = motors(brain, second_menu)[second_menu.index(second)]
         brain.feedback(-1.0, terminal=True)
-        self.assertGreater(brain.motor_bias[first_motor], 0)
-        self.assertGreater(brain.motor_bias[second_motor], 0)
-        self.assertTrue(all(bias < 0 for motor, bias in brain.motor_bias.items()
+        self.assertGreater(motor_bias(brain)[first_motor], 0)
+        self.assertGreater(motor_bias(brain)[second_motor], 0)
+        self.assertTrue(all(bias < 0 for motor, bias in motor_bias(brain).items()
                             if motor not in (first_motor, second_motor)))
-        source = brain.lattice.nodes[brain.receptors[first_menu, ()]].neighbours[0]
-        before = brain.motor_bias.copy()
-        brain.eligibility = {(source, first_motor): 1.0}
-        brain.feedback(0.0, terminal=True)
-        self.assertEqual(brain.motor_bias, before)
-        brain.eligibility = {(source, first_motor): 1.0}
-        brain.feedback(1.0, terminal=True)
-        self.assertLess(brain.motor_bias[first_motor], before[first_motor])
-        self.assertEqual(brain.motor_bias[second_motor], before[second_motor])
+        source = relay(brain, first_menu)
+        before = motor_bias(brain)
+        credit(brain, {(source, first_motor): 1.0}, 0.0, terminal=True)
+        self.assertEqual(motor_bias(brain), before)
+        credit(brain, {(source, first_motor): 1.0}, 1.0, terminal=True)
+        self.assertLess(motor_bias(brain)[first_motor], before[first_motor])
+        self.assertEqual(motor_bias(brain)[second_motor], before[second_motor])
         brain.sleep()
-        frozen = brain.motor_bias.copy()
+        frozen = motor_bias(brain)
         for _ in range(20):
             brain.choose(frozenset(), first_menu, learn=False)
-        self.assertEqual(brain.motor_bias, frozen)
+        self.assertEqual(motor_bias(brain), frozen)
 
     def test_reward_homeostasis_does_not_adapt_from_witnessing_or_frozen_play(self):
         menu = ("first", "second")
-        brain = CooperativeBrain((menu,), 17, exploration="reward-homeostatic")
+        brain = create_brain((menu,), 17, exploration="reward-homeostatic")
         brain.sense(frozenset({"saw:first", "result:failed"}), menu, learn=True)
-        self.assertTrue(all(bias == 0 for bias in brain.motor_bias.values()))
+        self.assertTrue(all(bias == 0 for bias in motor_bias(brain).values()))
         config = Config(rounds=20, exploration="reward-homeostatic", plasticity="aversive")
         simulator = game(17, config)
         simulator.run()
         agents = deepcopy(simulator.agents)
         before = deepcopy([synapses(agent) for agent in agents])
-        biases = [agent.motor_bias.copy() for agent in agents]
+        biases = [motor_bias(agent) for agent in agents]
         game(19, config, agents=agents, frozen=True).run()
         self.assertEqual([synapses(agent) for agent in agents], before)
-        self.assertEqual([agent.motor_bias for agent in agents], biases)
+        self.assertEqual([motor_bias(agent) for agent in agents], biases)
 
     def test_covariance_tags_inactive_motors_and_credits_deviations(self):
         menu = ("first", "second", "third")
-        brain = CooperativeBrain((menu,), 17, plasticity="covariance")
+        brain = create_brain((menu,), 17, plasticity="covariance")
         action = brain.choose(frozenset(), menu, learn=True)
         self.assertIn(action, menu)
-        source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
-        controller = brain.controllers[menu]
-        target = controller.motors[menu.index(action)]
-        self.assertAlmostEqual(sum(brain.eligibility.values()), 0.0)
-        self.assertGreater(brain.eligibility[source, target], 0.0)
-        self.assertTrue(all(value < 0 for (s, t), value in brain.eligibility.items() if t != target))
-        before = {t: brain.lattice.nodes[source].links[t].labile for t in controller.motors}
+        source = relay(brain, menu)
+        targets = motors(brain, menu)
+        target = targets[menu.index(action)]
+        self.assertAlmostEqual(sum(eligibility(brain).values()), 0.0)
+        self.assertGreater(eligibility(brain)[source, target], 0.0)
+        self.assertTrue(all(value < 0 for (s, t), value in eligibility(brain).items() if t != target))
+        before = {t: link(brain, source, t).labile for t in targets}
         brain.feedback(1.0, terminal=True)
-        self.assertGreater(brain.lattice.nodes[source].links[target].labile, before[target])
-        self.assertTrue(all(brain.lattice.nodes[source].links[t].labile < before[t]
-                            for t in controller.motors if t != target))
-        self.assertFalse(brain.eligibility)
+        self.assertGreater(link(brain, source, target).labile, before[target])
+        self.assertTrue(all(link(brain, source, t).labile < before[t]
+                            for t in targets if t != target))
+        self.assertFalse(eligibility(brain))
         with self.assertRaises(ValueError):
             Config(plasticity="covariance", credit="action")
 
@@ -1048,82 +1052,72 @@ class PlaygroundLearningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Config(plasticity="value")
         menu = ("first", "second")
-        brain = CooperativeBrain((menu,), 17, plasticity="value", credit="action")
-        source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
-        first, second = brain.controllers[menu].motors
-        node = brain.lattice.nodes[source]
-        brain.eligibility = {(source, first): 1.0}
-        before = node.links[first].labile
-        brain.feedback(0.0, terminal=False)
-        self.assertEqual(node.links[first].labile, before)
-        self.assertTrue(brain.eligibility)
+        brain = create_brain((menu,), 17, plasticity="value", credit="action")
+        source = relay(brain, menu)
+        first, second = motors(brain, menu)
+        before = link(brain, source, first).labile
+        credit(brain, {(source, first): 1.0}, 0.0, terminal=False)
+        self.assertEqual(link(brain, source, first).labile, before)
+        self.assertTrue(eligibility(brain))
         for _ in range(100):
-            brain.eligibility = {(source, first): 1.0}
-            brain.feedback(1.0, terminal=True)
-            brain.eligibility = {(source, second): 1.0}
-            brain.feedback(-1.0, terminal=True)
-        self.assertAlmostEqual(node.links[first].labile, 0.24, places=4)
-        self.assertEqual(node.links[second].labile, 0.012)
+            credit(brain, {(source, first): 1.0}, 1.0, terminal=True)
+            credit(brain, {(source, second): 1.0}, -1.0, terminal=True)
+        self.assertAlmostEqual(link(brain, source, first).labile, 0.24, places=4)
+        self.assertEqual(link(brain, source, second).labile, 0.012)
         brain.sleep()
-        stable = node.links[first].stable
+        stable = link(brain, source, first).stable
         for _ in range(100):
-            brain.eligibility = {(source, first): 1.0}
-            brain.feedback(-1.0, terminal=True)
-        self.assertLess(node.links[first].stable, stable)
-        self.assertLess(node.links[first].weight, 0.03)
+            credit(brain, {(source, first): 1.0}, -1.0, terminal=True)
+        self.assertLess(link(brain, source, first).stable, stable)
+        self.assertLess(link(brain, source, first).weight, 0.03)
 
     def test_curiosity_counts_once_per_relay_and_skips_intermediate_feedback(self):
         menu = ("first", "second")
-        brain = CooperativeBrain((menu,), 17, curiosity="novelty")
-        source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
-        first, second = brain.controllers[menu].motors
-        node = brain.lattice.nodes[source]
-        brain.eligibility = {(source, first): 1.0, (source, second): 1.0}
-        brain.feedback(0.0, terminal=False)
-        self.assertEqual(node.curiosity_observations, 0)
+        brain = create_brain((menu,), 17, curiosity="novelty")
+        source = relay(brain, menu)
+        first, second = motors(brain, menu)
+        credit(brain, {(source, first): 1.0, (source, second): 1.0}, 0.0, terminal=False)
+        self.assertEqual(brain.research.nodes[source].curiosity_observations, 0)
         brain.feedback(0.0, terminal=True)
-        self.assertEqual(node.curiosity_observations, 1)
+        self.assertEqual(brain.research.nodes[source].curiosity_observations, 1)
         self.assertAlmostEqual(brain.curiosity_total, 0.08)
-        self.assertFalse(brain.eligibility)
+        self.assertFalse(eligibility(brain))
 
     def test_progress_changes_eligible_synapse_without_changing_reward_prediction(self):
         menu = ("first", "second")
         for mode in ("none", "progress"):
-            brain = CooperativeBrain((menu,), 17, plasticity="prediction-error", curiosity=mode)
-            source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
-            node = brain.lattice.nodes[source]
-            target = brain.controllers[menu].motors[0]
-            node.curiosity_observations = 1
-            node.fast_error, node.slow_error = 0.1, 0.5
-            before = node.links[target].labile
-            brain.eligibility = {(source, target): 1.0}
-            brain.feedback(0.0, terminal=True)
-            self.assertEqual(node.terminal_reward, 0.0)
+            brain = create_brain((menu,), 17, plasticity="prediction-error", curiosity=mode)
+            source = relay(brain, menu)
+            target, _ = motors(brain, menu)
+            brain.research.set_node(source, curiosity_observations=1, fast_error=0.1, slow_error=0.5)
+            before = link(brain, source, target).labile
+            credit(brain, {(source, target): 1.0}, 0.0, terminal=True)
+            self.assertEqual(brain.research.nodes[source].terminal_reward, 0.0)
             if mode == "progress":
-                self.assertGreater(node.links[target].labile, before)
+                self.assertGreater(link(brain, source, target).labile, before)
             else:
-                self.assertEqual(node.links[target].labile, before)
+                self.assertEqual(link(brain, source, target).labile, before)
 
     def test_curiosity_is_independent_and_frozen_probes_do_not_train_it(self):
         config = Config(rounds=25, curiosity="progress", plasticity="aversive")
         simulator = game(17, config)
         a, b = simulator.agents
-        source = a.lattice.nodes[a.receptors[ENTRIES, ()]].neighbours[0]
-        a.eligibility = {(source, a.controllers[ENTRIES].motors[0]): 1.0}
-        a.feedback(1.0, terminal=True)
+        source = relay(a, ENTRIES)
+        credit(a, {(source, motors(a, ENTRIES)[0]): 1.0}, 1.0, terminal=True)
         self.assertEqual(b.curiosity_outcomes, 0)
         simulator.run()
         agents = deepcopy(simulator.agents)
         before = [(synapses(brain), [(node.curiosity_prediction, node.fast_error, node.slow_error,
                                      node.curiosity_observations)
-                                    for node in brain.lattice.nodes.values() if hasattr(node, "curiosity_prediction")])
+                                    for node in brain.research.nodes.values()])
                   for brain in agents]
         game(19, config, agents=agents, frozen=True).run()
         after = [(synapses(brain), [(node.curiosity_prediction, node.fast_error, node.slow_error,
                                     node.curiosity_observations)
-                                   for node in brain.lattice.nodes.values() if hasattr(node, "curiosity_prediction")])
+                                   for node in brain.research.nodes.values()])
                  for brain in agents]
         self.assertEqual(after, before)
+
     def test_curiosity_control_outcomes_and_frozen_holdout(self):
         world = CuriosityWorld(17)
         twin = deepcopy(world)
@@ -1136,79 +1130,69 @@ class PlaygroundLearningTests(unittest.TestCase):
         for _ in range(30):
             self.assertEqual(world.outcome("noisy", 0, CURIOSITY_ACTIONS[0]),
                              twin.outcome("noisy", 1, CURIOSITY_ACTIONS[1]))
-        learner = CooperativeBrain((CURIOSITY_ACTIONS,), 17, curiosity="progress")
+        learner = create_brain((CURIOSITY_ACTIONS,), 17, curiosity="progress")
         before = synapses(learner), learner.rng.getstate(), learner.curiosity_outcomes
         self.assertEqual(frozen_accuracy(learner, world, "transfer")[1], 8)
         self.assertEqual((synapses(learner), learner.rng.getstate(), learner.curiosity_outcomes), before)
 
     def test_aversive_feedback_weakens_frequent_expected_negative_outcomes(self):
-        brain = CooperativeBrain(MENUS, 17, plasticity="aversive")
-        source = brain.lattice.nodes[brain.receptors[ENTRIES, ()]].neighbours[0]
-        node = brain.lattice.nodes[source]
-        target = brain.controllers[ENTRIES].motors[0]
-        link = node.links[target]
-        node.hits = 100_000
-        node.terminal_reward = -0.5
-        link.labile = link.stable = 0.4
-        link.refresh_weight()
+        brain = create_brain(MENUS, 17, plasticity="aversive")
+        source = relay(brain, ENTRIES)
+        target = motors(brain, ENTRIES)[0]
+        brain.research.set_node(source, hits=100_000, terminal_reward=-0.5)
+        brain.research.set_link(source, target, labile=0.4, stable=0.4, refresh=True)
         for _ in range(3):
-            brain.eligibility = {(source, target): 1.0}
-            brain.feedback(-0.25, terminal=True)
-        self.assertLess(link.labile, 0.4)
-        self.assertLess(link.stable, 0.4)
-        self.assertLess(link.weight, 0.4)
-        self.assertEqual(link.contradictions, 3)
-        self.assertFalse(brain.eligibility)
+            credit(brain, {(source, target): 1.0}, -0.25, terminal=True)
+        contact = link(brain, source, target)
+        self.assertLess(contact.labile, 0.4)
+        self.assertLess(contact.stable, 0.4)
+        self.assertLess(contact.weight, 0.4)
+        self.assertEqual(contact.contradictions, 3)
+        self.assertFalse(eligibility(brain))
 
     def test_competitive_credit_changes_alternatives_only_in_opted_in_mode(self):
         for mode in ("combined", "competitive"):
             with self.subTest(mode=mode):
-                brain = CooperativeBrain(MENUS, 17, plasticity=mode)
-                source = brain.lattice.nodes[brain.receptors[ENTRIES, ()]].neighbours[0]
-                node = brain.lattice.nodes[source]
-                chosen, *others = brain.controllers[ENTRIES].motors
-                before = {target: node.links[target].labile for target in node.neighbours}
-                brain.eligibility = {(source, chosen): 1.0}
-                brain.feedback(1.0, terminal=True)
-                self.assertGreater(node.links[chosen].labile, before[chosen])
+                brain = create_brain(MENUS, 17, plasticity=mode)
+                source = relay(brain, ENTRIES)
+                chosen, *others = motors(brain, ENTRIES)
+                before = {target: contact.labile for target, contact in brain.research.nodes[source].links.items()}
+                credit(brain, {(source, chosen): 1.0}, 1.0, terminal=True)
+                self.assertGreater(link(brain, source, chosen).labile, before[chosen])
                 for target in others:
                     if mode == "competitive":
-                        self.assertLess(node.links[target].labile, before[target])
+                        self.assertLess(link(brain, source, target).labile, before[target])
                     else:
-                        self.assertEqual(node.links[target].labile, before[target])
+                        self.assertEqual(link(brain, source, target).labile, before[target])
 
     def test_competitive_negative_feedback_weakens_choice_and_strengthens_alternatives(self):
-        brain = CooperativeBrain(MENUS, 17, plasticity="competitive")
-        source = brain.lattice.nodes[brain.receptors[VAULT_ACTIONS, ()]].neighbours[0]
-        node = brain.lattice.nodes[source]
-        chosen, *others = brain.controllers[VAULT_ACTIONS].motors
-        before = {target: node.links[target].labile for target in node.neighbours}
-        brain.eligibility = {(source, chosen): 1.0}
-        brain.feedback(-0.25, terminal=True)
-        self.assertLess(node.links[chosen].labile, before[chosen])
-        self.assertTrue(all(node.links[target].labile > before[target] for target in others))
+        brain = create_brain(MENUS, 17, plasticity="competitive")
+        source = relay(brain, VAULT_ACTIONS)
+        chosen, *others = motors(brain, VAULT_ACTIONS)
+        before = {target: contact.labile for target, contact in brain.research.nodes[source].links.items()}
+        credit(brain, {(source, chosen): 1.0}, -0.25, terminal=True)
+        self.assertLess(link(brain, source, chosen).labile, before[chosen])
+        self.assertTrue(all(link(brain, source, target).labile > before[target] for target in others))
 
     def test_experimental_plasticity_does_not_change_partner(self):
         for mode in ("aversive", "competitive", "aversive-competitive"):
             with self.subTest(mode=mode):
                 a, b = pair(17, plasticity=mode)
                 before = synapses(b)
-                source = a.lattice.nodes[a.receptors[ENTRIES, ()]].neighbours[0]
-                a.eligibility = {(source, a.controllers[ENTRIES].motors[0]): 1.0}
-                a.feedback(-0.25, terminal=True)
+                source = relay(a, ENTRIES)
+                credit(a, {(source, motors(a, ENTRIES)[0]): 1.0}, -0.25, terminal=True)
                 self.assertEqual(synapses(b), before)
 
     def test_accumulation_caps_repeated_contacts_and_decays_inactive_ones(self):
         acting, later = ("act",), ("later",)
-        brain = CooperativeBrain((acting, later), 17, plasticity="accumulation")
-        with patch.object(brain.rng, "random", return_value=0.75):
-            brain.choose(frozenset(), acting, learn=True)
-            edge, = brain.eligibility
-            self.assertEqual(brain.eligibility[edge], 1.0)
-            brain.choose(frozenset(), acting, learn=True)
-            self.assertEqual(brain.eligibility[edge], 1.5)
-            brain.choose(frozenset(), later, learn=True)
-            self.assertAlmostEqual(brain.eligibility[edge], 1.5 * 0.82)
+        brain = create_brain((acting, later), 17, plasticity="accumulation")
+        self.assertEqual(brain.choose(frozenset(), acting, learn=True), "act")
+        edge, = eligibility(brain)
+        self.assertEqual(eligibility(brain)[edge], 1.0)
+        self.assertEqual(brain.choose(frozenset(), acting, learn=True), "act")
+        self.assertEqual(eligibility(brain)[edge], 1.5)
+        self.assertEqual(brain.choose(frozenset(), later, learn=True), "later")
+        self.assertAlmostEqual(eligibility(brain)[edge], 1.5 * 0.82)
 
     def test_frozen_combined_mode_preserves_local_learning_history(self):
         config = Config(rounds=20, plasticity="combined")
@@ -1218,7 +1202,7 @@ class PlaygroundLearningTests(unittest.TestCase):
 
         def history(brain):
             return [(node.hits, node.intermediate_reward, node.terminal_reward)
-                    for node in brain.lattice.nodes.values() if hasattr(node, "hits")]
+                    for node in brain.research.nodes.values()]
 
         before = [history(brain) for brain in agents]
         self.assertTrue(any(hits for hits, _, _ in before[0]))
@@ -1241,7 +1225,7 @@ class PlaygroundLearningTests(unittest.TestCase):
         b_before = synapses(b)
         sample = frozenset({"public:cue"})
         a.sense(sample | {"saw:eat", "result:sick"}, GROVE_ACTIONS, learn=True)
-        self.assertFalse(a.eligibility)
+        self.assertFalse(eligibility(a))
         self.assertEqual(synapses(b), b_before)
         self.assertEqual(a.reward_updates, 0)
 
@@ -1269,12 +1253,12 @@ class PlaygroundLearningTests(unittest.TestCase):
                     self.assertFalse(any(mark.startswith(("saw:", "result:")) for mark in cue))
 
     def test_witnessing_success_preserves_own_eligibility(self):
-        brain = CooperativeBrain(MENUS, 17)
+        brain = create_brain(MENUS, 17)
         sample = frozenset({"public:cue"})
         brain.choose(sample, SIGNALS, learn=True)
-        own_trace = brain.eligibility.copy()
+        own_trace = eligibility(brain)
         brain.sense(sample | {"saw:use:red", "result:door_open"}, VAULT_ACTIONS, learn=True)
-        self.assertEqual(brain.eligibility, own_trace)
+        self.assertEqual(eligibility(brain), own_trace)
         self.assertEqual(brain.reward_updates, 0)
 
     def test_sleep_has_offsets_and_leaves_partner_active(self):

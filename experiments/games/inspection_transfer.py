@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from itertools import product
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
+from brain.diagnostics import size
 
 from .context_doors import KEYS
 from .inspection import (
@@ -60,7 +61,7 @@ class TransferWorld(PlaqueWorld):
         return [self._visit(door, frame, conflict) for door, frame, conflict in scenes]
 
 
-def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
+def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None,
                 repetitions: int = 1) -> dict:
     """Explore inspection using raw mount observations and terminal outcomes."""
     if repetitions < 1:
@@ -72,10 +73,10 @@ def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
     after_rehearsal = world.sample_visits(world.holdout_mounts, 1, (False, True))
     retained = world.sample_visits(world.practice_mounts, 1, (False, True))
     if brain is None:
-        brain = SpikingBrain((INSPECTION_ACTIONS, KEYS), seed + 1000, plasticity="aversive")
+        brain = create_brain((INSPECTION_ACTIONS, KEYS), seed + 1000, plasticity="aversive")
     brain.register_action_group(INSPECTION_ACTIONS)
     brain.register_action_group(KEYS)
-    initial_nodes = len(brain.lattice.nodes)
+    initial_nodes = size(brain)[0]
     before = frozen_shared(world, brain, blind, seed + 2000)
     random_baseline = frozen_shared(world, brain, blind, seed + 2000, random_policy=True)
     events = []
@@ -100,7 +101,7 @@ def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
     return {"before": before, "random": random_baseline, "training": counts,
             "unfamiliar": unfamiliar, "after_rehearsal": frozen_shared(world, brain, after_rehearsal, seed + 2000),
             "retained": frozen_shared(world, brain, retained, seed + 2000),
-            "initial_nodes": initial_nodes, "nodes": len(brain.lattice.nodes), "events": events}
+            "initial_nodes": initial_nodes, "nodes": size(brain)[0], "events": events}
 
 
 def run_shared(seed: int, trace: bool) -> list[str]:

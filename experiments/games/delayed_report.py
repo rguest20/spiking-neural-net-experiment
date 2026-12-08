@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from itertools import product
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
 
 
 MENU = ("report-left", "report-right")
@@ -30,12 +30,12 @@ class Score:
     silent: int = 0
 
 
-def _brain(seed: int) -> SpikingBrain:
-    return SpikingBrain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
+def _brain(seed: int) -> RustSpikingBrain:
+    return create_brain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
                         recurrent_context=True)
 
 
-def _trial(brain: SpikingBrain, picture: str, delay: int, *, learn: bool,
+def _trial(brain: RustSpikingBrain, picture: str, delay: int, *, learn: bool,
            clear_context: bool = False, go: bool = True) -> str | None:
     brain.start_episode()
     brain.sense(PICTURES[picture], MENU, learn=learn)
@@ -48,14 +48,14 @@ def _trial(brain: SpikingBrain, picture: str, delay: int, *, learn: bool,
     return brain.choose(QUERY, MENU, learn=learn)
 
 
-def _reward(brain: SpikingBrain, action: str | None, target: str) -> float:
+def _reward(brain: RustSpikingBrain, action: str | None, target: str) -> float:
     reward = 1.0 if action == target else -1.0
     brain.feedback(reward, terminal=True)
     return reward
 
 
 def _score(
-    brain: SpikingBrain, mapping: dict[str, str], pictures: tuple[str, ...], seed: int,
+    brain: RustSpikingBrain, mapping: dict[str, str], pictures: tuple[str, ...], seed: int,
     delays: tuple[int, ...], *, clear_context: bool = False, go: bool = True,
 ) -> Score:
     frozen = deepcopy(brain)

@@ -13,8 +13,9 @@ import json
 from random import Random
 from time import perf_counter
 
-from brain import SpikingBrain
-from brain.developing import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS
+from brain import create_brain
+from brain.diagnostics import size
+from brain.options import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS
 from experiments.games import dungeon, foraging
 from experiments.sensorimotor_detour import START, Detour
 
@@ -179,15 +180,15 @@ def _tone_transition(tone, action, drift):
 
 def _tone_populations(brain):
     """Resolve existing raw tone channels for read-only spike instrumentation."""
-    lattice = getattr(brain, "lattice", None)
-    if lattice is None:
+    research = getattr(brain, "research", None)
+    if research is None:
         return {}
-    prediction = getattr(lattice, "prediction", None)
+    prediction = research.prediction
     populations = {"sensory_relays": {}}
     if prediction is not None:
         populations["fast_sequence_cells"] = {}
     for tone in range(TONE_COUNT):
-        receptor = brain.receptors.get((TONE_MENU, (f"tone:{tone}",)))
+        receptor = research.receptor(TONE_MENU, (f"tone:{tone}",))
         if receptor is None:
             continue
         relay = (-1, receptor[1])
@@ -224,7 +225,8 @@ def _count_tone_spikes(counts, positions, spikes, target):
 def _tone_panel(brain, seed, *, lesion=False):
     probe = deepcopy(brain)
     if lesion:
-        if getattr(getattr(probe, "lattice", None), "prediction", None) is None:
+        research = getattr(probe, "research", None)
+        if research is None or research.prediction is None:
             return None
         probe.ablate_sequences()
     probe.rng.seed(seed + 11)
@@ -238,7 +240,7 @@ def _tone_panel(brain, seed, *, lesion=False):
     transitions = 0
     for _ in range(24):
         probe.sense(frozenset({f"tone:{tone}"}), TONE_MENU, learn=False)
-        before = set(probe.lattice.spikes) if populations else set()
+        before = set(probe.research.spikes) if populations else set()
         action = probe.motor_step(TONE_MENU, learn=False)
         if action is None:
             continue
@@ -247,7 +249,7 @@ def _tone_panel(brain, seed, *, lesion=False):
         for _ in range(6):
             probe.advance(TONE_MENU, 1, learn=False)
             if populations:
-                window.update(probe.lattice.spikes)
+                window.update(probe.research.spikes)
         for name, positions in populations.items():
             _count_tone_spikes(counts[name]["pre_action"], positions, before, following)
             _count_tone_spikes(counts[name]["post_action_6_ticks"], positions, window, following)
@@ -529,15 +531,13 @@ def random_controls(seed):
 
 
 def _network_metrics(brain):
-    return {
-        "neurons": len(brain.lattice.nodes),
-        "synapses": sum(len(node.links) for node in brain.lattice.nodes.values()),
-    }
+    neurons, synapses = size(brain)
+    return {"neurons": neurons, "synapses": synapses}
 
 
 def _replay_diagnostics(brain):
     """Read engine counters without intervening in its activity."""
-    prediction = getattr(brain.lattice, "prediction", None)
+    prediction = brain.research.prediction
     return {
         "available": prediction is not None,
         "replay_ticks": prediction.replay_ticks if prediction is not None else 0,
@@ -555,7 +555,7 @@ def run(seed, trials=128, condition="full", *, rest_ticks=256):
         raise ValueError(f"unknown condition {condition!r}")
     started = perf_counter()
     systems = SYSTEMS[condition]
-    brain = SpikingBrain(MENUS, seed, systems=systems, associative=not systems,
+    brain = create_brain(MENUS, seed, systems=systems, associative=not systems,
                          **CONDITION_OPTIONS.get(condition, {}))
     initial_network = _network_metrics(brain)
     stages = {}
@@ -565,14 +565,14 @@ def run(seed, trials=128, condition="full", *, rest_ticks=256):
         panel_seed = seed + 2000 + phase_index * 101
         pre = evaluate_panel(phase, brain, panel_seed)
         replay_before_training = _replay_diagnostics(brain)
-        start_clock = brain.lattice.context_clock
+        start_clock = brain.research.clock
         training = TRAINERS[phase](brain, seed + phase_index * 10007, trials)
-        training["ticks"] = brain.lattice.context_clock - start_clock
+        training["ticks"] = brain.research.clock - start_clock
         post_before_rest = evaluate_panel(phase, brain, panel_seed)
         replay_before_rest = _replay_diagnostics(brain)
-        rest_start = brain.lattice.context_clock
+        rest_start = brain.research.clock
         brain.advance(PHASE_MENUS[index], rest_ticks, learn=True)
-        elapsed_rest = brain.lattice.context_clock - rest_start
+        elapsed_rest = brain.research.clock - rest_start
         replay_after_rest = _replay_diagnostics(brain)
         post = evaluate_panel(phase, brain, panel_seed)
         stages[phase] = {

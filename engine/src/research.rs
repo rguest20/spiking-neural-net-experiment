@@ -147,6 +147,10 @@ pub fn set_node(brain: &mut Brain, id: Id, fields: &Bound<'_, PyDict>) -> PyResu
                 let v = ids(brain)?;
                 brain.lattice.nodes[id].sequence_targets = v;
             }
+            "association_dirty" => {
+                let v = ids(brain)?;
+                brain.lattice.nodes[id].association_dirty = v;
+            }
             "self_recurrence" => {
                 let p: Option<Pos> = value.extract()?;
                 let v = match p {
@@ -174,6 +178,13 @@ pub fn set_node(brain: &mut Brain, id: Id, fields: &Bound<'_, PyDict>) -> PyResu
                     "last_spike_tick" => n.last_spike_tick = value.extract()?,
                     "replay_activity" => n.replay_activity = value.extract()?,
                     "replay_tick" => n.replay_tick = value.extract()?,
+                    "potentiation_rate" => n.potentiation_rate = value.extract()?,
+                    "synaptic_retention" => n.synaptic_retention = value.extract()?,
+                    "adaptation_decay" => n.adaptation_decay = value.extract()?,
+                    "curiosity_prediction" => n.curiosity_prediction = value.extract()?,
+                    "curiosity_observations" => n.curiosity_observations = value.extract()?,
+                    "fast_error" => n.fast_error = value.extract()?,
+                    "slow_error" => n.slow_error = value.extract()?,
                     _ => return Err(PyValueError::new_err(format!("node field {key:?} cannot be set"))),
                 }
             }
@@ -326,6 +337,7 @@ pub fn reward_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Option<Boun
         elig.set_item(edge(py, brain, e)?, (v, t))?;
     }
     d.set_item("eligibility", elig)?;
+    d.set_item("decay", r.decay)?;
     d.set_item("predicted_reward", r.predicted_reward())?;
     d.set_item("prediction", r.prediction_cells().to_vec())?;
     d.set_item("surprise_fast", r.surprise_fast)?;
@@ -535,4 +547,26 @@ pub fn set_context_mode(brain: &mut Brain, mode: &str) -> PyResult<()> {
 
 pub fn eligibility_from(brain: &Brain, trace: HashMap<(Pos, Pos), f64>) -> PyResult<Vec<((Id, Id), f64)>> {
     trace.into_iter().map(|((s, t), v)| Ok(((id_of(brain, s)?, id_of(brain, t)?), v))).collect()
+}
+
+pub fn tick_log<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Bound<'py, PyList>> {
+    let rows = PyList::empty(py);
+    for record in brain.lattice.tick_log.iter().flatten() {
+        let row = PyDict::new(py);
+        row.set_item("tick", record.clock)?;
+        row.set_item("previous", positions(brain, &record.previous))?;
+        row.set_item("fired", positions(brain, &record.fired))?;
+        let incoming = PyList::empty(py);
+        for &(s, t, w, e) in &record.incoming {
+            incoming.append((pos_of(brain, s), pos_of(brain, t), w, e))?;
+        }
+        row.set_item("incoming", incoming)?;
+        let cells = PyList::empty(py);
+        for (c, &drive) in record.cells.iter().zip(&record.drive) {
+            cells.append((pos_of(brain, c.0), c.1, c.2, c.3, c.4, c.5, c.6, drive))?;
+        }
+        row.set_item("cells", cells)?;
+        rows.append(row)?;
+    }
+    Ok(rows)
 }

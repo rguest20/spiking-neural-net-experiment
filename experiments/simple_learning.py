@@ -6,10 +6,9 @@ from contextlib import contextmanager
 from copy import deepcopy
 import json
 from random import Random
-from unittest.mock import patch
 
-from brain import SpikingBrain
-from brain.developing import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS
+from brain import create_brain
+from brain.options import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS
 
 
 MENU = ("left", "right")
@@ -78,20 +77,21 @@ def make_brain(seed, condition):
     if "reward" not in CONDITIONS[condition]:
         options = {key: value for key, value in options.items()
                    if key in ("predictive_associations",)}
-    return SpikingBrain((MENU,), seed, associative=True, systems=CONDITIONS[condition], **options)
+    return create_brain((MENU,), seed, associative=True, systems=CONDITIONS[condition], **options)
 
 
 def credit_selectivity(brain, state, phase, action):
     """Read-only split of actor tags at an outcome: current cue to the chosen motor versus the rest."""
-    system = getattr(brain.lattice, "reward_system", None)
+    system = brain.research.reward
     if system is None or action is None:
         return None
-    motors = brain.controllers[MENU].motors
+    motors = brain.research.motors(MENU)
     chosen = motors[MENU.index(action)]
     cue = relay(brain, LIGHTS[phase][state])
-    clock = brain.lattice.context_clock
+    clock = brain.research.clock
     split = {"cue_to_chosen": 0.0, "other_light_to_chosen": 0.0, "to_unchosen": 0.0}
-    others = {relay(brain, label) for label in LIGHTS[phase] if (MENU, (label,)) in brain.receptors} - {cue}
+    others = {relay(brain, label) for label in LIGHTS[phase]
+              if brain.research.receptor(MENU, (label,)) is not None} - {cue}
     for (source, target), (value, tagged) in system.eligibility.items():
         if target not in motors:
             continue
@@ -134,7 +134,9 @@ def practice(learner, schedule, phase, delay, interval):
 
 
 def relay(brain, label):
-    position = brain.receptors[MENU, (label,)]
+    position = brain.research.receptor(MENU, (label,))
+    if position is None:
+        raise KeyError((MENU, (label,)))
     return -1, position[1]
 
 
@@ -153,7 +155,7 @@ def panel(brain, phase, seed, *, intervention=None):
     for state, background in order:
         cue = observation(phase, state, background)
         group = report["held_out" if state == background else "practiced"]
-        group["represented"] += all((MENU, (label,)) in probe.receptors for label in cue)
+        group["represented"] += all(probe.research.receptor(MENU, (label,)) is not None for label in cue)
         action = probe.choose(cue, MENU, learn=False)
         group["trials"] += 1
         group["correct"] += action == MENU[state ^ phase]
@@ -192,55 +194,30 @@ def lifetime(seed, condition, blocks, *, reward_delay=0, interval=4):
             acquired = evaluate(0)
     return {"start": start, "acquired": acquired, "retained": evaluate(0),
             "interfering_acquired": evaluate(1), "training": training,
-            "controls": policy_controls(seed), "training_ticks": brain.lattice.context_clock}
+            "controls": policy_controls(seed), "training_ticks": brain.research.clock}
 
 
 @contextmanager
-def record_ticks(lattice):
+def record_ticks(brain):
     """Observe actual propagation in a scientific run, without modifying its state."""
-    rows = []
-    tick = lattice.tick
-    effective_weight = lattice.effective_weight
-
-    def observed_tick(*args, **kwargs):
-        clock = lattice.context_clock
-        incoming = []
-        previous = sorted(lattice.spikes)
-        pre = {position: (node.potential, node.refractory, node.threshold,
-                          node.adaptation, node.membrane_retention, node.adaptation_decay)
-               for position, node in lattice.nodes.items()}
-
-        def observed_weight(source, target):
-            effective = effective_weight(source, target)
-            if lattice.context_clock > clock:
-                incoming.append((source, target, lattice.nodes[source].links[target].weight, effective))
-            return effective
-
-        with patch.object(lattice, "effective_weight", observed_weight):
-            fired = tick(*args, **kwargs)
-        rows.append({"tick": lattice.context_clock, "previous": previous, "fired": sorted(fired),
-                     "incoming": incoming,
-                     "cells": [(position, *state, lattice.last_drive.get(position, 0.0))
-                               for position, state in pre.items()]})
-        return fired
-
-    with patch.object(lattice, "tick", observed_tick):
+    with brain.research.record_ticks() as rows:
         yield rows
 
 
 def assembly_probe(seed, blocks):
     results = {}
     for gap in (2, 12):
-        brain = SpikingBrain((MENU,), seed, associative=True)
+        brain = create_brain((MENU,), seed, associative=True)
         order = [0, 1] * blocks
         for state in order:
             brain.sense(frozenset(ASSEMBLIES[state]), MENU, learn=True)
             brain.advance(MENU, gap if state == 0 else 24 - gap, learn=True)
         groups = [set(relay(brain, label) for label in group) for group in ASSEMBLIES]
-        weights = [(source, target, brain.lattice.nodes[source].links[target].weight)
+        nodes = brain.research.nodes
+        weights = [(source, target, nodes[source].links[target].weight)
                    for state, group in enumerate(groups) for source in sorted(group)
                    for target in sorted(groups[1 - state])
-                   if target in brain.lattice.nodes[source].links]
+                   if target in nodes[source].links]
         probes = {}
         for state, features in enumerate(ASSEMBLIES):
             for intervention in ("natural", "cleared", "cleared_recurrence_cut"):
@@ -249,7 +226,7 @@ def assembly_probe(seed, blocks):
                     clone.ablate_context()
                 if intervention == "cleared_recurrence_cut":
                     clone.ablate_associations()
-                with record_ticks(clone.lattice) as rows:
+                with record_ticks(clone) as rows:
                     clone.sense(frozenset(features[:1]), MENU, learn=False)
                     clone.advance(MENU, 6, learn=False)
                 fired = {position for row in rows for position in row["fired"]}
@@ -258,28 +235,26 @@ def assembly_probe(seed, blocks):
                     "other": len(fired & groups[1 - state]), "ticks": rows,
                 }
         results[gap] = {"cross_weights": weights, "probes": probes,
-                        "training_ticks": brain.lattice.context_clock}
+                        "training_ticks": brain.research.clock}
     return results
 
 
 def credit_probe(seed, gap, pairing=None):
-    brain = SpikingBrain((MENU,), seed, systems=("reward",), reward_pairing_decay=pairing, **PREVIOUS_DEFAULTS)
+    brain = create_brain((MENU,), seed, systems=("reward",), reward_pairing_decay=pairing, **PREVIOUS_DEFAULTS)
     # Familiarize through observations only. No motor is driven by the harness.
     for light in LIGHTS[0]:
         brain.sense(frozenset({light}), MENU, learn=True)
         brain.advance(MENU, 8, learn=True)
-    lattice = brain.lattice
-    system = lattice.reward_system
-    motors = brain.controllers[MENU].motors
+    research = brain.research
+    motors = research.motors(MENU)
 
-    with record_ticks(lattice) as rows:
+    with record_ticks(brain) as rows:
         first = brain.choose(frozenset({LIGHTS[0][0]}), MENU, learn=True)
         brain.advance(MENU, gap, learn=True)
         second = brain.choose(frozenset({LIGHTS[0][1]}), MENU, learn=True)
     reward = 1.0 if second == MENU[1] else -1.0
-    before = {edge: lattice.nodes[edge[0]].links[edge[1]].weight
-              for edge in system.eligibility if edge[1] in motors}
-    tags = system.eligibility.copy()
+    tags = research.reward.eligibility
+    before = {edge: research.link(*edge).weight for edge in tags if edge[1] in motors}
     brain.feedback(reward, terminal=True)
     links = []
     for edge, weight in sorted(before.items()):
@@ -289,9 +264,9 @@ def credit_probe(seed, gap, pairing=None):
             (label for label in LIGHTS[0] if relay(brain, label) == source), None),
             "motor": MENU[motors.index(target)],
             "tagged_tick": tagged, "tag": value, "weight_before": weight,
-            "weight_after": lattice.nodes[source].links[target].weight})
-    return {"actions": [first, second], "reward": reward, "error": system.last_prediction_error,
-            "feedback_tick": lattice.context_clock, "motor_links": links, "ticks": rows}
+            "weight_after": research.link(source, target).weight})
+    return {"actions": [first, second], "reward": reward, "error": research.reward.last_prediction_error,
+            "feedback_tick": research.clock, "motor_links": links, "ticks": rows}
 
 
 def practice_prediction(learner, trials, delay):
@@ -309,18 +284,18 @@ def practice_prediction(learner, trials, delay):
 
 
 def prediction_probe(seed, blocks, delay):
-    brain = SpikingBrain((MENU,), seed, systems=("prediction", "short-term"))
+    brain = create_brain((MENU,), seed, systems=("prediction", "short-term"))
     # The world plays both tones and background sounds before it offers a choice.
     for label in (*TONES, *(f"ambient:{index}" for index in range(16))):
         brain.sense(frozenset({label}), MENU, learn=True)
         brain.advance(MENU, 4, learn=True)
     actions = practice_prediction(brain, blocks * 6, delay)
-    lattice = brain.lattice
-    fast = lattice.prediction
+    research = brain.research
+    fast = research.prediction
     targets = [fast.feature_nodes[relay(brain, label)] for label in TONES]
-    copies = [fast.motor_nodes[motor] for motor in brain.controllers[MENU].motors]
-    direct_links = [[lattice.nodes[source].links[target].weight
-                     if target in lattice.nodes[source].links else None
+    copies = [fast.motor_nodes[motor] for motor in research.motors(MENU)]
+    direct_links = [[research.nodes[source].links[target].weight
+                     if target in research.nodes[source].links else None
                      for target in targets] for source in copies]
     probes = []
     policy = deepcopy(brain)
@@ -332,16 +307,15 @@ def prediction_probe(seed, blocks, delay):
             for variant in ("intact", "unit_transmission", "inhibition_cut", "sequence_cut"):
                 clone = deepcopy(policy)
                 if variant == "unit_transmission":
-                    clone.lattice.dynamics.clear()
-                    clone.lattice._transmission_gains.clear()
+                    clone.research.clear_dynamics()
                 elif variant == "inhibition_cut":
-                    for node in clone.lattice.nodes.values():
+                    for position, node in clone.research.nodes.items():
                         if node.inhibitory:
-                            for link in node.links.values():
-                                link.weight = 0.0
+                            for target in node.links:
+                                clone.research.set_link(position, target, weight=0.0)
                 elif variant == "sequence_cut":
                     clone.ablate_sequences()
-                with record_ticks(clone.lattice) as rows:
+                with record_ticks(clone) as rows:
                     clone.advance(MENU, 8, learn=False)
                 fired = {position for row in rows for position in row["fired"]}
                 variants[variant] = {"target": targets[expected] in fired,
@@ -351,7 +325,7 @@ def prediction_probe(seed, blocks, delay):
                            "copy_position": copies[expected], "variants": variants})
         policy.advance(MENU, 8, learn=False)
     return {"training_actions": actions, "direct_links": direct_links, "probes": probes,
-            "training_ticks": lattice.context_clock}
+            "training_ticks": research.clock}
 
 
 def run(seed, blocks, *, intervals=(4,), conditions=tuple(CONDITIONS)):

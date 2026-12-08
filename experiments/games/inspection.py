@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 
-from brain import SpikingBrain, create_brain
+from brain import RustSpikingBrain, create_brain
 from .context_doors import DOOR, KEYS
 from .diagnostics import decision_trace
 
@@ -76,7 +76,7 @@ class PlaqueWorld:
         return frozenset({FRAMES[visit.frame]})
 
 
-def shared_visit(world: PlaqueWorld, brain: SpikingBrain, visit: Visit, *, learn: bool,
+def shared_visit(world: PlaqueWorld, brain: RustSpikingBrain, visit: Visit, *, learn: bool,
                  random_policy: random.Random | None = None,
                  ablate_sigil: bool = False, steps: list[dict] | None = None) -> tuple[bool, bool, bool]:
     cue = DOOR | world.scenery(visit) | world.view(visit)
@@ -102,7 +102,7 @@ def shared_visit(world: PlaqueWorld, brain: SpikingBrain, visit: Visit, *, learn
     return opened, inspected, action is None
 
 
-def frozen_shared(world: PlaqueWorld, brain: SpikingBrain, visits: list[Visit], seed: int,
+def frozen_shared(world: PlaqueWorld, brain: RustSpikingBrain, visits: list[Visit], seed: int,
                   *, random_policy: bool = False, ablate_sigil: bool = False,
                   diagnostics: Callable[[dict], None] | None = None) -> Counter[str]:
     probe = deepcopy(brain)
@@ -125,7 +125,7 @@ def frozen_shared(world: PlaqueWorld, brain: SpikingBrain, visits: list[Visit], 
     return stats
 
 
-def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
+def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None,
                 key_repetitions: int = 12, inspection_repetitions: int = 24) -> dict:
     """Learn inspection and key choices from visible scenes and terminal outcomes."""
     if key_repetitions < 1 or inspection_repetitions < 1:

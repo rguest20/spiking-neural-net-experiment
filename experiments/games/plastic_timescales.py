@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from itertools import product
 
-from brain import SpikingBrain, create_brain
+from brain import RustSpikingBrain, create_brain
 
 
 MENU = ("report-fresh", "report-expired")
@@ -24,12 +24,12 @@ class Probe:
     refreshed: int
 
 
-def _brain(seed: int) -> SpikingBrain:
+def _brain(seed: int) -> RustSpikingBrain:
     return create_brain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
                         recurrent_context=True)
 
 
-def _report(brain: SpikingBrain, cue: str, delay: int, *, learn: bool, refresh: bool = False) -> str | None:
+def _report(brain: RustSpikingBrain, cue: str, delay: int, *, learn: bool, refresh: bool = False) -> str | None:
     brain.start_episode()
     brain.sense(frozenset({cue}), MENU, learn=learn)
     brain.advance(MENU, delay, learn=learn)
@@ -39,7 +39,7 @@ def _report(brain: SpikingBrain, cue: str, delay: int, *, learn: bool, refresh: 
 
 
 def _evaluate(
-    brain: SpikingBrain, cue_lanes: tuple[int, int], deadlines: tuple[int, int], seed: int,
+    brain: RustSpikingBrain, cue_lanes: tuple[int, int], deadlines: tuple[int, int], seed: int,
 ) -> Probe:
     frozen = deepcopy(brain)
     frozen.rng.seed(seed)
@@ -59,7 +59,7 @@ def _evaluate(
 
 
 def _practice(
-    brain: SpikingBrain, cue_lanes: tuple[int, int], deadlines: tuple[int, int],
+    brain: RustSpikingBrain, cue_lanes: tuple[int, int], deadlines: tuple[int, int],
     lesson: tuple[int, int],
 ) -> None:
     lane, delay = lesson

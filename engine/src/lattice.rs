@@ -178,6 +178,9 @@ pub struct Lattice {
     pub treatment: Option<Treatment>,
     /// Explicit frozen-probe control assigning the learned gate's winner.
     pub gate_override: Option<GateOverride>,
+    /// Read-only instrumentation: per-tick propagation records while enabled.
+    pub tick_log: Option<Vec<TickRecord>>,
+    incoming_log: Option<Vec<(Id, Id, f64, f64)>>,
     pub wake: Vec<WakeActivity>,
     pub wake_list: Vec<Id>,
     pub has_wake: Vec<bool>,
@@ -205,6 +208,19 @@ pub struct Lattice {
     pub local_gate_inputs: HashMap<Id, HashSet<Id>>,
     pub local_gate_nodes: HashSet<Id>,
     pub active_local_gates: Vec<(Id, Id)>,
+}
+
+/// One recorded lattice tick: prior spikes, spikes fired, the contacts that carried
+/// drive (raw and effective weight), cell state before the tick and drive received.
+#[derive(Clone)]
+pub struct TickRecord {
+    pub clock: i64,
+    pub previous: Vec<Id>,
+    pub fired: Vec<Id>,
+    pub incoming: Vec<(Id, Id, f64, f64)>,
+    #[allow(clippy::type_complexity)]
+    pub cells: Vec<(Id, f64, i64, f64, f64, f64, f64)>,
+    pub drive: Vec<f64>,
 }
 
 #[derive(Clone)]
@@ -250,6 +266,8 @@ impl Lattice {
             intrinsic_regulate: associative,
             treatment: None,
             gate_override: None,
+            tick_log: None,
+            incoming_log: None,
             wake: Vec::new(),
             wake_list: Vec::new(),
             has_wake: Vec::new(),
@@ -750,6 +768,9 @@ impl Lattice {
         for &source in &sources {
             for index in 0..self.nodes[source].links.len() {
                 let weight = self.effective_weight_at(source, index);
+                if let Some(log) = self.incoming_log.as_mut() {
+                    log.push((source, self.nodes[source].links[index].target, self.nodes[source].links[index].weight, weight));
+                }
                 let link = &self.nodes[source].links[index];
                 let (target, plastic) = (link.target, link.plastic);
                 self.add_drive(target, weight);
@@ -1002,13 +1023,34 @@ impl Lattice {
     }
 
     pub fn tick(&mut self, stimulus: &[Id], learning: bool, competition: &[Id], currents: &Currents) -> Result<()> {
-        if self.developing {
+        let recording = self.tick_log.is_some();
+        let mut record = None;
+        if recording {
+            let cells = (0..self.nodes.len())
+                .filter(|&id| self.nodes[id].alive)
+                .map(|id| {
+                    let n = &self.nodes[id];
+                    (id, n.potential, n.refractory, n.threshold, n.adaptation, n.membrane_retention, n.adaptation_decay)
+                })
+                .collect();
+            record = Some(TickRecord { clock: 0, previous: self.spikes.clone(), fired: Vec::new(), incoming: Vec::new(), cells, drive: Vec::new() });
+            self.incoming_log = Some(Vec::new());
+        }
+        let result = if self.developing {
             self.developing_tick(stimulus, learning, competition, currents)
         } else if self.associative {
             self.associative_tick(stimulus, learning, competition, currents)
         } else {
             self.base_tick(stimulus, learning, competition, currents)
+        };
+        if let Some(mut record) = record {
+            record.clock = self.context_clock;
+            record.fired = self.spikes.clone();
+            record.incoming = self.incoming_log.take().unwrap_or_default();
+            record.drive = record.cells.iter().map(|c| self.driven(c.0).unwrap_or(0.0)).collect();
+            self.tick_log.as_mut().unwrap().push(record);
         }
+        result
     }
 
     // ----- developing lattice ----------------------------------------------

@@ -4,7 +4,7 @@ import random
 from collections import Counter
 from copy import deepcopy
 
-from brain import SpikingBrain, create_brain
+from brain import RustSpikingBrain, create_brain
 
 
 CUPS = ("cup:0", "cup:1", "cup:2")
@@ -23,7 +23,7 @@ def scene(world: random.Random, visible_count: int, shared_count: int):
     return patterns, partials, prize
 
 
-def shared_round(brain: SpikingBrain, world: random.Random, visible_count: int, shared_count: int, *,
+def shared_round(brain: RustSpikingBrain, world: random.Random, visible_count: int, shared_count: int, *,
                  learn: bool, random_policy: random.Random | None = None) -> tuple[bool, bool]:
     brain.start_episode()
     patterns, partials, prize = scene(world, visible_count, shared_count)
@@ -37,7 +37,7 @@ def shared_round(brain: SpikingBrain, world: random.Random, visible_count: int, 
     return won, action is None
 
 
-def frozen_shared(brain: SpikingBrain, seed: int, *, rounds: int = 20,
+def frozen_shared(brain: RustSpikingBrain, seed: int, *, rounds: int = 20,
                   random_policy: bool = False) -> dict[tuple[int, int], Counter[str]]:
     if rounds < 1:
         raise ValueError("rounds must be positive")
@@ -57,7 +57,7 @@ def frozen_shared(brain: SpikingBrain, seed: int, *, rounds: int = 20,
     return results
 
 
-def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None, rounds: int = 20) -> dict:
+def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None, rounds: int = 20) -> dict:
     """Train on peek and cup observations without an external matching operation."""
     if rounds < 1:
         raise ValueError("rounds must be positive")

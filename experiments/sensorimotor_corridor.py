@@ -5,7 +5,7 @@ import random
 from copy import deepcopy
 from dataclasses import dataclass
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
 
 
 ACTIONS = ("left", "right")
@@ -34,12 +34,12 @@ class Corridor:
         return -1 if self.steps == 4 else 0
 
 
-def make_brain(seed: int = 0) -> SpikingBrain:
+def make_brain(seed: int = 0) -> RustSpikingBrain:
     """Create a fresh shared brain with no corridor-specific circuit."""
-    return SpikingBrain((ACTIONS,), seed, plasticity="aversive")
+    return create_brain((ACTIONS,), seed, plasticity="aversive")
 
 
-def episode(brain: SpikingBrain, world: Corridor, *, training: bool) -> bool:
+def episode(brain: RustSpikingBrain, world: Corridor, *, training: bool) -> bool:
     brain.start_episode()
     while True:
         observation = world.observe()
@@ -52,16 +52,17 @@ def episode(brain: SpikingBrain, world: Corridor, *, training: bool) -> bool:
             return reward > 0
 
 
-def train(brain: SpikingBrain, episodes: int, rng: random.Random, *, reversed_signal: bool = False):
+def train(brain: RustSpikingBrain, episodes: int, rng: random.Random, *, reversed_signal: bool = False):
     goals = [0, 4] * (episodes // 2) + [rng.choice((0, 4))] * (episodes % 2)
     rng.shuffle(goals)
     for goal in goals:
         episode(brain, Corridor(goal, reversed_signal), training=True)
 
 
-def evaluate(brain: SpikingBrain, rng: random.Random, *, reversed_signal: bool = False) -> int:
+def evaluate(brain: RustSpikingBrain, rng: random.Random, *, reversed_signal: bool = False) -> int:
     probe = deepcopy(brain)
-    probe.rng.setstate(rng.getstate())
+    # Match the probe's decision noise to the caller's generator.
+    probe.rng.from_random(rng)
     return sum(episode(probe, Corridor(goal, reversed_signal), training=False)
                for _ in range(PROBES // 2) for goal in (0, 4))
 

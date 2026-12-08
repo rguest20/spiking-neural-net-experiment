@@ -4,8 +4,8 @@ import argparse
 from copy import deepcopy
 from random import Random
 
-from brain import SpikingBrain
-from brain.lattice import CONTEXT_MODES
+from brain import create_brain
+from brain.options import CONTEXT_MODES
 from experiments import relational_games
 from experiments.games import dungeon, foraging, inspection
 from experiments.games import temporal_context as temporal
@@ -31,8 +31,8 @@ def run(seed: int, crossing_trials: int, temporal_trials: int, playground_rounds
         raise ValueError("inspection repetitions must be nonnegative")
     options = {"plasticity": "aversive", "exploration": "leaky-homeostatic", "context_mode": context_mode,
                "recurrent_context": True}
-    crossing_brain = SpikingBrain((GATES,), seed + 1000, relay_copies=relay_copies, **options)
-    temporal_brain = (SpikingBrain((temporal.MENU,), seed + 2000, relay_copies=relay_copies, **options)
+    crossing_brain = create_brain((GATES,), seed + 1000, relay_copies=relay_copies, **options)
+    temporal_brain = (create_brain((temporal.MENU,), seed + 2000, relay_copies=relay_copies, **options)
                       if isolated else crossing_brain)
     temporal_brain.register_action_group(temporal.MENU)
     _, held_out = Crossing(1, "single", seed).parties()
@@ -78,7 +78,7 @@ def run(seed: int, crossing_trials: int, temporal_trials: int, playground_rounds
     result = {"scores": scores, "crossing_training": crossing_report, "social_before": social_before,
               "social_random": random_social, "social_after": social_after}
     if relational_trials:
-        relational_brain = (SpikingBrain((GATES,), seed + 1000, relay_copies=relay_copies, **options)
+        relational_brain = (create_brain((GATES,), seed + 1000, relay_copies=relay_copies, **options)
                             if isolated else social_brain)
         result["matching"] = relational_games.run_paired(
             "matching", seed, relational_trials, brain=relational_brain)
@@ -105,7 +105,7 @@ def run(seed: int, crossing_trials: int, temporal_trials: int, playground_rounds
             result["social_after_refresh"] = balanced(
                 seed + 8000, simulator.agents, config, rules, season=False, probe_seed=seed + 8100)["hits"]
     if include_foraging:
-        foraging_brain = (SpikingBrain((foraging.FORAGE_ACTIONS,), seed + 3000,
+        foraging_brain = (create_brain((foraging.FORAGE_ACTIONS,), seed + 3000,
                                       relay_copies=relay_copies, **options) if isolated else social_brain)
         result["foraging"] = foraging.play_shared(seed + 10000, False, brain=foraging_brain)
         scores["after_foraging"] = probe()
@@ -118,7 +118,7 @@ def run(seed: int, crossing_trials: int, temporal_trials: int, playground_rounds
                 len(matching_held_out),
             )
     if dungeon_episodes:
-        dungeon_brain = (SpikingBrain((dungeon.ACTIONS,), seed + 4000,
+        dungeon_brain = (create_brain((dungeon.ACTIONS,), seed + 4000,
                                      relay_copies=relay_copies, **options) if isolated else social_brain)
         result["dungeon"] = dungeon.play_shared(seed + 11000, False, brain=dungeon_brain, episodes=dungeon_episodes)
         scores["after_dungeon"] = probe()
@@ -136,7 +136,7 @@ def run(seed: int, crossing_trials: int, temporal_trials: int, playground_rounds
                 "last": foraging.frozen_shared(foraging_brain, len(foraging.SEASONS) - 1, seed + 13000),
             }
     if inspection_repetitions:
-        inspection_brain = (SpikingBrain((inspection.INSPECTION_ACTIONS,), seed + 5000,
+        inspection_brain = (create_brain((inspection.INSPECTION_ACTIONS,), seed + 5000,
                                         relay_copies=relay_copies, **options) if isolated else social_brain)
         result["inspection"] = inspection.play_shared(
             seed + 12000, False, brain=inspection_brain,
@@ -158,17 +158,17 @@ def run(seed: int, crossing_trials: int, temporal_trials: int, playground_rounds
         if dungeon_episodes:
             result["dungeon_after_inspection"] = dungeon.frozen_shared(dungeon_brain, seed + 14000, "red")
     result["network_nodes"] = {
-        "crossing": len(crossing_brain.lattice.nodes), "temporal": len(temporal_brain.lattice.nodes),
-        "social": len(social_brain.lattice.nodes),
+        "crossing": len(crossing_brain.research.nodes), "temporal": len(temporal_brain.research.nodes),
+        "social": len(social_brain.research.nodes),
     }
     if relational_trials:
-        result["network_nodes"]["relational"] = len(relational_brain.lattice.nodes)
+        result["network_nodes"]["relational"] = len(relational_brain.research.nodes)
     if include_foraging:
-        result["network_nodes"]["foraging"] = len(foraging_brain.lattice.nodes)
+        result["network_nodes"]["foraging"] = len(foraging_brain.research.nodes)
     if dungeon_episodes:
-        result["network_nodes"]["dungeon"] = len(dungeon_brain.lattice.nodes)
+        result["network_nodes"]["dungeon"] = len(dungeon_brain.research.nodes)
     if inspection_repetitions:
-        result["network_nodes"]["inspection"] = len(inspection_brain.lattice.nodes)
+        result["network_nodes"]["inspection"] = len(inspection_brain.research.nodes)
     return result
 
 

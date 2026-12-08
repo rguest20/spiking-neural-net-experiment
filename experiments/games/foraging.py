@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Callable
 from copy import deepcopy
 
-from brain import SpikingBrain, create_brain
+from brain import RustSpikingBrain, create_brain
 
 from .diagnostics import decision_trace
 
@@ -19,7 +19,7 @@ FORAGE_ACTIONS = ("eat", "ignore")
 SEASONS = (30, 30, 30, 23, 30, 23)
 
 
-def frozen_shared(brain: SpikingBrain, season: int, seed: int, *, random_policy: bool = False,
+def frozen_shared(brain: RustSpikingBrain, season: int, seed: int, *, random_policy: bool = False,
                   diagnostics: Callable[[dict], None] | None = None) -> Counter[str]:
     """Evaluate the same policy on all species with previously unseen sites."""
     probe = deepcopy(brain)
@@ -46,7 +46,7 @@ def frozen_shared(brain: SpikingBrain, season: int, seed: int, *, random_policy:
     return stats
 
 
-def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
+def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None,
                 seasons: tuple[int, ...] = SEASONS, sleep_every: int = 4) -> dict:
     """Let one shared lattice forage from observed outcomes without a veto or planner."""
     if not seasons or any(length < 1 for length in seasons):

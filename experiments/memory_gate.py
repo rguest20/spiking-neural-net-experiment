@@ -6,7 +6,7 @@ from itertools import product
 from json import dumps
 from random import Random
 
-from brain import SpikingBrain
+from brain import create_brain
 from experiments.learner_curriculum import (
     MENUS, SYSTEMS, _detour_panel, _report_panel, _train_detour, _train_reports,
 )
@@ -26,13 +26,13 @@ OPTIONS = {
 
 def _released(brain, action):
     if brain.learned_memory_release:
-        return brain.lattice.memory_gate[1] in brain.lattice.spikes
+        return brain.research.lattice.memory_gate[1] in brain.research.spikes
     return brain.memory_action_reset and action is not None
 
 
 def _held(brain, card):
-    receptor = brain.receptors.get((REPORT, (CUES[card],)))
-    return receptor is not None and (-9, receptor[1]) in brain.lattice.spikes
+    receptor = brain.research.receptor(REPORT, (CUES[card],))
+    return receptor is not None and (-9, receptor[1]) in brain.research.spikes
 
 
 def _two_reports(brain, first, second, delay, *, learn, moves=1, idle_ticks=0):
@@ -77,29 +77,19 @@ def _two_report_panel(brain, seed, *, lesion=False, lesion_refresh=False, assign
     probe.rng.seed(seed)
     if lesion:
         # Preserve the learned competition and silence only its inhibitory output.
-        release = probe.lattice.nodes[probe.lattice.memory_gate[1]]
-        for link in release.links.values():
-            link.weight = 0.0
+        release = probe.research.lattice.memory_gate[1]
+        for target in probe.research.nodes[release].links:
+            probe.research.set_link(release, target, weight=0.0)
     if lesion_refresh:
-        keep = probe.lattice.nodes[probe.lattice.memory_gate[0]]
-        for link in keep.links.values():
-            link.weight = 0.0
+        keep = probe.research.lattice.memory_gate[0]
+        for target in probe.research.nodes[keep].links:
+            probe.research.set_link(keep, target, weight=0.0)
     if assign_gate:
-        # Privileged frozen control for the report readout, never used in training.
-        keep, release = probe.lattice.memory_gate
-        move_motor, = probe.controllers[MOVE].motors
-        report_motors = set(probe.controllers[REPORT].motors)
-        competition_losers = probe.lattice._competition_losers
-
-        def assign_frozen_gate(competition, drive):
-            losers = competition_losers(competition, drive)
-            if move_motor in competition:
-                return (losers - {keep}) | {release}
-            if report_motors.intersection(competition):
-                return (losers - {release}) | {keep}
-            return losers
-
-        probe.lattice._competition_losers = assign_frozen_gate
+        # Privileged frozen control for the report readout, never used in training:
+        # moving releases the held cue and reporting keeps it.
+        keep, release = probe.research.lattice.memory_gate
+        move_motor, = probe.research.motors(MOVE)
+        probe.research.assign_gate(keep, release, move_motor, probe.research.motors(REPORT))
     trials = list(product(range(len(CUES)), range(len(CUES)), (2, 4, 6))) * 4
     Random(seed).shuffle(trials)
     counts = {"same": {"trials": 0}, "different": {"trials": 0}}
@@ -123,7 +113,7 @@ def _practice_paired_reports(brain, seed, trials, movement_options):
 
 
 def run(seed, trials, condition):
-    brain = SpikingBrain((*MENUS, MOVE, REPORT), seed, systems=SYSTEMS["full"], **OPTIONS[condition])
+    brain = create_brain((*MENUS, MOVE, REPORT), seed, systems=SYSTEMS["full"], **OPTIONS[condition])
     probe_seed = seed + 2000
     before = _two_report_panel(brain, probe_seed)
     _practice_paired_reports(brain, seed, trials, (1,))

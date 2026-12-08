@@ -6,7 +6,8 @@ from copy import deepcopy
 import json
 from time import perf_counter
 
-from brain import SpikingBrain
+from brain import create_brain
+from brain.diagnostics import size
 from experiments.sensorimotor_detour import Detour
 from experiments.shared_selective_memory import ACTIONS as GAME_ACTIONS, PATTERNS
 
@@ -25,7 +26,7 @@ PROBE_TICKS = 6
 
 def new_brain(seed, *, associative=True):
     """Create a seeded learner without externally constructing sensory channels."""
-    return SpikingBrain((MENU,), seed, associative=associative)
+    return create_brain((MENU,), seed, associative=associative)
 
 
 def raw_features(slot):
@@ -41,7 +42,7 @@ def schedule_exposures(slots, repeats):
 
 
 def channel_counts(brain):
-    keys = [key for (menu, key) in brain.receptors if menu == MENU]
+    keys = brain.research.receptor_keys(MENU)
     return {
         "singletons": sum(len(key) == 1 for key in keys),
         "pairs": sum(len(key) == 2 for key in keys),
@@ -54,9 +55,9 @@ def familiarize(brain, gap_ticks=DEFAULT_GAP_TICKS):
     if isinstance(gap_ticks, bool) or not isinstance(gap_ticks, int) or gap_ticks < 0:
         raise ValueError("gap_ticks must be a nonnegative integer")
     started = perf_counter()
-    before_clock = brain.lattice.context_clock
+    before_clock = brain.research.clock
     before_channels = channel_counts(brain)
-    before_nodes = len(brain.lattice.nodes)
+    before_nodes = size(brain)[0]
     for label in ("A", "B", "C", "D"):
         brain.sense(STIMULI[label], MENU, learn=True)
         brain.advance(MENU, gap_ticks, learn=True)
@@ -65,11 +66,11 @@ def familiarize(brain, gap_ticks=DEFAULT_GAP_TICKS):
         "slots": 4,
         "gap_ticks_per_slot": gap_ticks,
         "raw_feature_exposures": schedule_exposures(((label,) for label in ("A", "B", "C", "D")), 1),
-        "neural_ticks": brain.lattice.context_clock - before_clock,
+        "neural_ticks": brain.research.clock - before_clock,
         "channels_before": before_channels,
         "channels_after": after_channels,
         "channel_growth": {name: after_channels[name] - before_channels[name] for name in before_channels},
-        "node_growth": len(brain.lattice.nodes) - before_nodes,
+        "node_growth": size(brain)[0] - before_nodes,
         "seconds": round(perf_counter() - started, 6),
     }
 
@@ -81,9 +82,9 @@ def train_schedule(brain, slots, repeats, gap_ticks=DEFAULT_GAP_TICKS):
     if repeats < 1:
         raise ValueError("repeats must be positive")
     started = perf_counter()
-    before_clock = brain.lattice.context_clock
+    before_clock = brain.research.clock
     before_channels = channel_counts(brain)
-    before_nodes = len(brain.lattice.nodes)
+    before_nodes = size(brain)[0]
     for _ in range(repeats):
         for slot in slots:
             brain.sense(raw_features(slot), MENU, learn=True)
@@ -93,11 +94,11 @@ def train_schedule(brain, slots, repeats, gap_ticks=DEFAULT_GAP_TICKS):
         "slots": len(slots) * repeats,
         "gap_ticks_per_slot": gap_ticks,
         "raw_feature_exposures": schedule_exposures(slots, repeats),
-        "neural_ticks": brain.lattice.context_clock - before_clock,
+        "neural_ticks": brain.research.clock - before_clock,
         "channels_before": before_channels,
         "channels_after": after_channels,
         "channel_growth": {name: after_channels[name] - before_channels[name] for name in before_channels},
-        "node_growth": len(brain.lattice.nodes) - before_nodes,
+        "node_growth": size(brain)[0] - before_nodes,
         "seconds": round(perf_counter() - started, 6),
     }
 
@@ -107,9 +108,9 @@ def singleton_positions(brain):
     for label, features in STIMULI.items():
         present = {}
         for feature in sorted(features):
-            receptor = brain.receptors.get((MENU, (feature,)))
+            receptor = brain.research.receptor(MENU, (feature,))
             if receptor is not None:
-                present[feature] = brain.lattice.nodes[receptor].neighbours[0]
+                present[feature] = brain.research.nodes[receptor].neighbours[0]
         positions[label] = present
     return positions
 
@@ -126,7 +127,7 @@ def _probe_direct(brain, cue_label, *, clear_context=False):
     events = []
     for _ in range(PROBE_TICKS):
         brain.advance(MENU, 1, learn=False)
-        events.append({reverse[position] for position in brain.lattice.spikes if position in reverse})
+        events.append({reverse[position] for position in brain.research.spikes if position in reverse})
 
     fired = set().union(*events) if events else set()
     group_counts = {
@@ -145,7 +146,7 @@ def _probe_direct(brain, cue_label, *, clear_context=False):
         "clear_context": clear_context,
         "window_ticks": PROBE_TICKS,
         "missing_cue_features": sorted(feature for feature in cue if
-                                       (MENU, (feature,)) not in brain.receptors),
+                                       brain.research.receptor(MENU, (feature,)) is None),
         "fired_singletons": sorted(feature for _, feature in fired),
         "firing_events": sum(map(len, events)),
         "coverage": {
@@ -170,11 +171,11 @@ def _probe_direct(brain, cue_label, *, clear_context=False):
 def frozen_probe(brain, cue_label, *, clear_context=False):
     """Run a measurement on a deep copy so the trained model remains untouched."""
     probe = deepcopy(brain)
-    receptors_before = set(probe.receptors)
-    nodes_before = set(probe.lattice.nodes)
+    receptors_before = set(probe.research.state.receptors)
+    nodes_before = set(probe.research.nodes)
     result = _probe_direct(probe, cue_label, clear_context=clear_context)
-    receptors_after = set(probe.receptors)
-    nodes_after = set(probe.lattice.nodes)
+    receptors_after = set(probe.research.state.receptors)
+    nodes_after = set(probe.research.nodes)
     result["frozen_growth"] = {
         "receptors_before": len(receptors_before),
         "receptors_after": len(receptors_after),
@@ -187,7 +188,7 @@ def frozen_probe(brain, cue_label, *, clear_context=False):
 
 
 def anatomy(brain):
-    nodes = brain.lattice.nodes
+    nodes = brain.research.nodes
     return {
         "nodes": len(nodes),
         "edges": sum(len(node.links) for node in nodes.values()),
@@ -201,8 +202,8 @@ def anatomy(brain):
 
 def recurrent_weights(brain):
     weights = {}
-    for source, node in brain.lattice.nodes.items():
-        for target in getattr(node, "association_targets", ()):
+    for source, node in brain.research.nodes.items():
+        for target in node.association_targets:
             link = node.links.get(target)
             if link is not None:
                 weights[source, target] = link.weight
@@ -375,7 +376,7 @@ def game_comparison(seed, trials):
     evaluation_schedule = [evaluation_pool[index % len(evaluation_pool)] for index in range(trials)]
     results = {}
     for associative in (False, True):
-        brain = SpikingBrain((GAME_ACTIONS,), seed, associative=associative)
+        brain = create_brain((GAME_ACTIONS,), seed, associative=associative)
         before_model = deepcopy(brain)
         before = 0
         for signals in evaluation_schedule:
@@ -392,7 +393,7 @@ def game_comparison(seed, trials):
             "before": before,
             "after": after,
             "evaluation_is_held_out": True,
-            "nodes": len(brain.lattice.nodes),
+            "nodes": size(brain)[0],
         }
     return {
         "seed": seed,

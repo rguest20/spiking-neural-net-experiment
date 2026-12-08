@@ -18,41 +18,52 @@ from random import Random
 from time import perf_counter
 import tracemalloc
 
-from brain.cooperative import CreditRelay
-from brain.spiking_brain import SpikingBrain
+from brain import create_brain
+from brain.diagnostics import size
 
 
 ACTIONS = ("left", "right")
+# Cell kinds that carry reward credit (the reference CreditRelay family).
+RELAY_KINDS = frozenset({"credit_relay", "activity_relay", "associative_relay", "conjunction", "interneuron",
+                         "sequence", "memory", "inhibitory_memory", "memory_gate"})
+
+
+def _context_activity(node, lattice):
+    if node.context_generation != lattice.context_generation:
+        return 0.0
+    return node.context_activity * 0.9 ** (lattice.clock - node.context_tick)
 
 
 def structure(brain):
     """Count connectivity and retained state, not task relevance or importance."""
-    lattice = brain.lattice
-    sensory = {position for copies in brain._receptor_copies.values() for position in copies}
-    motors = {position for controller in brain.controllers.values() for position in controller.motors}
-    referenced = {target for node in lattice.nodes.values()
+    research = brain.research
+    lattice = research.lattice
+    nodes = research.nodes.items()
+    state = research.state
+    sensory = {position for copies in state.receptor_copies.values() for position in copies}
+    motors = {position for menu in brain.menus for position in research.motors(menu)}
+    referenced = {target for _, node in nodes
                   for target in (*node.neighbours, *node.links)}
-    relays = [node for node in lattice.nodes.values() if isinstance(node, CreditRelay)]
+    relays = [node for _, node in nodes if node.kind in RELAY_KINDS]
     # Even a disconnected cell may retain local knowledge; this is only an
     # upper bound on deletions, not a pruning authorization.
     isolated = sum(
         position not in sensory | motors | referenced
         and not node.neighbours and not node.links
-        for position, node in lattice.nodes.items()
+        for position, node in nodes
     )
     return {
-        "nodes": len(lattice.nodes),
-        "receptors": len(brain._shared_receptors),
-        "links": sum(len(node.links) for node in lattice.nodes.values()),
+        "nodes": len(nodes),
+        "receptors": len(research.channels()),
+        "links": sum(len(node.links) for _, node in nodes),
         "relays": len(relays),
         "membrane_quiescent_relays": sum(not (node.potential or node.refractory or node.adaptation)
                                         for node in relays),
         "context_active_relays": sum(
-            lattice._context_activity(position) > 0
-            for position, node in lattice.nodes.items() if isinstance(node, CreditRelay)
+            _context_activity(node, lattice) > 0 for node in relays
         ),
         "connected_relays": sum(bool(node.links) for node in relays),
-        "stable_relays": sum(any(getattr(link, "stable", 0.0) > 0 for link in node.links.values())
+        "stable_relays": sum(any(link.stable > 0 for link in node.links.values())
                             for node in relays),
         "isolated_noninterface_upper_bound": isolated,
     }
@@ -61,9 +72,9 @@ def structure(brain):
 def frozen(brain, visits, seed):
     probe = deepcopy(brain)
     probe.rng.seed(seed)
-    nodes = len(probe.lattice.nodes)
+    nodes = size(probe)[0]
     answers = [probe.choose(features, ACTIONS, learn=False) for features, _ in visits]
-    if len(probe.lattice.nodes) != nodes:
+    if size(probe)[0] != nodes:
         raise AssertionError("frozen evaluation grew the brain")
     return {
         "correct": sum(answer == target for answer, (_, target) in zip(answers, visits, strict=True)),
@@ -103,7 +114,7 @@ def _run(seed, *, lessons=160, novelty=16, probes=40, max_weight=0.13,
     # New combinations of already observed symbols, never used for training.
     unfamiliar = [(cue | {f"novel:{index % novelty}"}, target)
                   for index, (cue, target) in enumerate(visits)]
-    brain = SpikingBrain((ACTIONS,), seed + 1000)
+    brain = create_brain((ACTIONS,), seed + 1000)
     initial = structure(brain)
     untrained = frozen(brain, visits, seed + 2000)
     for _ in range(lessons):
@@ -171,7 +182,8 @@ def _run(seed, *, lessons=160, novelty=16, probes=40, max_weight=0.13,
         "matched_retention": after_control == after_sleep,
         "matched_unfamiliar": moved_control == moved_sleep,
         "compacted_nodes": retirement["retired_nodes"],
-        "retired_keys": sorted(set(brain._shared_receptors) - set(slept._shared_receptors)),
+        "retired_keys": sorted({key for key, _ in brain.research.channels()}
+                               - {key for key, _ in slept.research.channels()}),
         "retired_node_types": "one fixed sensory node and its credit relay per copy of each retired channel",
         "compaction_implemented": True,
         "limitation": "Retirement forgets channel state; small frozen scores do not establish redundancy or transfer.",

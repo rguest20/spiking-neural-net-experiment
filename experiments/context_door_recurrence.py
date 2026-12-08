@@ -5,7 +5,7 @@ from json import dumps
 from time import perf_counter
 import tracemalloc
 
-from brain.lattice import CONTEXT_MODES
+from brain.options import CONTEXT_MODES
 from experiments.fixed_lifetime import CHANNELS, MAX_NODES, MENUS
 from experiments.fixed_sensory_budget import FixedSensoryBrain
 from experiments.games.context_doors import play_shared
@@ -21,10 +21,10 @@ def run(seed, mode, rounds):
         brain = FixedSensoryBrain(MENUS, seed + 1000, channels=CHANNELS, plasticity="aversive",
                                   exploration="leaky-homeostatic", context_mode=mode,
                                   recurrent_context=recurrent)
-        nodes = len(brain.lattice.nodes)
+        nodes = len(brain.research.nodes)
         report = play_shared(seed + 14000, False, brain=brain, practice_rounds=rounds,
                              reversal_rounds=max(1, rounds // 3), ablate_context=True)
-        if len(brain.lattice.nodes) != nodes or nodes > MAX_NODES:
+        if len(brain.research.nodes) != nodes or nodes > MAX_NODES:
             raise AssertionError("the fixed-size lattice changed")
         elapsed = perf_counter() - started
         _, peak = tracemalloc.get_traced_memory()

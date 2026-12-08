@@ -4,39 +4,41 @@ import argparse
 from copy import deepcopy
 from itertools import product
 
-from brain.lattice import CONTEXT_MODES
+from brain.options import CONTEXT_MODES
 from experiments.context_fixed_budget import new_brain
 
 
 def build(seed, mode):
     brain = new_brain(seed, mode)
-    relays = sorted(position for position in brain.lattice.nodes if position[0] == -1)
+    research = brain.research
+    relays = sorted(position for position in research.nodes if position[0] == -1)
+    # Explicit construction control: give each relay generic local relay contacts.
     for index, source in enumerate(relays):
         neighbours = tuple(relays[other] for other in range(max(0, index - 3), min(len(relays), index + 4))
                            if other != index)
-        brain.lattice.nodes[source].neighbours += neighbours
+        research.set_node(source, neighbours=[*research.nodes[source].neighbours, *neighbours])
     return brain, tuple(frozenset(relays[index:index + 2]) for index in range(0, 8, 2))
 
 
 def train(brain, patterns, experiences, repeats, *, idle_ticks=0):
     for _ in range(repeats):
         for indices in experiences:
-            brain.lattice.reset_activity()
-            brain.lattice.reset_context()
+            brain.research.reset_activity()
+            brain.research.reset_context()
             stimulus = set().union(*(patterns[index] for index in indices))
-            brain.lattice.tick(stimulus, learning=True)
+            brain.research.tick(stimulus, learn=True)
             for _ in range(idle_ticks):
-                brain.lattice.tick()
+                brain.research.tick()
 
 
 def probe(brain, pattern, groups):
     copy = deepcopy(brain)
-    copy.lattice.reset_activity()
-    copy.lattice.reset_context()
-    copy.lattice.tick(set(pattern))
+    copy.research.reset_activity()
+    copy.research.reset_context()
+    copy.research.tick(set(pattern))
     result = set()
     for _ in range(5):
-        result.update(copy.lattice.tick())
+        result.update(copy.research.tick())
     return tuple(index for index, group in enumerate(groups) if group <= result)
 
 
@@ -51,9 +53,9 @@ def run(seed, mode, repeats):
     cut = deepcopy(paired)
     for source in patterns[1]:
         for target in patterns[2]:
-            cut.lattice.nodes[source].links.pop(target, None)
+            cut.research.remove_link(source, target)
     return {
-        "seed": seed, "mode": mode, "nodes": len(brain.lattice.nodes),
+        "seed": seed, "mode": mode, "nodes": len(brain.research.nodes),
         "untrained_A": probe(brain, patterns[0], patterns),
         "unpaired_A": probe(unpaired, patterns[0], patterns),
         "AB_only_A": probe(first_pair, patterns[0], patterns),

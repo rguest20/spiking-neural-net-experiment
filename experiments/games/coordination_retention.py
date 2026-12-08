@@ -7,7 +7,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from random import Random
 
-from brain.cooperative import EXPLORATION_MODES, PLASTICITY_MODES
+from brain.options import EXPLORATION_MODES, PLASTICITY_MODES
 
 from .playground import ENTRIES, SIGNALS, STATIONS, Channel, Config
 from .playground_report import game
@@ -60,7 +60,7 @@ def immediate_actions(simulator, cues, exchange, informed):
 
 def trial(simulator, example, mapping=ORIGINAL, *, choose_actions=immediate_actions):
     for brain in simulator.agents:
-        brain.lattice.reset_activity()
+        brain.reset_activity()
     cues = example.observations()
     exchange, _, _ = simulator._converse(cues, AWAKE)
     choices = choose_actions(simulator, cues, exchange, example.informed)
@@ -125,7 +125,7 @@ def scores(examples, results, reference=None):
 def replay_partner(brain, agent, example, exchange, *, seed, substitutions=False):
     """Hold a partner's transmitted pulses fixed during a frozen readout probe."""
     brain.rng.seed(seed)
-    brain.lattice.reset_activity()
+    brain.reset_activity()
     cue = example.observations()[agent]
     emissions = []
     heard = None
@@ -141,7 +141,7 @@ def replay_partner(brain, agent, example, exchange, *, seed, substitutions=False
     rand = brain.rng.getstate()
     for token in (None, "0", "1", "2", "3"):
         brain.rng.setstate(rand)
-        brain.lattice.reset_activity()
+        brain.reset_activity()
         for pulse in earlier:
             brain.sense(cue | ({pulse} if pulse else set()), SIGNALS, learn=False)
         final = f"heard:{token}" if token is not None else None
@@ -170,25 +170,34 @@ def compare_roles(reference, current, examples, transcripts, seed):
     return counts
 
 
-def relay_contacts(brain, key):
-    receptor = brain.receptors.get(key)
+def receptor_relay(brain, key):
+    receptor = brain.research.state.receptors.get(key)
     if receptor is None:
-        return {}
-    relay, = brain.lattice.nodes[receptor].neighbours
-    return brain.lattice.nodes[relay].links
+        return None
+    relay, = brain.research.nodes[receptor].neighbours
+    return relay
+
+
+def relay_contacts(brain, key):
+    """Read-only views of the contacts leaving the relay behind a receptor channel."""
+    relay = receptor_relay(brain, key)
+    return {} if relay is None else brain.research.nodes[relay].links
 
 
 def with_original_inhibition(reference, current):
     """Intervene on frozen copies, leaving the learned excitatory weights intact."""
     restored = deepcopy(current)
     for old, recent in zip(reference, restored, strict=True):
-        recent.motor_bias.update(old.motor_bias)
-        if not recent.local_homeostasis:
+        for motor, bias in old.research.state.motor_bias.items():
+            recent.research.set_motor_bias(motor, bias)
+        if recent.exploration_mode != "local-homeostatic":
             continue
-        for key in recent.receptors:
+        for key in recent.research.state.receptors:
             old_links = relay_contacts(old, key)
-            for target, link in relay_contacts(recent, key).items():
-                link.motor_inhibition = old_links[target].motor_inhibition if target in old_links else 0.0
+            relay = receptor_relay(recent, key)
+            for target in relay_contacts(recent, key):
+                inhibition = old_links[target].motor_inhibition if target in old_links else 0.0
+                recent.research.set_link(relay, target, motor_inhibition=inhibition)
     return restored
 
 
@@ -197,11 +206,13 @@ def with_original_shared_excitation(reference, current, room_cues):
     room_specific = public_marks(False, room_cues) ^ public_marks(True, room_cues)
     restored = deepcopy(current)
     for old, recent in zip(reference, restored, strict=True):
-        for key in recent.receptors:
+        for key in recent.research.state.receptors:
             if room_specific.isdisjoint(key[1]):
                 old_links = relay_contacts(old, key)
-                for target, link in relay_contacts(recent, key).items():
-                    link.weight = old_links[target].weight if target in old_links else 0.0
+                relay = receptor_relay(recent, key)
+                for target in relay_contacts(recent, key):
+                    weight = old_links[target].weight if target in old_links else 0.0
+                    recent.research.set_link(relay, target, weight=weight)
     return restored
 
 

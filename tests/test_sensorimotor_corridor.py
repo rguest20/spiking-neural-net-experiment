@@ -1,8 +1,8 @@
 import random
 import unittest
-from copy import deepcopy
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain
+from brain.diagnostics import snapshot
 from experiments import sensorimotor_corridor as corridor
 
 
@@ -53,18 +53,18 @@ class SensorimotorCorridorTests(unittest.TestCase):
 
     def test_brain_factory_and_frozen_probe_use_the_shared_brain(self):
         brain = corridor.make_brain(seed=17)
-        self.assertIsInstance(brain, SpikingBrain)
-        self.assertIn(corridor.ACTIONS, brain.controllers)
+        self.assertIsInstance(brain, RustSpikingBrain)
+        self.assertIn(corridor.ACTIONS, brain.menus)
         brain.choose({"observation:2"}, corridor.ACTIONS, learn=True)
         brain.feedback(0.0, terminal=False)
-        nodes_before_probe = deepcopy(brain.lattice.nodes)
+        state_before_probe = snapshot(brain)
         rng_state_before_probe = brain.rng.getstate()
 
         score = corridor.evaluate(brain, random.Random(23))
 
         self.assertGreaterEqual(score, 0)
         self.assertLessEqual(score, corridor.PROBES)
-        self.assertEqual(brain.lattice.nodes, nodes_before_probe)
+        self.assertEqual(snapshot(brain), state_before_probe)
         self.assertEqual(brain.rng.getstate(), rng_state_before_probe)
 
 

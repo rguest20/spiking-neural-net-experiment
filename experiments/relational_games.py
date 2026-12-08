@@ -5,7 +5,7 @@ import random
 from copy import deepcopy
 from itertools import combinations, product
 
-from brain import SpikingBrain, create_brain
+from brain import RustSpikingBrain, create_brain
 from rule_crossing.neural import channels
 from rule_crossing.simulator import Crossing, GATES
 from rule_crossing.types import Party
@@ -49,7 +49,7 @@ def delayed_pools(seed: int) -> tuple[list[Pair], list[Pair]]:
 
 
 def paired_score(
-    brain: SpikingBrain, world: Crossing, parties: list[Party], game: str, *, reverse_rule: bool = False,
+    brain: RustSpikingBrain, world: Crossing, parties: list[Party], game: str, *, reverse_rule: bool = False,
     swap: bool = False, probe_seed: int | None = None,
 ) -> int:
     correct = 0
@@ -100,7 +100,7 @@ def shared_first_sensitivity(brain, delay, seed):
     return changes
 
 
-def run_paired(game: str, seed: int, episodes: int, *, brain: SpikingBrain | None = None) -> list[str]:
+def run_paired(game: str, seed: int, episodes: int, *, brain: RustSpikingBrain | None = None) -> list[str]:
     world = Crossing(6, "relational-xor", seed)
     practice, held_out = paired_pools(world, game)
     learner = brain if brain is not None else create_brain((GATES,), seed + 1000, recurrent_context=True)
@@ -137,7 +137,7 @@ def run_paired(game: str, seed: int, episodes: int, *, brain: SpikingBrain | Non
     return lines
 
 
-def run_delayed(seed: int, episodes: int, delay: int, *, brain: SpikingBrain | None = None) -> list[str]:
+def run_delayed(seed: int, episodes: int, delay: int, *, brain: RustSpikingBrain | None = None) -> list[str]:
     practice, held_out = delayed_pools(seed)
     if brain is None:
         brain = create_brain((GATES,), seed + 1000, recurrent_context=True)

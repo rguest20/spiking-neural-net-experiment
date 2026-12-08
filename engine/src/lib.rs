@@ -19,9 +19,9 @@ mod research;
 
 #[cfg(feature = "python")]
 mod python {
-    use pyo3::exceptions::{PyKeyError, PyRuntimeError, PyValueError};
+    use pyo3::exceptions::{PyKeyError, PyValueError};
     use pyo3::prelude::*;
-    use pyo3::types::{PyDict, PyTuple};
+    use pyo3::types::{PyDict, PyList, PyTuple};
 
     use std::collections::HashMap;
 
@@ -32,7 +32,7 @@ mod python {
 
     impl From<EngineError> for PyErr {
         fn from(error: EngineError) -> PyErr {
-            PyRuntimeError::new_err(error.0)
+            PyValueError::new_err(error.0)
         }
     }
 
@@ -475,6 +475,28 @@ mod python {
         fn r_mark_dirty(&mut self, source: (i32, i32), target: (i32, i32)) -> PyResult<()> {
             let e = (r::id_of(&self.brain, source)?, r::id_of(&self.brain, target)?);
             self.brain.dirty_insert(e);
+            Ok(())
+        }
+
+        /// Start (or stop and return) read-only per-tick propagation recording.
+        fn r_record_ticks<'py>(&mut self, py: Python<'py>, enable: bool) -> PyResult<Option<Bound<'py, PyList>>> {
+            if enable {
+                self.brain.lattice.tick_log = Some(Vec::new());
+                return Ok(None);
+            }
+            let rows = r::tick_log(py, &self.brain)?;
+            self.brain.lattice.tick_log = None;
+            Ok(Some(rows))
+        }
+
+        fn r_set_counters(&mut self, fields: &Bound<'_, PyDict>) -> PyResult<()> {
+            for (key, value) in fields.iter() {
+                let key: String = key.extract()?;
+                match key.as_str() {
+                    "decisions" => self.brain.decisions = value.extract()?,
+                    _ => return Err(PyValueError::new_err(format!("counter {key:?} cannot be set"))),
+                }
+            }
             Ok(())
         }
 

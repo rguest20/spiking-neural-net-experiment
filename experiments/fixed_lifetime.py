@@ -7,7 +7,7 @@ from random import Random
 from time import perf_counter
 import tracemalloc
 
-from brain.lattice import CONTEXT_MODES
+from brain.options import CONTEXT_MODES
 from experiments.fixed_sensory_budget import FixedSensoryBrain
 from experiments.games import context_doors, dungeon, foraging, inspection, signaling
 from rule_crossing.neural import channels, play
@@ -43,7 +43,7 @@ def run(seed, mode, crossing_trials, signal_trials, dungeon_episodes, inspection
     brain = FixedSensoryBrain(MENUS, seed + 1000, channels=CHANNELS, plasticity="aversive",
                               exploration="leaky-homeostatic", context_mode=mode,
                               recurrent_context=recurrent_context)
-    nodes = len(brain.lattice.nodes)
+    nodes = len(brain.research.nodes)
     if nodes > MAX_NODES:
         raise AssertionError("initial lattice exceeds the fixed budget")
     crossing = {"before": crossing_score(brain, seed),
@@ -76,7 +76,7 @@ def run(seed, mode, crossing_trials, signal_trials, dungeon_episodes, inspection
     forage_after_doors = foraging.frozen_shared(brain, 5, forage_seed + 3000)
     signal_after_doors = signaling.frozen_shared(brain, revised, signal_seed + 3000)
     dungeon_after_doors = dungeon.frozen_shared(brain, dungeon_seed + 3000, "red")
-    if len(brain.lattice.nodes) != nodes:
+    if len(brain.research.nodes) != nodes:
         raise AssertionError("the fixed-size lattice grew during the lifetime")
     elapsed = perf_counter() - start
     _, peak = tracemalloc.get_traced_memory()

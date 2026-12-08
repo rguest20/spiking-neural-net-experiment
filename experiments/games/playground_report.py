@@ -5,7 +5,8 @@ from copy import deepcopy
 from dataclasses import replace
 from . import prisoners_choice
 
-from .playground import ACTIVITIES, CONDITIONS, ENTRIES, SIGNALS, STATIONS, Channel, Playground, Rules, World, pair
+from .playground import (ACTIVITIES, CONDITIONS, ENTRIES, SIGNALS, STATIONS, Channel, Playground, Rules, World, pair,
+                         random_action)
 
 
 RECOVERY_WINDOW = 200
@@ -173,7 +174,7 @@ def _prisoners_trials(seed, config, rules, agents, mode, *, random_policy=False,
     turns = []
     for _ in range(12):
         for brain in probe.agents:
-            brain.lattice.reset_activity()
+            brain.reset_activity()
         for _ in range(prisoners_choice.ROUNDS):
             turns.append(probe._activity(prisoners_choice.STATION, len(turns), (False, False), (False, False),
                                          persistent=False))
@@ -213,6 +214,14 @@ def prisoners_interventions(seed, config, rules, agents, *, random_policy=False)
     return lines
 
 
+def _network_summary(brain):
+    nodes = brain.research.nodes.values()
+    receptors = brain.research.state.receptors
+    plastic = sum(link.plastic for node in nodes for link in node.links.values())
+    grown = len(set(receptors.values())) - len({receptors[menu, ()] for menu in range(len(brain.menus))})
+    return f"{len(nodes)} cells, {plastic} live plastic synapses, {grown}"
+
+
 def details(turns, agents):
     result = score(turns)
     grove = result["grove"]
@@ -234,10 +243,7 @@ def details(turns, agents):
         f"quiet {result['quiet']}; fixed directional leadership is not identifiable from these synchronous choices",
     )
     neural = tuple(
-        f"{name}: {len(brain.lattice.nodes)} cells, "
-        f"{sum(link.plastic for node in brain.lattice.nodes.values() for link in node.links.values())} live plastic synapses, "
-        f"{len(set(brain.receptors.values())) - len({brain.receptors[menu, ()] for menu in brain.controllers})} "
-        f"sensory pathways grown, 0 pruned synapses, "
+        f"{name}: {_network_summary(brain)} sensory pathways grown, 0 pruned synapses, "
         f"{brain.sleeps} learning sleeps, {brain.consolidations} consolidation updates, "
         f"{brain.reward_updates} reward updates"
         + (f", local curiosity mean {brain.curiosity_total / brain.curiosity_outcomes:.4f} "
@@ -251,13 +257,13 @@ def _frozen_choice(brain, cue, menu, *, rng_state=None, random_policy=False):
     if rng_state is not None:
         brain.rng.setstate(rng_state)
     if random_policy:
-        return brain.rng.choice(menu), False, False
+        return random_action(brain, menu), False, False
     action = brain.choose(cue, menu, learn=False)
     return action, brain.last_tied, brain.last_quiet
 
 
 def _probe_stream(brain, base, menu, stream, rng_state, random_policy):
-    brain.lattice.reset_activity()
+    brain.reset_activity()
     for pulse in stream[:-1]:
         brain.sense(base | ({pulse} if pulse else set()), SIGNALS, learn=False)
     cue = base | ({stream[-1]} if stream and stream[-1] else set())
@@ -288,7 +294,7 @@ def balanced(seed, agents, config, rules, *, season=True, mode="normal", random_
             for _ in range(PROBES_PER_STATE):
                 trial = world.trial(station, state)
                 for brain in learners:
-                    brain.lattice.reset_activity()
+                    brain.reset_activity()
                 bases = trial.cues()
                 conversation, ties, quiet_outputs = probe._converse(bases, (False, False), informed=informed)
                 starting_rngs = tuple(brain.rng.getstate() for brain in learners)
@@ -412,7 +418,7 @@ def lobby_intervention(seed, agents, turns, *, random_policy=False, limit=48, en
             decisions = set()
             for token in (*range(4), None):
                 pulse = {f"heard:{token}"} if token is not None else set()
-                brain.lattice.reset_activity()
+                brain.reset_activity()
                 action = _frozen_choice(brain, base | pulse, entries, rng_state=start,
                                         random_policy=random_policy)[0]
                 replies.setdefault((i, token), Counter())[action] += 1
@@ -482,7 +488,7 @@ def spotlight_probe(seed, config, rules, agents, mode, *, random_policy=False):
     for number in range(96):
         sim.world.leave_station()
         for brain in sim.agents:
-            brain.lattice.reset_activity()
+            brain.reset_activity()
         turns.append(sim._lobby(number, awake, awake))
     result = score(turns)
     total = result["spotlight_offers"]

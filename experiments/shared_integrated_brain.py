@@ -3,7 +3,8 @@
 import random
 from copy import deepcopy
 
-from brain import SpikingBrain
+from brain import create_brain
+from brain.diagnostics import size
 from experiments.integrated_brain import MASKS, NEW, OLD, PIXELS
 from experiments.shared_selective_memory import ACTIONS, episode
 
@@ -51,9 +52,9 @@ def run(seed, warmup, episodes):
         raise ValueError("warmup must be positive and episodes at least two")
     results = {}
     for recurrent in (False, True):
-        brain = SpikingBrain((ACTIONS, SIGN_ACTIONS), seed + 1000,
+        brain = create_brain((ACTIONS, SIGN_ACTIONS), seed + 1000,
                              plasticity="aversive", recurrent_context=recurrent)
-        initial_nodes = len(brain.lattice.nodes)
+        initial_nodes = size(brain)[0]
         rng = random.Random(seed + 100)
         useful = seed % 2
         before = measure(brain, useful, seed + 2000)
@@ -80,7 +81,7 @@ def run(seed, warmup, episodes):
         after = measure(brain, useful, seed + 2000)
         reset = measure(brain, useful, seed + 2000, reset=True)
         results["recurrent" if recurrent else "baseline"] = {
-            "initial_nodes": initial_nodes, "nodes": len(brain.lattice.nodes),
+            "initial_nodes": initial_nodes, "nodes": size(brain)[0],
             "before": before, "random": random_baseline,
             "after_old": after_old, "after_new": after, "context_reset": reset,
         }

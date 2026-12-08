@@ -1,42 +1,22 @@
-"""Reusable lattice models.
+"""The Spikebrain shared spiking brain.
 
-``create_brain`` is the default way to build a brain. It uses the Rust engine
-when the ``spikebrain_engine`` extension is built and otherwise falls back to
-the Python reference. ``engine="python"`` or ``SPIKEBRAIN_ENGINE=python``
-selects the reference explicitly; ``SpikingBrain`` is the Python reference
-class, kept for parity checks and for studies that inspect reference internals.
+Neural state and learning live in the Rust engine (``engine/``, module
+``spikebrain_engine``). Python environments talk to a brain only through
+observations, action groups, elapsed time and outcomes. ``brain.research``
+holds read-only instrumentation and explicit scientific interventions, and
+``brain.diagnostics`` holds engine-neutral read-only helpers.
 """
 
-import os
-
 from .engine import RustSpikingBrain, available as rust_available
-from .lattice import SpikingLattice, SpikingNode, Synapse
-from .motor import MotorController
-from .spiking_brain import SpikingBrain
 
-ENGINES = ("rust", "python")
+ENGINES = ("rust",)
 
 
-def default_engine() -> str:
-    requested = os.environ.get("SPIKEBRAIN_ENGINE", "").strip().lower()
-    if requested:
-        if requested not in ENGINES:
-            raise ValueError(f"SPIKEBRAIN_ENGINE must be one of {ENGINES}")
-        return requested
-    return "rust" if rust_available() else "python"
+def create_brain(menus, seed, *, engine: str = "rust", **options) -> RustSpikingBrain:
+    """Build a shared spiking brain."""
+    if engine not in ENGINES:
+        raise ValueError(f"engine must be one of {ENGINES}")
+    return RustSpikingBrain(menus, seed, **options)
 
 
-def create_brain(menus, seed, *, engine: str | None = None, **options):
-    """Build a shared spiking brain on the selected engine (Rust by default)."""
-    engine = default_engine() if engine is None else engine
-    if engine == "rust":
-        return RustSpikingBrain(menus, seed, **options)
-    if engine == "python":
-        return SpikingBrain(menus, seed, **options)
-    raise ValueError(f"engine must be one of {ENGINES}")
-
-
-__all__ = [
-    "SpikingLattice", "SpikingNode", "Synapse", "MotorController", "SpikingBrain",
-    "RustSpikingBrain", "create_brain", "default_engine", "rust_available",
-]
+__all__ = ["RustSpikingBrain", "create_brain", "rust_available"]

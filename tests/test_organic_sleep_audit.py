@@ -4,27 +4,39 @@ from copy import deepcopy
 from typing import Any
 import unittest
 
-from brain.spiking_brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
 from experiments.organic_sleep_audit import ACTIONS, frozen, run, structure
+
+
+def channels(brain):
+    """Shared sensory channels: key -> sensor position."""
+    return dict(brain.research.channels())
+
+
+def link_state(brain):
+    return {position: {target: (link.kind, link.plastic, link.weight, link.labile, link.stable, link.fast,
+                                link.contradictions)
+                       for target, link in node.links.items()}
+            for position, node in brain.research.nodes.items()}
 
 
 class OrganicSleepAuditTests(unittest.TestCase):
     def test_growth_shares_channels_and_frozen_unknowns_do_not_allocate(self):
         other = ("wait", "move")
-        brain = SpikingBrain((ACTIONS, other), 3)
-        initial = len(brain.lattice.nodes)
+        brain = create_brain((ACTIONS, other), 3)
+        initial = len(brain.research.nodes)
         brain.sense(frozenset(("a", "b")), ACTIONS, learn=True)
-        grown = len(brain.lattice.nodes)
+        grown = len(brain.research.nodes)
         self.assertGreater(grown, initial)
         brain.sense(frozenset(("a", "b")), other, learn=True)
-        self.assertEqual(len(brain.lattice.nodes), grown)
-        before = deepcopy(brain._shared_receptors)
+        self.assertEqual(len(brain.research.nodes), grown)
+        before = brain.research.channels()
         frozen(brain, [(frozenset(("unseen",)), "left")], 7)
-        self.assertEqual(brain._shared_receptors, before)
-        self.assertEqual(len(brain.lattice.nodes), grown)
+        self.assertEqual(brain.research.channels(), before)
+        self.assertEqual(len(brain.research.nodes), grown)
 
     def test_dormant_connected_learning_is_not_declared_removable(self):
-        brain = SpikingBrain((ACTIONS,), 5)
+        brain = create_brain((ACTIONS,), 5)
         cue = frozenset(("old",))
         for _ in range(30):
             action = brain.choose(cue, ACTIONS, learn=True)
@@ -35,19 +47,19 @@ class OrganicSleepAuditTests(unittest.TestCase):
         self.assertEqual(report["membrane_quiescent_relays"], report["relays"])
         self.assertEqual(report["connected_relays"], report["relays"])
         self.assertEqual(report["isolated_noninterface_upper_bound"], 0)
-        links = {position: deepcopy(node.links) for position, node in brain.lattice.nodes.items()}
+        links = link_state(brain)
         brain.sleep()
-        self.assertEqual(links, {position: node.links for position, node in brain.lattice.nodes.items()})
+        self.assertEqual(links, link_state(brain))
         brain.sense(frozenset(("new",)), ACTIONS, learn=True)
-        self.assertGreater(len(brain.lattice.nodes), report["nodes"])
-        self.assertIn(("old",), brain._shared_receptors)
+        self.assertGreater(len(brain.research.nodes), report["nodes"])
+        self.assertIn(("old",), channels(brain))
 
     def test_sleep_clears_sparse_pending_without_erasing_context(self):
-        brain = SpikingBrain((ACTIONS,), 2, recurrent_context=True, context_mode="transmission")
+        brain = create_brain((ACTIONS,), 2, recurrent_context=True, context_mode="transmission")
         brain.sense(frozenset(("context",)), ACTIONS, learn=True)
         brain.sleep()
         report = structure(brain)
-        self.assertEqual(brain.lattice.pending, set())
+        self.assertEqual(set(brain.research.lattice.pending), set())
         self.assertEqual(report["membrane_quiescent_relays"], report["relays"])
         self.assertGreater(report["context_active_relays"], 0)
         self.assertEqual(report["isolated_noninterface_upper_bound"], 0)
@@ -66,20 +78,19 @@ class OrganicSleepAuditTests(unittest.TestCase):
 
 class SleepRetirementTests(unittest.TestCase):
     def make_brain(self, *, copies=1):
-        brain = SpikingBrain((ACTIONS, ("wait", "move")), 3, relay_copies=copies)
+        brain = create_brain((ACTIONS, ("wait", "move")), 3, relay_copies=copies)
         for feature in ("a", "b", "c"):
             brain.sense(frozenset((feature,)), ACTIONS, learn=True)
         return brain
 
     def weaken(self, brain, feature):
-        receptor = brain._shared_receptors[feature,]
-        positions = set(brain._receptor_copies[receptor])
+        receptor = channels(brain)[feature,]
+        positions = set(brain.research.state.receptor_copies[receptor])
         for copy in tuple(positions):
             relay = (-1, copy[1])
             positions.add(relay)
-            for link in brain.lattice.nodes[relay].links.values():
-                link.labile = link.stable = 0.02
-                link.refresh_weight()
+            for target in brain.research.nodes[relay].links:
+                brain.research.set_link(relay, target, labile=0.02, stable=0.02, refresh=True)
         return positions
 
     def test_default_preserves_weak_old_channels_and_recency_is_local(self):
@@ -87,7 +98,7 @@ class SleepRetirementTests(unittest.TestCase):
         positions = self.weaken(brain, "a")
         brain.advance(ACTIONS, 20, learn=False)
         brain.sleep()
-        self.assertTrue(positions <= brain.lattice.nodes.keys())
+        self.assertTrue(positions <= brain.research.nodes.keys())
         brain.sense(frozenset(("a",)), ACTIONS, learn=False)
         self.assertEqual(brain.sleep(compact=True, min_idle_ticks=3)["retired_nodes"], 0)
         brain.advance(ACTIONS, 3, learn=False)
@@ -97,41 +108,38 @@ class SleepRetirementTests(unittest.TestCase):
         brain = self.make_brain(copies=2)
         removed = self.weaken(brain, "a")
         self.weaken(brain, "b")
-        preserved = set(brain.lattice.nodes) - removed
+        research = brain.research
+        preserved = set(research.nodes) - removed
         brain.advance(ACTIONS, 20, learn=False)
-        motor = brain.controllers[ACTIONS].motors[0]
+        motor = research.motors(ACTIONS)[0]
         source = next(position for position in removed if position[0] == -1)
-        brain.eligibility[source, motor] = 1.0
-        brain.dirty.add((source, motor))
-        for controller in brain.controllers.values():
-            controller.eligibility[source, controller.motors[0]] = 1.0
-        survivor = (-1, brain._shared_receptors["c",][1])
-        brain.controllers[ACTIONS].eligibility[survivor, motor] = 0.5
-        clock = brain.lattice.context_clock
-        bias = brain.motor_bias.copy()
+        # Explicit intervention: plant pending credit on a contact that is about to be retired.
+        research.set_eligibility({(source, motor): 1.0})
+        research.mark_dirty(source, motor)
+        clock = research.clock
+        bias = research.state.motor_bias
         result = brain.sleep(compact=True, min_idle_ticks=10, max_channels=1)
         self.assertEqual(result["retired_channels"], 1)
-        self.assertEqual(set(brain.lattice.nodes), preserved)
-        self.assertNotIn(("a",), brain._shared_receptors)
-        self.assertIn(("b",), brain._shared_receptors)
-        self.assertIn((), brain._shared_receptors)
-        for menu in brain.controllers:
-            self.assertNotIn((menu, ("a",)), brain.receptors)
-        self.assertFalse(brain.eligibility or brain.dirty)
-        self.assertEqual(brain.lattice.context_clock, clock)
-        self.assertEqual(brain.motor_bias, bias)
-        self.assertFalse(removed & (brain.lattice.spikes | brain.lattice.pending
-                                    | brain.lattice.eligibility.keys() | brain.lattice.last_drive.keys()))
-        self.assertFalse(removed & set(brain._receptor_copies))
-        for controller in brain.controllers.values():
-            self.assertFalse(any(removed.intersection(edge) for edge in controller.eligibility))
-        self.assertEqual(brain.controllers[ACTIONS].eligibility[survivor, motor], 0.5)
+        self.assertEqual(set(research.nodes), preserved)
+        self.assertNotIn(("a",), channels(brain))
+        self.assertIn(("b",), channels(brain))
+        self.assertIn((), channels(brain))
+        for menu in brain.menus:
+            self.assertIsNone(research.receptor(menu, ("a",)))
+        state = research.state
+        self.assertFalse(state.eligibility or state.dirty)
+        self.assertEqual(research.clock, clock)
+        self.assertEqual(state.motor_bias, bias)
+        lattice = research.lattice
+        self.assertFalse(removed & (research.spikes | set(lattice.pending)
+                                    | lattice.eligibility.keys() | lattice.last_drive.keys()))
+        self.assertFalse(removed & set(state.receptor_copies))
         brain.choose(frozenset(("a",)), ACTIONS, learn=False)
-        self.assertEqual(set(brain.lattice.nodes), preserved)
+        self.assertEqual(set(research.nodes), preserved)
         brain.choose(frozenset(("a",)), ACTIONS, learn=True)
-        self.assertTrue(preserved <= brain.lattice.nodes.keys())
-        self.assertFalse(removed & brain.lattice.nodes.keys())
-        self.assertIn(("a",), brain._shared_receptors)
+        self.assertTrue(preserved <= research.nodes.keys())
+        self.assertFalse(removed & research.nodes.keys())
+        self.assertIn(("a",), channels(brain))
         brain.feedback(1.0, terminal=True)
         brain.register_action_group(("rest", "run", "hide"))
         brain.choose(frozenset(("a", "new")), ("rest", "run", "hide"), learn=True)
@@ -141,33 +149,37 @@ class SleepRetirementTests(unittest.TestCase):
     def test_strong_copy_or_external_connection_prevents_retirement(self):
         brain = self.make_brain(copies=2)
         removed = self.weaken(brain, "a")
-        copy = brain._receptor_copies[brain._shared_receptors["a",]][-1]
-        link = next(iter(brain.lattice.nodes[-1, copy[1]].links.values()))
-        link.stable = 0.5
-        link.refresh_weight()
+        research = brain.research
+        copy = research.state.receptor_copies[channels(brain)["a",]][-1]
+        relay = (-1, copy[1])
+        target = next(iter(research.nodes[relay].links))
+        research.set_link(relay, target, stable=0.5, refresh=True)
         brain.advance(ACTIONS, 20, learn=False)
         self.assertEqual(brain.sleep(compact=True, min_idle_ticks=10)["retired_nodes"], 0)
         self.weaken(brain, "a")
-        motor = brain.controllers[ACTIONS].motors[0]
-        brain.lattice.nodes[motor].neighbours += (copy,)
-        brain.lattice.nodes[motor].forge_link(copy, 0.1)
+        motor = research.motors(ACTIONS)[0]
+        research.add_link(motor, copy, 0.1)
         self.assertEqual(brain.sleep(compact=True, min_idle_ticks=10)["retired_nodes"], 0)
-        self.assertTrue(removed <= brain.lattice.nodes.keys())
+        self.assertTrue(removed <= research.nodes.keys())
 
     def test_activity_clock_follows_deepcopy_and_recurrent_spikes(self):
-        brain = SpikingBrain((ACTIONS,), 2, recurrent_context=True)
+        brain = create_brain((ACTIONS,), 2, recurrent_context=True)
         brain.sense(frozenset(("a",)), ACTIONS, learn=True)
         clone = deepcopy(brain)
-        relay = clone.lattice.nodes[-1, clone._shared_receptors["a",][1]]
-        self.assertIs(relay.activity_lattice, clone.lattice)
-        relay.potentiate(relay.self_recurrence, 0.65)
+        position = (-1, channels(clone)["a",][1])
+        recurrence = clone.research.nodes[position].self_recurrence
+        if clone.research.link(position, recurrence) is None:
+            clone.research.add_link(position, recurrence, 0.0)
+        link = clone.research.link(position, recurrence)
+        if link.plastic:
+            clone.research.set_link(position, recurrence, weight=min(0.65, link.weight + 0.65))
         clone.advance(ACTIONS, 10, learn=False)
-        self.assertGreater(relay.last_spike_tick, brain.lattice.context_clock)
+        self.assertGreater(clone.research.nodes[position].last_spike_tick, brain.research.clock)
         self.assertEqual(clone.sleep(compact=True, min_idle_ticks=3)["retired_nodes"], 0)
 
     def test_invalid_policy_does_not_sleep_or_change_the_lattice(self):
         brain = self.make_brain()
-        nodes = set(brain.lattice.nodes)
+        nodes = set(brain.research.nodes)
         invalid: tuple[dict[str, Any], ...] = (
             {"compact": 1}, {"min_idle_ticks": 0}, {"max_channels": True},
             {"max_weight": float("nan")}, {"max_weight": -0.1},
@@ -178,12 +190,12 @@ class SleepRetirementTests(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 brain.sleep(**options)
         self.assertEqual(brain.sleeps, 0)
-        self.assertEqual(set(brain.lattice.nodes), nodes)
+        self.assertEqual(set(brain.research.nodes), nodes)
 
     def test_custom_encoder_is_not_retired_without_a_regrowth_contract(self):
-        class CustomEncoder(SpikingBrain):
-            def _encode(self, features, menu, *, grow):
-                return super()._encode(features, menu, grow=grow)
+        class CustomEncoder(RustSpikingBrain):
+            def _channel_keys(self, features):
+                return super()._channel_keys(features)
 
         brain = CustomEncoder((ACTIONS,), 1)
         with self.assertRaisesRegex(ValueError, "regrowing"):

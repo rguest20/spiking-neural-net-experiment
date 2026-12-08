@@ -1,16 +1,13 @@
 """Observational traces for frozen shared-brain decisions."""
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain
+from brain.diagnostics import last_motor_drive
 
 
-def decision_trace(brain: SpikingBrain, menu: tuple[str, ...], cue: frozenset[str],
+def decision_trace(brain: RustSpikingBrain, menu: tuple[str, ...], cue: frozenset[str],
                    action: str | None, *, random_policy: bool) -> dict:
     record = {"observation": sorted(cue), "action": action}
     if not random_policy:
-        motors = brain.controllers[menu].motors
-        record["net_motor_drive"] = {
-            name: brain.lattice.last_drive.get(motor, 0.0)
-            for name, motor in zip(menu, motors, strict=True)
-        }
+        record["net_motor_drive"] = last_motor_drive(brain, menu)
         record["relay_drive_tied"] = brain.last_tied
     return record

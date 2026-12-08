@@ -3,7 +3,8 @@
 import random
 from copy import deepcopy
 
-from brain import SpikingBrain
+from brain import create_brain
+from brain.diagnostics import size
 from experiments.shared_selective_memory import ACTIONS, episode
 
 
@@ -21,9 +22,9 @@ def run(seed, episodes):
         raise ValueError("episodes must be positive")
     results = {}
     for recurrent in (False, True):
-        brain = SpikingBrain((ACTIONS,), seed + 1000,
+        brain = create_brain((ACTIONS,), seed + 1000,
                              plasticity="aversive", recurrent_context=recurrent)
-        initial_nodes = len(brain.lattice.nodes)
+        initial_nodes = size(brain)[0]
         before = probe(brain, seed + 2000)
         baseline = probe(brain, seed + 2000, random_policy=True)
         rng = random.Random(seed + 100)
@@ -35,7 +36,7 @@ def run(seed, episodes):
         after = probe(brain, seed + 2000)
         reset = probe(brain, seed + 2000, reset=True)
         results["recurrent" if recurrent else "baseline"] = {
-            "initial_nodes": initial_nodes, "nodes": len(brain.lattice.nodes),
+            "initial_nodes": initial_nodes, "nodes": size(brain)[0],
             "before": before, "random": baseline, "after": after, "context_reset": reset,
         }
     return {"seed": seed, "episodes": episodes, "probe_trials": 100, "results": results}

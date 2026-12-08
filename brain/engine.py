@@ -29,7 +29,12 @@ def available() -> bool:
 
 
 def _real(value) -> bool:
-    return not isinstance(value, bool) and isinstance(value, Real) and isfinite(value)
+    if isinstance(value, bool) or not isinstance(value, Real):
+        return False
+    try:
+        return isfinite(value)
+    except OverflowError:
+        return False
 
 
 def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, associative=False, systems=(),

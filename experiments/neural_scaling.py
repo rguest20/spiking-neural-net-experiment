@@ -1,6 +1,7 @@
 """Measure CPU simulation cost; sensory growth uses ordinary observations.
 
-The Python reference and the Rust engine run the same workload (``--engine``).
+Python-reference measurements on the same workload are recorded in
+RUST_MIGRATION_CHECKLIST.md.
 """
 
 import argparse
@@ -10,10 +11,9 @@ import sys
 import time
 import tracemalloc
 
-from brain import SpikingBrain
-from brain.developing import SYSTEMS
+from brain import create_brain
 from brain.diagnostics import size
-from brain.engine import RustSpikingBrain
+from brain.options import SYSTEMS
 
 
 MENU = ("left", "right")
@@ -25,14 +25,13 @@ def _max_rss_mib() -> float:
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * scale / 1024 ** 2
 
 
-def measure(features: int, ticks: int, condition: str, seed: int = 17, engine: str = "python") -> dict:
-    if features < 1 or ticks < 1 or condition not in ("baseline", "full") or engine not in ("python", "rust"):
-        raise ValueError("positive features/ticks, baseline/full condition and python/rust engine are required")
+def measure(features: int, ticks: int, condition: str, seed: int = 17) -> dict:
+    if features < 1 or ticks < 1 or condition not in ("baseline", "full"):
+        raise ValueError("positive features/ticks and baseline/full condition are required")
     tracemalloc.start()
     rss_before = _max_rss_mib()
     started = time.perf_counter()
-    factory = SpikingBrain if engine == "python" else RustSpikingBrain
-    brain = factory((MENU,), seed, associative=True, systems=SYSTEMS if condition == "full" else ())
+    brain = create_brain((MENU,), seed, associative=True, systems=SYSTEMS if condition == "full" else ())
     for first in range(0, features, 16):
         brain.sense(frozenset(f"raw:{index}" for index in range(first, min(features, first + 16))),
                     MENU, learn=True)
@@ -50,14 +49,10 @@ def measure(features: int, ticks: int, condition: str, seed: int = 17, engine: s
     started = time.perf_counter()
     brain.advance(MENU, ticks, learn=True)
     idle_seconds = time.perf_counter() - started
-    if engine == "python":
-        prediction = getattr(brain.lattice, "prediction", None)
-        replay_ticks = prediction.replay_ticks if prediction is not None else 0
-    else:
-        replay_ticks = brain.counters()["replay_ticks"]
+    replay_ticks = brain.counters()["replay_ticks"]
     neurons, synapses = size(brain)
     return {
-        "engine": engine, "condition": condition, "seed": seed, "features": features,
+        "condition": condition, "seed": seed, "features": features,
         "neurons": neurons, "synapses": synapses,
         "growth_seconds_instrumented": growth_seconds,
         "allocated_python_mib": allocated / 1024 ** 2,
@@ -78,13 +73,12 @@ def main():
     parser.add_argument("--ticks", type=int, default=256)
     parser.add_argument("--conditions", nargs="+", choices=("baseline", "full"),
                         default=["baseline", "full"])
-    parser.add_argument("--engine", choices=("python", "rust"), default="python")
     args = parser.parse_args()
     if args.ticks < 1 or any(value < 1 for value in args.features):
         parser.error("features and ticks must be positive")
     for condition in args.conditions:
         for features in args.features:
-            print(json.dumps(measure(features, args.ticks, condition, engine=args.engine)), flush=True)
+            print(json.dumps(measure(features, args.ticks, condition)), flush=True)
 
 
 if __name__ == "__main__":

@@ -1,26 +1,36 @@
-"""Compare the Rust brain engine with the Python reference in lockstep.
+"""Check the Rust brain engine against stored Python-reference traces.
+
+The Python reference implementation has been retired. Before it was removed,
+its behaviour on a seeded workload was recorded in
+``tests/data/reference_traces.json.gz``: actions, spike-set digests after every
+operation, and the complete final neural state for representative
+configurations and explicit interventions. This tool replays the same workload
+on the Rust engine and compares.
 
 The workload is a seeded stream of observations, decisions, outcomes, unobserved
 time and sleep. Its hidden reward rule is environment infrastructure only; this
 tool measures engine equivalence, not cognitive performance.
 
-    python -m experiments.engine_parity                  # all configurations
-    python -m experiments.engine_parity --steps 2000 --configs full
-    python -m experiments.engine_parity --record traces.json   # Python reference traces
+    python -m experiments.engine_parity                      # check all stored scenarios
+    python -m experiments.engine_parity --scenarios full     # check selected scenarios
+    python -m experiments.engine_parity --record PATH        # re-record (deliberate behaviour changes only)
 """
 
 import argparse
+import gzip
+import hashlib
 import json
-import time
+from copy import deepcopy
+from pathlib import Path
 from random import Random
 
-from brain import SpikingBrain
-from brain.developing import SYSTEMS
-from brain.diagnostics import python_snapshot
-from brain.engine import RustSpikingBrain, available
+from brain import RustSpikingBrain
+from brain.diagnostics import snapshot
+from brain.options import SYSTEMS
 
 MENUS = (("left", "right", "wait"), ("up", "down"))
 VOCABULARY = tuple(f"f{index}" for index in range(24))
+REFERENCE = Path(__file__).resolve().parent.parent / "tests" / "data" / "reference_traces.json.gz"
 
 # Representative configurations covering every ported subsystem.
 CONFIGS = {
@@ -51,6 +61,7 @@ CONFIGS = {
     "reward-only": {"systems": ("reward",), "bias_credit": False, "inhibitory_readout": False,
                     "sensory_memory": 4, "memory_action_reset": False},
 }
+SEED, STEPS = 29, 160
 
 
 def workload(seed: int, steps: int):
@@ -98,118 +109,160 @@ def apply(brain, operation, last_action):
     return last_action
 
 
-def compare_state(reference: dict, candidate: dict) -> dict:
-    """Structural equality and maximum absolute differences between two snapshots."""
-    result = {"structure": True, "max_weight_diff": 0.0, "max_node_diff": 0.0, "counter_diffs": {}}
-    if reference["nodes"].keys() != candidate["nodes"].keys() or reference["links"].keys() != candidate["links"].keys():
-        result["structure"] = False
-        result["missing_nodes"] = sorted(reference["nodes"].keys() - candidate["nodes"].keys())[:5]
-        result["extra_nodes"] = sorted(candidate["nodes"].keys() - reference["nodes"].keys())[:5]
-        result["missing_links"] = sorted(reference["links"].keys() - candidate["links"].keys())[:5]
-        result["extra_links"] = sorted(candidate["links"].keys() - reference["links"].keys())[:5]
-        return result
-    for position, node in reference["nodes"].items():
-        other = candidate["nodes"][position]
-        if node["kind"] != other["kind"] or node["inhibitory"] != other["inhibitory"]:
-            result["structure"] = False
-            result["kind_mismatch"] = (position, node["kind"], other["kind"])
-            return result
-        for field in ("threshold", "potential", "adaptation", "action_recency", "refractory"):
-            result["max_node_diff"] = max(result["max_node_diff"], abs(node[field] - other[field]))
-    for edge, link in reference["links"].items():
-        other = candidate["links"][edge]
-        if link["kind"] != other["kind"] or link["plastic"] != other["plastic"]:
-            result["structure"] = False
-            result["link_mismatch"] = (edge, link["kind"], other["kind"])
-            return result
-        for field in ("weight", "labile", "stable", "fast", "contradictions"):
-            result["max_weight_diff"] = max(result["max_weight_diff"], abs(link[field] - other[field]))
-    for name, value in reference["counters"].items():
-        if candidate["counters"].get(name) != value:
-            result["counter_diffs"][name] = (value, candidate["counters"].get(name))
-    if reference["eligibility"].keys() != candidate["eligibility"].keys():
-        result["structure"] = False
-        result["eligibility_mismatch"] = True
-    return result
+def _spikes(brain) -> list:
+    return sorted(brain.spikes())
 
 
-def lockstep(config: str, seed: int, steps: int, checkpoint: int = 100) -> dict:
-    options = CONFIGS[config]
-    reference = SpikingBrain(MENUS, seed, **options)
-    candidate = RustSpikingBrain(MENUS, seed, **options)
-    timings = {"python": 0.0, "rust": 0.0}
-    first_action_divergence = first_spike_divergence = None
-    worst = {"max_weight_diff": 0.0, "max_node_diff": 0.0, "structure": True}
-    last = [None, None]
-    choices = 0
-    for index, operation in enumerate(workload(seed, steps)):
-        for slot, brain, name in ((0, reference, "python"), (1, candidate, "rust")):
-            started = time.perf_counter()
-            last[slot] = apply(brain, operation, last[slot])
-            timings[name] += time.perf_counter() - started
-        if operation[0] == "choose":
-            choices += 1
-            if first_action_divergence is None and last[0] != last[1]:
-                first_action_divergence = choices
-        if first_spike_divergence is None and sorted(reference.lattice.spikes) != candidate.spikes():
-            first_spike_divergence = index
-        if operation[0] == "choose" and choices % checkpoint == 0 and first_action_divergence is None:
-            comparison = compare_state(python_snapshot(reference), candidate.snapshot())
-            worst["structure"] &= comparison["structure"]
-            worst["max_weight_diff"] = max(worst["max_weight_diff"], comparison["max_weight_diff"])
-            worst["max_node_diff"] = max(worst["max_node_diff"], comparison["max_node_diff"])
-            if not comparison["structure"] or comparison["counter_diffs"]:
-                worst.setdefault("first_problem", (choices, comparison))
-    final = compare_state(python_snapshot(reference), candidate.snapshot())
+def _digest(spikes) -> str:
+    return hashlib.blake2b(repr(spikes).encode(), digest_size=6).hexdigest()
+
+
+class Recorder:
+    """Run operations on one brain and record actions, spike digests and the final state."""
+
+    def __init__(self, brain):
+        self.brain = brain
+        self.actions: list = []
+        self.spikes: list = []
+        self.last = None
+
+    def run(self, operations):
+        for operation in operations:
+            self.last = apply(self.brain, operation, self.last)
+            if operation[0] == "choose":
+                self.actions.append(self.last)
+            self.spikes.append(_digest(_spikes(self.brain)))
+        return self
+
+    def mark(self, label: str):
+        self.spikes.append(label + ":" + _digest(_spikes(self.brain)))
+
+    def result(self, **extra) -> dict:
+        return {"actions": self.actions, "spikes": self.spikes, "state": encode_state(snapshot(self.brain)), **extra}
+
+
+def encode_state(state: dict) -> dict:
+    """JSON-friendly form of a diagnostics snapshot."""
     return {
-        "config": config, "seed": seed, "decisions": choices,
-        "first_action_divergence": first_action_divergence,
-        "first_spike_divergence_operation": first_spike_divergence,
-        "checkpoint_structure_equal": worst["structure"],
-        "checkpoint_max_weight_diff": worst["max_weight_diff"],
-        "checkpoint_max_node_diff": worst["max_node_diff"],
-        "checkpoint_first_problem": worst.get("first_problem"),
-        "final_structure_equal": final["structure"],
-        "final_max_weight_diff": final["max_weight_diff"],
-        "final_counter_diffs": final["counter_diffs"],
-        "python_seconds": round(timings["python"], 3), "rust_seconds": round(timings["rust"], 3),
-        "speedup": round(timings["python"] / max(timings["rust"], 1e-9), 1),
+        "clock": state["clock"], "spikes": [list(p) for p in state["spikes"]],
+        "nodes": [[list(position), node] for position, node in sorted(state["nodes"].items())],
+        "links": [[list(source), list(target), link] for (source, target), link in sorted(state["links"].items())],
+        "eligibility": sorted([list(source), list(target)] for source, target in state["eligibility"]),
+        "counters": state["counters"],
     }
 
 
-def record(config: str, seed: int, steps: int) -> dict:
-    """Seeded Python reference trace: per-decision actions and spikes plus final state digest."""
-    brain = SpikingBrain(MENUS, seed, **CONFIGS[config])
-    actions, spikes, last = [], [], None
-    for operation in workload(seed, steps):
-        last = apply(brain, operation, last)
-        if operation[0] == "choose":
-            actions.append(last)
-            spikes.append(sorted(brain.lattice.spikes))
-    state = python_snapshot(brain)
-    return {"config": config, "seed": seed, "actions": actions, "spikes": spikes,
-            "neurons": len(state["nodes"]), "synapses": len(state["links"]),
-            "weight_sum": sum(link["weight"] for link in state["links"].values()),
-            "counters": state["counters"]}
+def scenarios(factory) -> dict:
+    """All reference scenarios, each run on a brain made by ``factory(menus, seed, **options)``."""
+    results = {}
+    for name, options in CONFIGS.items():
+        results[name] = Recorder(factory(MENUS, SEED, **options)).run(workload(SEED, STEPS)).result()
+    operations = list(workload(5, 120))
+    cut = len(operations) // 3
+    for config, interventions in (("full", ("ablate_sequences", "ablate_associations", "ablate_context")),
+                                  ("aversive-competitive-context", ("start_episode", "ablate_context",
+                                                                    "reset_action_recency"))):
+        recorder = Recorder(factory(MENUS, 5, **CONFIGS[config])).run(operations[:cut])
+        for intervention in interventions:
+            getattr(recorder.brain, intervention)()
+            recorder.brain.cancel_pending_credit()
+            recorder.mark(intervention)
+        results[f"interventions:{config}"] = recorder.run(operations[cut:]).result()
+    recorder = Recorder(factory(MENUS, 11, **CONFIGS["plain"])).run(workload(11, 90))
+    recorder.brain.advance(MENUS[0], 50, learn=True)
+    report = recorder.brain.sleep(compact=True, min_idle_ticks=20, max_weight=0.65, max_channels=5)
+    recorder.mark("compact")
+    results["compact-sleep"] = recorder.run(workload(12, 40)).result(report=report)
+    original = Recorder(factory(MENUS, 8, **CONFIGS["full"])).run(workload(8, 80))
+    probe = Recorder(deepcopy(original.brain))
+    probe.brain.rng.seed(123)
+    probe.run([("choose", frozenset({"f1", "f9"}), MENUS[0], True)] * 25)
+    results["frozen-probe"] = probe.result(original=encode_state(snapshot(original.brain)))
+    return results
+
+
+def compare_state(reference: dict, candidate: dict, tolerance: float = 1e-12) -> list[str]:
+    """Differences between two encoded states beyond floating point tolerance."""
+    problems = []
+    for key in ("clock", "spikes", "eligibility"):
+        if reference[key] != candidate[key]:
+            problems.append(f"{key} differs")
+    for name, value in reference["counters"].items():
+        if candidate["counters"].get(name) != value:
+            problems.append(f"counter {name}: {value!r} != {candidate['counters'].get(name)!r}")
+    if [n[0] for n in reference["nodes"]] != [n[0] for n in candidate["nodes"]]:
+        return problems + ["neuron positions differ"]
+    if [l[:2] for l in reference["links"]] != [l[:2] for l in candidate["links"]]:
+        return problems + ["synapse edges differ"]
+    for (position, node), (_, other) in zip(reference["nodes"], candidate["nodes"]):
+        for field, value in node.items():
+            if isinstance(value, float):
+                if abs(value - other[field]) > tolerance:
+                    problems.append(f"node {position} {field}: {value} != {other[field]}")
+            elif value != other[field]:
+                problems.append(f"node {position} {field}: {value!r} != {other[field]!r}")
+    for (source, target, link), (_, _, other) in zip(reference["links"], candidate["links"]):
+        for field, value in link.items():
+            if isinstance(value, float):
+                if abs(value - other[field]) > tolerance:
+                    problems.append(f"link {source}->{target} {field}: {value} != {other[field]}")
+            elif value != other[field]:
+                problems.append(f"link {source}->{target} {field}: {value!r} != {other[field]!r}")
+    return problems[:20]
+
+
+def compare(reference: dict, candidate: dict) -> list[str]:
+    problems = []
+    if reference["actions"] != candidate["actions"]:
+        first = next(i for i, (a, b) in enumerate(zip(reference["actions"], candidate["actions"])) if a != b)
+        problems.append(f"actions diverge at decision {first}")
+    if reference["spikes"] != candidate["spikes"]:
+        first = next((i for i, (a, b) in enumerate(zip(reference["spikes"], candidate["spikes"])) if a != b),
+                     min(len(reference["spikes"]), len(candidate["spikes"])))
+        problems.append(f"spikes diverge at operation {first}")
+    problems += compare_state(reference["state"], candidate["state"])
+    for key in ("report", "original"):
+        if key in reference:
+            if key == "original":
+                problems += [f"original: {p}" for p in compare_state(reference[key], candidate[key])]
+            elif reference[key] != candidate[key]:
+                problems.append(f"{key} differs")
+    return problems
+
+
+def load_reference(path: Path = REFERENCE) -> dict:
+    with gzip.open(path, "rt") as handle:
+        return json.load(handle)
+
+
+def save_reference(results: dict, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(path, "wt") as handle:
+        json.dump(results, handle, separators=(",", ":"), default=list)
+
+
+def normalise(results: dict) -> dict:
+    """Round-trip through JSON so stored and fresh results compare like for like."""
+    return json.loads(json.dumps(results, default=list))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--configs", nargs="+", choices=sorted(CONFIGS), default=list(CONFIGS))
-    parser.add_argument("--seeds", nargs="+", type=int, default=[17])
-    parser.add_argument("--steps", type=int, default=600)
-    parser.add_argument("--record", help="write Python reference traces to this JSON file instead")
+    parser.add_argument("--scenarios", nargs="+")
+    parser.add_argument("--record", type=Path, help="write fresh Rust-engine traces here instead of checking")
     args = parser.parse_args()
+    fresh = normalise(scenarios(RustSpikingBrain))
     if args.record:
-        traces = [record(config, seed, args.steps) for config in args.configs for seed in args.seeds]
-        with open(args.record, "w") as handle:
-            json.dump(traces, handle, default=str)
+        save_reference(fresh, args.record)
         return
-    if not available():
-        parser.error("spikebrain_engine is not built; run `maturin develop --release` in engine/")
-    for config in args.configs:
-        for seed in args.seeds:
-            print(json.dumps(lockstep(config, seed, args.steps), default=str), flush=True)
+    reference = load_reference()
+    names = args.scenarios or list(reference)
+    failed = False
+    for name in names:
+        problems = compare(reference[name], fresh[name])
+        failed |= bool(problems)
+        print(f"{'OK  ' if not problems else 'FAIL'} {name}" + "".join(f"\n     {p}" for p in problems))
+    raise SystemExit(1 if failed else 0)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ from random import Random
 from unittest import TestCase
 
 from experiments.games.coordination_retention import (
-    ROTATED, evaluate, practice, probe_checkpoint, probe_scenes, relay_contacts, scene, scores,
+    ROTATED, evaluate, practice, probe_checkpoint, probe_scenes, receptor_relay, relay_contacts, scene, scores,
     with_original_inhibition, with_original_shared_excitation,
 )
 from experiments.games.playground import Config, STATIONS
@@ -39,7 +39,7 @@ class CoordinationRetentionTests(TestCase):
         practice(sim, Random(17), 0, 6, sleep_every=2)
         reference = deepcopy(sim.agents)
         practice(sim, Random(29), 6, 4, sleep_every=2, phase="interleaved")
-        before = [(brain.rng.getstate(), brain.motor_bias.copy(), brain.decisions) for brain in sim.agents]
+        before = [(brain.rng.getstate(), brain.research.state.motor_bias, brain.decisions) for brain in sim.agents]
         examples = probe_scenes(17, 1)
         early, transcript = evaluate(reference, config, examples, 17)
         result = probe_checkpoint(reference, sim.agents, config, examples, 17, early, transcript)
@@ -47,7 +47,8 @@ class CoordinationRetentionTests(TestCase):
             "current", "old-a", "old-b", "old-bias", "disconnected", "shuffled", "mute-a", "mute-b",
         })
         self.assertEqual(result["roles"]["A"]["receiver_total"], 15)
-        self.assertEqual(before, [(brain.rng.getstate(), brain.motor_bias, brain.decisions) for brain in sim.agents])
+        self.assertEqual(before, [(brain.rng.getstate(), brain.research.state.motor_bias, brain.decisions)
+                                  for brain in sim.agents])
 
     def test_retention_counts_previously_correct_probes_and_scorer_can_change_mapping(self):
         config = Config()
@@ -71,21 +72,21 @@ class CoordinationRetentionTests(TestCase):
         current = deepcopy(reference)
         for agents, keys in ((reference, ("first", "second")), (current, ("second", "first", "extra"))):
             brain = agents[0]
-            menu = next(iter(brain.controllers))
             for key in keys:
-                brain._encode(frozenset({key}), menu, grow=True)
+                brain.research.encode(frozenset({key}), brain.menus[0], grow=True)
+
+        def edge(agents, key):
+            brain = agents[0]
+            receptor = brain.research.receptor(brain.menus[0], (key,))
+            relay, = brain.research.nodes[receptor].neighbours
+            return relay, brain.research.motors(brain.menus[0])[0]
 
         def contact(agents, key):
-            brain = agents[0]
-            menu = next(iter(brain.controllers))
-            receptor = brain.receptors[menu, (key,)]
-            relay, = brain.lattice.nodes[receptor].neighbours
-            return brain.lattice.nodes[relay].links[brain.controllers[menu].motors[0]]
+            return agents[0].research.link(*edge(agents, key))
 
-        contact(reference, "first").motor_inhibition = 0.5
-        contact(current, "first").motor_inhibition = -0.2
-        contact(current, "first").weight = 0.65
-        contact(current, "extra").motor_inhibition = 0.3
+        reference[0].research.set_link(*edge(reference, "first"), motor_inhibition=0.5)
+        current[0].research.set_link(*edge(current, "first"), motor_inhibition=-0.2, weight=0.65)
+        current[0].research.set_link(*edge(current, "extra"), motor_inhibition=0.3)
         restored = with_original_inhibition(reference, current)
         self.assertEqual(contact(restored, "first").motor_inhibition, 0.5)
         self.assertEqual(contact(restored, "first").weight, 0.65)
@@ -95,18 +96,18 @@ class CoordinationRetentionTests(TestCase):
     def test_shared_excitation_intervention_leaves_room_specific_contacts_alone(self):
         reference = game(17, Config()).agents
         current = deepcopy(reference)
-        menu = next(iter(current[0].controllers))
-        target = current[0].controllers[menu].motors[0]
-        common = menu, ("shared",)
-        room = menu, ("room:annex",)
-        recent = menu, ("new_shared",)
+        menu = current[0].menus[0]
+        target = current[0].research.motors(menu)[0]
+        common = 0, ("shared",)
+        room = 0, ("room:annex",)
+        recent = 0, ("new_shared",)
         for brain in (reference[0], current[0]):
-            brain._encode(frozenset(common[1] + room[1]), menu, grow=True)
-        current[0]._encode(frozenset(recent[1]), menu, grow=True)
-        relay_contacts(reference[0], common)[target].weight = 0.5
-        relay_contacts(reference[0], room)[target].weight = 0.4
+            brain.research.encode(frozenset(common[1] + room[1]), menu, grow=True)
+        current[0].research.encode(frozenset(recent[1]), menu, grow=True)
+        reference[0].research.set_link(receptor_relay(reference[0], common), target, weight=0.5)
+        reference[0].research.set_link(receptor_relay(reference[0], room), target, weight=0.4)
         for key in (common, room, recent):
-            relay_contacts(current[0], key)[target].weight = 0.2
+            current[0].research.set_link(receptor_relay(current[0], key), target, weight=0.2)
         restored = with_original_shared_excitation(reference, current, "marked")
         self.assertEqual(relay_contacts(restored[0], common)[target].weight, 0.5)
         self.assertEqual(relay_contacts(restored[0], room)[target].weight, 0.2)
@@ -119,15 +120,12 @@ class DelayedCoordinationTests(TestCase):
         from experiments.games.delayed_coordination import retaining_only
 
         agents = game(17, Config()).agents
-        menu = next(iter(agents[0].controllers))
-        target = agents[0].controllers[menu].motors[0]
-        key = menu, ()
-        link = relay_contacts(agents[0], key)[target]
-        link.stable, link.labile = 0.5, 0.15
-        link.refresh_weight()
+        target = agents[0].research.motors(agents[0].menus[0])[0]
+        key = 0, ()
+        agents[0].research.set_link(receptor_relay(agents[0], key), target, stable=0.5, labile=0.15, refresh=True)
         retained = retaining_only(agents, "labile")
         self.assertEqual(relay_contacts(retained[0], key)[target].weight, 0.15)
-        self.assertEqual(link.weight, 0.5)
+        self.assertEqual(relay_contacts(agents[0], key)[target].weight, 0.5)
 
     def test_delayed_probes_compare_recurrent_and_activity_reset_controls_without_training(self):
         from experiments.games.delayed_coordination import delayed_probes
@@ -136,28 +134,26 @@ class DelayedCoordinationTests(TestCase):
         sim = game(17, config)
         practice(sim, Random(17), 0, 6, sleep_every=2)
         examples = probe_scenes(17, 2)
-        before = [(agent.rng.getstate(), len(agent.lattice.nodes),
-                   tuple((source, target, link.weight)
-                         for source, node in agent.lattice.nodes.items()
-                         for target, link in node.links.items()))
-                  for agent in sim.agents]
+        def state(agent):
+            return (agent.rng.getstate(), len(agent.research.nodes),
+                    tuple((source, target, link.weight)
+                          for source, node in agent.research.nodes.items()
+                          for target, link in node.links.items()))
+
+        before = [state(agent) for agent in sim.agents]
         results = delayed_probes(sim.agents, config, examples, 19, (12,))
         self.assertEqual(set(results["delays"][12]),
                          {"recurrent", "recurrent_same_choice", "activity_reset", "activity_reset_same_choice"})
         self.assertTrue(all(0 <= results["delays"][12][name] <= len(examples)
                             for name in ("recurrent_same_choice", "activity_reset_same_choice")))
-        self.assertEqual(before, [(agent.rng.getstate(), len(agent.lattice.nodes),
-                                   tuple((source, target, link.weight)
-                                         for source, node in agent.lattice.nodes.items()
-                                         for target, link in node.links.items()))
-                                  for agent in sim.agents])
+        self.assertEqual(before, [state(agent) for agent in sim.agents])
 
     def test_task_specific_signal_memory_circuit_api_is_removed(self):
         import importlib.util
-        from brain.cooperative import CooperativeBrain
+        from brain import RustSpikingBrain
         from experiments.games import delayed_coordination
 
-        self.assertFalse(hasattr(CooperativeBrain, "choose_recalled_signal"))
+        self.assertFalse(hasattr(RustSpikingBrain, "choose_recalled_signal"))
         self.assertFalse(hasattr(delayed_coordination, "attach"))
         self.assertIsNone(importlib.util.find_spec("brain.signal_memory"))
 

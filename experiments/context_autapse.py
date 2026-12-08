@@ -6,8 +6,7 @@ from random import Random
 from time import perf_counter
 import tracemalloc
 
-from brain.cooperative import CreditRelay
-from brain.lattice import CONTEXT_MODES
+from brain.options import CONTEXT_MODES
 from experiments.context_fixed_budget import new_brain, weights
 from rule_crossing.simulator import GATES
 
@@ -17,33 +16,36 @@ DELAYS = (0, 1, 2, 3, 4, 8)
 
 def build(seed, mode, *, recurrent):
     brain = new_brain(seed, mode, recurrent_context=True)
-    relays = tuple(position for position in brain.lattice.nodes if position[0] == -1)
+    research = brain.research
+    relays = tuple(position for position in research.nodes if position[0] == -1)
     if not recurrent:
+        # Explicit construction control: remove the relays' self-contact before any experience.
         for position in relays:
-            node = brain.lattice.nodes[position]
-            if not isinstance(node, CreditRelay):
+            node = research.nodes[position]
+            if node.kind not in ("credit_relay", "activity_relay"):
                 raise TypeError(f"shared relay {position} does not support reward credit")
-            node.neighbours = tuple(target for target in node.neighbours if target != position)
-            node.self_recurrence = None
+            research.set_node(position, neighbours=[target for target in node.neighbours if target != position],
+                              self_recurrence=None)
     return brain, relays
 
 
 def sense(brain, features, *, learn):
-    inputs = brain._encode(features, GATES, grow=False)
-    brain.controllers[GATES]._sense(inputs, learning=learn)
+    research = brain.research
+    research.present(research.encode(features, GATES, grow=False), GATES, learn=learn)
 
 
 def trial(brain, shade, delay, *, learn, reversed_rule=False, reset_query=False):
-    brain.lattice.reset_activity()
-    brain.lattice.reset_context()
+    research = brain.research
+    research.reset_activity()
+    research.reset_context()
     sense(brain, frozenset({f"shade:{shade}"}), learn=learn)
     for _ in range(delay):
-        brain.lattice.tick(learning=learn, currents=brain._context_motor_gate(GATES))
+        research.tick(learn=learn, currents=research.motor_gate())
     if reset_query:
-        brain.lattice.reset_activity()
-        brain.lattice.reset_context()
+        research.reset_activity()
+        research.reset_context()
     sense(brain, frozenset({"pattern:0"}), learn=learn)
-    population = frozenset(brain.lattice.spikes)
+    population = research.spikes
     action = brain.motor_step(GATES, learn=learn)
     if learn:
         brain.feedback(1.0 if action == GATES[shade ^ reversed_rule] else -1.0, terminal=True)
@@ -54,8 +56,9 @@ def frozen(brain, seed, delay, *, reversed_rule=False, reset_query=False, cut_se
     probe = deepcopy(brain)
     probe.rng.seed(seed)
     if cut_self:
-        for position, node in probe.lattice.nodes.items():
-            node.links.pop(position, None)
+        for position, node in probe.research.nodes.items():
+            if position in node.links:
+                probe.research.remove_link(position, position)
     correct = quiet = 0
     populations = []
     for shade in (0, 1) * 16:
@@ -89,7 +92,7 @@ def run(seed, mode, trials):
         tracemalloc.start()
         started = perf_counter()
         brain, relays = build(seed, mode, recurrent=recurrent)
-        nodes = len(brain.lattice.nodes)
+        nodes = len(brain.research.nodes)
         initial = weights(brain)
         rng = Random(seed + 401)
         checkpoints = sorted({0, min(64, trials), min(256, trials), trials})
@@ -104,7 +107,7 @@ def run(seed, mode, trials):
         cut = frozen(brain, seed + 400, 0, cut_self=True)
         learned = weights(brain)
         changed = sum(initial.get(edge) != learned.get(edge) for edge in initial.keys() | learned.keys())
-        links = sum(position in brain.lattice.nodes[position].links for position in relays)
+        links = sum(position in brain.research.nodes[position].links for position in relays)
         reversal = {0: frozen(brain, seed + 400, 0, reversed_rule=True)["correct"]}
         previous = 0
         for checkpoint in checkpoints[1:]:
@@ -112,7 +115,7 @@ def run(seed, mode, trials):
             reversal[checkpoint] = frozen(brain, seed + 400, 0, reversed_rule=True)["correct"]
             previous = checkpoint
         retained = frozen(brain, seed + 400, 0)["correct"]
-        if len(brain.lattice.nodes) != nodes:
+        if len(brain.research.nodes) != nodes:
             raise AssertionError("the recurrent probe grew the lattice")
         elapsed = perf_counter() - started
         _, peak = tracemalloc.get_traced_memory()

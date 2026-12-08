@@ -3,7 +3,7 @@
 import argparse
 import random
 
-from brain import SpikingBrain
+from brain import create_brain
 from . import neural
 from .simulator import Crossing, GATES, LEVELS, PAIR_LEVELS
 
@@ -68,7 +68,7 @@ def main():
             except ValueError as error:
                 parser.error(str(error))
         else:
-            brain = SpikingBrain((GATES,), seed + 1000)
+            brain = create_brain((GATES,), seed + 1000)
             for level, kind in tasks:
                 print(f"\nLevel {level} · {kind.upper()} · seed {seed}", flush=True)
                 world = Crossing(level, kind, seed)

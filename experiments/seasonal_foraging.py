@@ -17,8 +17,9 @@ from copy import deepcopy
 import json
 from random import Random
 
-from brain import SpikingBrain
-from brain.developing import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS
+from brain import create_brain
+from brain.diagnostics import size
+from brain.options import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS
 from experiments.games import foraging
 
 MENU = foraging.FORAGE_ACTIONS
@@ -100,7 +101,7 @@ def run(seed, condition="full", *, season_days=60, seasons=6, felt=False, interv
     if condition != "full-integrated":
         # Named conditions are defined relative to the pre-integration defaults.
         options = {**PREVIOUS_DEFAULTS, **options} if "reward" in systems else options
-    brain = SpikingBrain((MENU,), seed, systems=systems, **options)
+    brain = create_brain((MENU,), seed, systems=systems, **options)
     world = Random(seed + 107)
     report = []
     for season in range(seasons):
@@ -150,8 +151,8 @@ def run(seed, condition="full", *, season_days=60, seasons=6, felt=False, interv
         "early_net_on_second_return": (sum(season["thirds"][0]["net"] for season in second_returns)
                                        if second_returns else None),
         "random_policy_expected_net": -seasons * season_days / 6,
-        "conjunction_cells": len(getattr(brain, "_conjunction_cells", ())),
-        "neurons": len(brain.lattice.nodes),
+        "conjunction_cells": len(brain.research.state.conjunction_cells),
+        "neurons": size(brain)[0],
     }
 
 

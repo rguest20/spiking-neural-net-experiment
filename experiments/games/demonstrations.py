@@ -6,7 +6,8 @@ from collections import Counter
 from collections.abc import Callable
 from copy import deepcopy
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
+from brain.diagnostics import size
 from . import dungeon, foraging, inspection
 from .diagnostics import decision_trace
 
@@ -27,7 +28,7 @@ GATE_DISTRACTORS = tuple((0, index) for index in range(3, 9))
 GATE_ACTIONS = tuple(f"gate:{index}" for index in range(len(GATE_CUES)))
 
 
-def frozen_dungeon_shared(brain: SpikingBrain, start: dungeon.Scene, seed: int,
+def frozen_dungeon_shared(brain: RustSpikingBrain, start: dungeon.Scene, seed: int,
                           *, random_policy: bool = False, diagnostics: Callable[[dict], None] | None = None) -> Counter[str]:
     probe = deepcopy(brain)
     probe.rng.seed(seed + 1000)
@@ -75,15 +76,15 @@ def _outcome_observation(cue, action: str, outcome: str):
 
 
 def play_dungeon_observation_shared(seed: int, clips: tuple[tuple[dungeon.Scene, tuple[str, ...]], ...],
-                                    *, brain: SpikingBrain | None = None, repeats: int = DEMONSTRATIONS,
+                                    *, brain: RustSpikingBrain | None = None, repeats: int = DEMONSTRATIONS,
                                     trace: bool = False, diagnostics: Callable[[dict], None] | None = None) -> dict:
     """Present watched action and outcome observations without motor credit."""
     if repeats < 1:
         raise ValueError("repeats must be positive")
     if brain is None:
-        brain = SpikingBrain((dungeon.ACTIONS,), seed + 1000, plasticity="aversive", recurrent_context=True)
+        brain = create_brain((dungeon.ACTIONS,), seed + 1000, plasticity="aversive", recurrent_context=True)
     brain.register_action_group(dungeon.ACTIONS)
-    nodes = len(brain.lattice.nodes)
+    nodes = size(brain)[0]
     before = {name: frozen_dungeon_shared(brain, start, seed) for name, start in
               (("courtyard", COURTYARD), ("hallway", HALLWAY))}
     random_baseline = {name: frozen_dungeon_shared(brain, start, seed, random_policy=True) for name, start in
@@ -121,7 +122,7 @@ def play_dungeon_observation_shared(seed: int, clips: tuple[tuple[dungeon.Scene,
              (("courtyard", COURTYARD), ("hallway", HALLWAY))}
     return {"before": before, "random": random_baseline, "after": after,
             "observed_actions": observed, "successful_clips": successes,
-            "nodes_before": nodes, "nodes_after": len(brain.lattice.nodes), "events": events}
+            "nodes_before": nodes, "nodes_after": size(brain)[0], "events": events}
 
 
 def run_dungeon_shared(seed: int, trace: bool) -> list[str]:
@@ -144,15 +145,15 @@ def patch_cue(species: int, rng: random.Random, *, unfamiliar: bool) -> frozense
 
 
 def play_foraging_observation_shared(seed: int, *, biased: bool = False,
-                                     brain: SpikingBrain | None = None, repeats: int = PROBES,
+                                     brain: RustSpikingBrain | None = None, repeats: int = PROBES,
                                      trace: bool = False) -> dict:
     """Present a forager's actions and visible outcomes without motor credit."""
     if repeats < 1:
         raise ValueError("repeats must be positive")
     if brain is None:
-        brain = SpikingBrain((foraging.FORAGE_ACTIONS,), seed + 1000, plasticity="aversive", recurrent_context=True)
+        brain = create_brain((foraging.FORAGE_ACTIONS,), seed + 1000, plasticity="aversive", recurrent_context=True)
     brain.register_action_group(foraging.FORAGE_ACTIONS)
-    nodes = len(brain.lattice.nodes)
+    nodes = size(brain)[0]
     safe = seed % len(foraging.SPECIES)
     tempting = (safe + 1) % len(foraging.SPECIES)
     before = foraging.frozen_shared(brain, safe, seed + 2000)
@@ -180,7 +181,7 @@ def play_foraging_observation_shared(seed: int, *, biased: bool = False,
     brain.sleep()
     return {"before": before, "after": foraging.frozen_shared(brain, safe, seed + 2000),
             "random": random_baseline, "demonstrations": len(order), "meals": meals, "toxic_meals": toxic,
-            "nodes_before": nodes, "nodes_after": len(brain.lattice.nodes), "events": events}
+            "nodes_before": nodes, "nodes_after": size(brain)[0], "events": events}
 
 
 def run_foraging_shared(seed: int, trace: bool) -> list[str]:
@@ -195,7 +196,7 @@ def run_foraging_shared(seed: int, trace: bool) -> list[str]:
     return lines
 
 
-def play_inspection_observation_shared(seed: int, *, brain: SpikingBrain | None = None,
+def play_inspection_observation_shared(seed: int, *, brain: RustSpikingBrain | None = None,
                                        repetitions: int = 12, trace: bool = False) -> dict:
     """Observe exploratory inspections and their terminal environmental outcomes."""
     if repetitions < 1:
@@ -204,11 +205,11 @@ def play_inspection_observation_shared(seed: int, *, brain: SpikingBrain | None 
     training = world.visits(repetitions, (False, True))
     probes = world.visits(8, (False, True))
     if brain is None:
-        brain = SpikingBrain((inspection.INSPECTION_ACTIONS, inspection.KEYS), seed + 1000,
+        brain = create_brain((inspection.INSPECTION_ACTIONS, inspection.KEYS), seed + 1000,
                              plasticity="aversive", recurrent_context=True)
     brain.register_action_group(inspection.INSPECTION_ACTIONS)
     brain.register_action_group(inspection.KEYS)
-    nodes = len(brain.lattice.nodes)
+    nodes = size(brain)[0]
     before = inspection.frozen_shared(world, brain, probes, seed + 2000)
     random_baseline = inspection.frozen_shared(world, brain, probes, seed + 2000, random_policy=True)
     actor = random.Random(seed + 1000)
@@ -243,7 +244,7 @@ def play_inspection_observation_shared(seed: int, *, brain: SpikingBrain | None 
     return {"before": before, "after": after, "no_sigil": no_sigil, "remounted": remounted,
             "random": random_baseline, "demonstrations": len(training),
             "opened": opened, "looked": looked, "events": events,
-            "nodes_before": nodes, "nodes_after": len(brain.lattice.nodes)}
+            "nodes_before": nodes, "nodes_after": size(brain)[0]}
 
 
 def run_inspection_shared(seed: int, trace: bool) -> list[str]:
@@ -255,7 +256,7 @@ def run_inspection_shared(seed: int, trace: bool) -> list[str]:
             f"random {dict(result['random'])}; nodes {result['nodes_after']}."]
 
 
-def play_three_gates_shared(seed: int, *, brain: SpikingBrain | None = None,
+def play_three_gates_shared(seed: int, *, brain: RustSpikingBrain | None = None,
                             coverage: int = 2, repeats: int = 24,
                             trace: bool = False) -> dict:
     """Present externally scheduled failed attempts as sensory observations."""
@@ -270,7 +271,7 @@ def play_three_gates_shared(seed: int, *, brain: SpikingBrain | None = None,
     probes = [(index, world.choice(GATE_DISTRACTORS[3:]))
               for index in range(len(GATE_CUES)) for _ in range(PROBES)]
     if brain is None:
-        brain = SpikingBrain((GATE_ACTIONS,), seed + 1000, plasticity="aversive", recurrent_context=True)
+        brain = create_brain((GATE_ACTIONS,), seed + 1000, plasticity="aversive", recurrent_context=True)
     brain.register_action_group(GATE_ACTIONS)
 
     def cue(index, distractor):
@@ -294,7 +295,7 @@ def play_three_gates_shared(seed: int, *, brain: SpikingBrain | None = None,
 
     before = frozen()
     random_baseline = frozen(random_policy=True)
-    nodes = len(brain.lattice.nodes)
+    nodes = size(brain)[0]
     events = []
     if coverage:
         for index, (category, attempt, distractor) in enumerate(lessons):
@@ -310,7 +311,7 @@ def play_three_gates_shared(seed: int, *, brain: SpikingBrain | None = None,
         brain.sleep()
     return {"before": before, "after": frozen(), "random": random_baseline,
             "lessons": len(lessons) if coverage else 0, "nodes_before": nodes,
-            "nodes_after": len(brain.lattice.nodes), "events": events}
+            "nodes_after": size(brain)[0], "events": events}
 
 
 def run_three_gates_shared(seed: int, trace: bool) -> list[str]:

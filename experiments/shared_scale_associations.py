@@ -44,9 +44,9 @@ def run(seed: int, sizes: tuple[int, ...], repeats: int):
     count = sizes[-1]
     examples = raw_examples(count, random.Random(seed))
     brain = FixedSensoryBrain((ANSWERS,), seed + 1000, channels=CHANNELS, plasticity="aversive")
-    nodes = len(brain.lattice.nodes)
-    active_receptors = sum(len(brain._encode(ask(sensory(variants[0]), f"event:{index}"),
-                                              ANSWERS, grow=False))
+    nodes = len(brain.research.nodes)
+    active_receptors = sum(len(brain.research.encode(ask(sensory(variants[0]), f"event:{index}"),
+                                                     ANSWERS, grow=False))
                            for index, variants in enumerate(examples)) / count
     initial = weights(brain)
     before = score(brain, examples, sizes[0], seed + 2000)
@@ -85,7 +85,7 @@ def run(seed: int, sizes: tuple[int, ...], repeats: int):
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    if len(brain.lattice.nodes) != nodes:
+    if len(brain.research.nodes) != nodes:
         raise AssertionError("the fixed-size lattice grew")
     return {"seed": seed, "nodes": nodes, "queries": queries, "before": before, "random": baseline,
             "early_after_training": early_before, "checkpoints": checkpoints,

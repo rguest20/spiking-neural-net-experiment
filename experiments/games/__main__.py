@@ -2,7 +2,7 @@
 
 import argparse
 
-from brain.cooperative import CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, PLASTICITY_MODES
+from brain.options import CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, PLASTICITY_MODES
 
 from . import context_doors, distractors, dungeon, foraging, inspection, inspection_transfer, shells, signaling
 from . import playground_report

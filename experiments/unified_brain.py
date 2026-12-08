@@ -5,8 +5,9 @@ from collections import Counter
 from copy import deepcopy
 from random import Random
 
-from brain import SpikingBrain
-from brain.cooperative import EXPLORATION_MODES
+from brain import create_brain
+from brain.diagnostics import last_motor_drive
+from brain.options import EXPLORATION_MODES
 from experiments.games.playground import RUNES, VAULT_ACTIONS, Rules, World
 from rule_crossing.neural import channels
 from rule_crossing.simulator import Crossing, GATES
@@ -37,8 +38,8 @@ def evaluate(crossing_brain, vault_brain, crossing, crossing_test, vault_world, 
         vaults += success
         by_rune.setdefault(trial.state, Counter())[action] += 1
         sums = drive_sums.setdefault(trial.state, Counter())
-        for label, motor in zip(VAULT_ACTIONS, vault_brain.controllers[VAULT_ACTIONS].motors, strict=True):
-            sums[label] += vault_brain.lattice.last_drive.get(motor, 0.0)
+        for label, drive in last_motor_drive(vault_brain, VAULT_ACTIONS).items():
+            sums[label] += drive
     mean_drives = {rune: {action: round(total / sum(by_rune[rune].values()), 3)
                           for action, total in sums.items()}
                    for rune, sums in drive_sums.items()}
@@ -58,10 +59,10 @@ def run(seed, trials, *, isolated=False, plasticity="baseline", exploration="sta
     vault_world = World(seed + 2, rules)
     vault_test = vault_trials(seed + 3, rules, heldout=True)
     if isolated:
-        crossing_brain = SpikingBrain((GATES,), seed + 4, plasticity=plasticity, exploration=exploration)
-        vault_brain = SpikingBrain((VAULT_ACTIONS,), seed + 5, plasticity=plasticity, exploration=exploration)
+        crossing_brain = create_brain((GATES,), seed + 4, plasticity=plasticity, exploration=exploration)
+        vault_brain = create_brain((VAULT_ACTIONS,), seed + 5, plasticity=plasticity, exploration=exploration)
     else:
-        crossing_brain = vault_brain = SpikingBrain(MENUS, seed + 4, plasticity=plasticity, exploration=exploration)
+        crossing_brain = vault_brain = create_brain(MENUS, seed + 4, plasticity=plasticity, exploration=exploration)
     rng = Random(seed + 6)
 
     def crossing_step():
@@ -101,14 +102,15 @@ def run(seed, trials, *, isolated=False, plasticity="baseline", exploration="sta
     scores["after_interleaving"] = probe()
     weights = {}
     for rune in RUNES:
-        receptor = vault_brain.receptors.get((VAULT_ACTIONS, (f"rune:{rune}",)))
+        research = vault_brain.research
+        receptor = research.receptor(VAULT_ACTIONS, (f"rune:{rune}",))
         if receptor is None:
             continue
-        relay, = vault_brain.lattice.nodes[receptor].neighbours
-        links = vault_brain.lattice.nodes[relay].links
+        relay, = research.nodes[receptor].neighbours
+        links = research.nodes[relay].links
         weights[rune] = {
             action: round(links[motor].weight, 3)
-            for action, motor in zip(VAULT_ACTIONS, vault_brain.controllers[VAULT_ACTIONS].motors, strict=True)
+            for action, motor in zip(VAULT_ACTIONS, research.motors(VAULT_ACTIONS), strict=True)
         }
     scores["after_interleaving"]["vault_rune_weights"] = weights
     return scores

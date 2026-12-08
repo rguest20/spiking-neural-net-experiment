@@ -4,8 +4,8 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from random import Random
 
-from brain.cooperative import CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, PLASTICITY_MODES, CooperativeBrain
-from brain.spiking_brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
+from brain.options import CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, PLASTICITY_MODES
 from rule_crossing.simulator import VARIATIONS
 from . import prisoners_choice
 
@@ -342,6 +342,11 @@ class Turn:
     entry_options: int = 3
 
 
+def random_action(brain, menu):
+    """Random-action control drawn from, and advancing, the brain's decision-noise stream."""
+    return brain.rng.choice(menu)
+
+
 def pair(seed, *, plasticity="baseline", curiosity="none", credit="relay", exploration="standard", prisoners=False,
          relay_copies=1, context_mode="off"):
     menus = MENUS
@@ -349,7 +354,7 @@ def pair(seed, *, plasticity="baseline", curiosity="none", credit="relay", explo
         entries = (*ENTRIES, f"enter:{prisoners_choice.STATION}")
         menus = (SIGNALS, entries, (*entries, "wait"), GROVE_ACTIONS, VAULT_ACTIONS, BENCH_ACTIONS,
                  prisoners_choice.ACTIONS)
-    return tuple(SpikingBrain(menus, seed * 1009 + agent, plasticity=plasticity, curiosity=curiosity,
+    return tuple(create_brain(menus, seed * 1009 + agent, plasticity=plasticity, curiosity=curiosity,
                               credit=credit, exploration=exploration, context_mode=context_mode,
                               relay_copies=relay_copies, recurrent_context=True)
                  for agent in range(2))
@@ -358,7 +363,7 @@ def pair(seed, *, plasticity="baseline", curiosity="none", credit="relay", explo
 @dataclass
 class Playground:
     world: World
-    agents: tuple[CooperativeBrain, CooperativeBrain]
+    agents: tuple[RustSpikingBrain, RustSpikingBrain]
     channel: Channel
     config: Config = field(default_factory=Config)
     plastic: tuple[bool, bool] = (True, True)
@@ -371,7 +376,7 @@ class Playground:
 
     def _choose(self, i, cue, menu):
         if self.random_policy:
-            return self.agents[i].rng.choice(menu), 0, 0
+            return random_action(self.agents[i], menu), 0, 0
         brain = self.agents[i]
         action = brain.choose(cue, menu, learn=self.plastic[i])
         return action, brain.last_tied, brain.last_quiet

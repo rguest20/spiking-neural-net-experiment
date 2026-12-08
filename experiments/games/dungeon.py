@@ -4,7 +4,7 @@ import random
 from copy import deepcopy
 from dataclasses import dataclass, replace
 
-from brain import SpikingBrain, create_brain
+from brain import RustSpikingBrain, create_brain
 
 
 ROOMS = {"courtyard": (0, 0), "hallway": (0, 1), "vault": (0, 2), "garden": (1, 1)}
@@ -61,7 +61,7 @@ def shared_observation(scene: Scene, world: random.Random, *, unfamiliar: bool) 
     }
 
 
-def frozen_shared(brain: SpikingBrain, seed: int, lock: str, *,
+def frozen_shared(brain: RustSpikingBrain, seed: int, lock: str, *,
                   random_policy: bool = False, adaptive: bool = False) -> tuple[int, int]:
     probe = deepcopy(brain)
     probe.rng.seed(seed + 1000)
@@ -82,7 +82,7 @@ def frozen_shared(brain: SpikingBrain, seed: int, lock: str, *,
     return wins, 30
 
 
-def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
+def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None,
                 episodes: int = 256, adaptive: bool = False) -> dict:
     """Learn only from observed moves and the final treasure or timeout outcome."""
     if episodes < 1:

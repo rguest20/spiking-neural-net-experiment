@@ -3,7 +3,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
 from experiments.relational_games import (
     SYMBOLS, delayed_pools, paired_pools, paired_score, relation, shared_delayed_action,
 )
@@ -27,7 +27,7 @@ class RelationalGamesTest(unittest.TestCase):
     def test_reversal_changes_outcomes_without_changing_the_frozen_brain(self):
         world = Crossing(6, "relational-xor", 17)
         _, held_out = paired_pools(world, "reversal")
-        brain = SpikingBrain((GATES,), 17)
+        brain = create_brain((GATES,), 17)
         original = paired_score(brain, world, held_out, "reversal")
         reversed_rule = paired_score(brain, world, held_out, "reversal", reverse_rule=True)
         self.assertEqual(original + reversed_rule, len(held_out))
@@ -40,26 +40,26 @@ class RelationalGamesTest(unittest.TestCase):
         self.assertEqual(sum(first == second for first, second in held_out), len(held_out) // 2)
 
     def test_shared_delayed_observations_are_raw_and_keep_one_lattice(self):
-        brain = SpikingBrain((GATES,), 17, recurrent_context=True)
-        lattice = brain.lattice
+        brain = create_brain((GATES,), 17, recurrent_context=True)
+        cells = set(brain.research.nodes)
         with patch.object(brain, "sense", wraps=brain.sense) as sense, \
              patch.object(brain, "advance", wraps=brain.advance) as advance, \
              patch.object(brain, "choose", wraps=brain.choose) as decide:
             shared_delayed_action(brain, ("a", "b"), 2, learning=True)
-        self.assertIs(brain.lattice, lattice)
+        self.assertLessEqual(cells, set(brain.research.nodes))
         self.assertEqual(sense.call_args.args[0], frozenset({"symbol:a"}))
         self.assertEqual(advance.call_args.args[1], 2)
         self.assertEqual(decide.call_args.args[0], frozenset({"symbol:b"}))
 
     def test_no_action_is_not_scored_as_a_correct_different_response(self):
-        brain = SpikingBrain((GATES,), 17)
+        brain = create_brain((GATES,), 17)
         world = Crossing(6, "relational-xor", 17)
         _, held_out = paired_pools(world, "matching")
-        with patch.object(SpikingBrain, "choose", return_value=None):
+        with patch.object(RustSpikingBrain, "choose", return_value=None):
             self.assertEqual(paired_score(brain, world, held_out, "matching"), 0)
 
     def test_seeded_frozen_paired_probe_is_independent_of_training_rng(self):
-        brain = SpikingBrain((GATES,), 17)
+        brain = create_brain((GATES,), 17)
         world = Crossing(6, "relational-xor", 17)
         _, held_out = paired_pools(world, "matching")
         before = paired_score(brain, world, held_out, "matching", probe_seed=51)

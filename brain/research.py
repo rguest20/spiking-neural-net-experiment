@@ -12,6 +12,8 @@ use it. Experiment harnesses and tests use it for:
 """
 
 from collections.abc import Iterable, Mapping
+from contextlib import contextmanager
+from random import Random
 
 
 class View:
@@ -53,7 +55,7 @@ def _wrap(name, value):
         return {target: View(link) for target, link in value.items()}
     if name in _POSITION_LISTS:
         return tuple(value)
-    if name in ("prediction", "context") and isinstance(value, Mapping):
+    if name in ("prediction", "context", "conjunction_growth", "frustration_growth") and isinstance(value, Mapping):
         return View(value)
     return value
 
@@ -106,6 +108,27 @@ class DecisionNoise:
         if tag != "rust-decisions":
             raise ValueError("not a Rust decision-noise state")
         self._native.r_set_decision_state(list(words), index)
+
+    def to_random(self) -> Random:
+        """A ``random.Random`` holding the same generator state (the engine ports CPython's generator)."""
+        _, words, index = self.getstate()
+        rng = Random()
+        rng.setstate((3, (*words, index), None))
+        return rng
+
+    def from_random(self, rng: Random) -> None:
+        """Continue decision noise from a ``random.Random``'s current state."""
+        version, internal, _ = rng.getstate()
+        if version != 3:
+            raise ValueError("unsupported random state version")
+        self._native.r_set_decision_state(list(internal[:-1]), internal[-1])
+
+    def choice(self, sequence):
+        """Draw from decision noise exactly as ``random.Random.choice`` would, advancing it."""
+        rng = self.to_random()
+        value = rng.choice(sequence)
+        self.from_random(rng)
+        return value
 
 
 class Research:
@@ -257,6 +280,28 @@ class Research:
 
     def mark_dirty(self, source, target) -> None:
         self._native.r_mark_dirty(tuple(source), tuple(target))
+
+    @contextmanager
+    def record_ticks(self):
+        """Record every lattice tick while active (read-only instrumentation).
+
+        Yields a list that is filled on exit with one dict per tick: ``tick``,
+        ``previous`` and ``fired`` spikes, ``incoming`` (source, target, weight,
+        effective weight) for each contact that carried drive, and ``cells``
+        (position, potential, refractory, threshold, adaptation, membrane
+        retention, adaptation decay before the tick, drive received).
+        """
+        rows: list = []
+        self._native.r_record_ticks(True)
+        try:
+            yield rows
+        finally:
+            rows.extend(self._native.r_record_ticks(False))
+
+    def set_counters(self, *, decisions: int | None = None) -> None:
+        """Set bookkeeping counters (``decisions`` sets the exploration-annealing schedule)."""
+        fields = {} if decisions is None else {"decisions": int(decisions)}
+        self._native.r_set_counters(fields)
 
     def clear_dynamics(self) -> None:
         """Remove short-term facilitation and depression from every contact."""

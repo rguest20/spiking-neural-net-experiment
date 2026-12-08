@@ -5,7 +5,7 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 
-from brain import SpikingBrain, create_brain
+from brain import RustSpikingBrain, create_brain
 from .context_doors import DOOR, KEYS
 from .signaling import CHIRPS
 
@@ -55,7 +55,7 @@ class SensoryWorld:
         return visits
 
 
-def shared_visit(brain: SpikingBrain, task: Task, visit: Visit, winning_action: str, *, learn: bool,
+def shared_visit(brain: RustSpikingBrain, task: Task, visit: Visit, winning_action: str, *, learn: bool,
                  random_policy: random.Random | None = None) -> tuple[bool, bool]:
     brain.start_episode()
     for features in (visit.sign, visit.interference):
@@ -68,7 +68,7 @@ def shared_visit(brain: SpikingBrain, task: Task, visit: Visit, winning_action: 
     return success, action is None
 
 
-def frozen_shared(brain: SpikingBrain, task: Task, visits: list[Visit], rules: tuple[str, str], seed: int,
+def frozen_shared(brain: RustSpikingBrain, task: Task, visits: list[Visit], rules: tuple[str, str], seed: int,
                   *, random_policy: bool = False) -> Counter[str]:
     probe = deepcopy(brain)
     probe.rng.seed(seed)
@@ -82,7 +82,7 @@ def frozen_shared(brain: SpikingBrain, task: Task, visits: list[Visit], rules: t
     return stats
 
 
-def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None, repetitions: int = 120) -> dict:
+def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None, repetitions: int = 120) -> dict:
     """Train two delayed tasks without an external feature selector or context buffer."""
     if repetitions < 1:
         raise ValueError("repetitions must be positive")

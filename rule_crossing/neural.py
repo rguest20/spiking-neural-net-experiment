@@ -6,7 +6,7 @@ from copy import deepcopy
 from statistics import mean
 from typing import Literal, get_args
 
-from brain.spiking_brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
 from .simulator import Crossing, GATES
 from .types import Party
 
@@ -36,17 +36,17 @@ def play(
     balance_gates: bool = False,
     curriculum: tuple[Crossing, Crossing] | None = None,
     demonstrator: Demonstrator | None = None,
-    brain: SpikingBrain | None = None,
+    brain: RustSpikingBrain | None = None,
 ) -> list[str]:
     if curriculum and (world.level != 6 or episodes < 4 or episodes % 4):
         raise ValueError("the curriculum requires Level 6 and a positive reward budget divisible by four")
     practice, held_out = world.parties(pair_practice=pair_practice)
     paired = len(practice[0]) == 2
     if brain is None:
-        brain = SpikingBrain((GATES,), seed + 1000)
+        brain = create_brain((GATES,), seed + 1000)
     else:
         brain.register_action_group(GATES)
-    initial_receptors = set(brain.receptors)
+    initial_channels = {copy for copies in brain.research.state.receptor_copies.values() for copy in copies}
 
     schedule = random.Random(seed + 2000)
     actor = random.Random(seed + 3000) if demonstrator is not None else None
@@ -73,11 +73,15 @@ def play(
     def check(parties: list[Party], *, ablate=False) -> Counter[tuple[bool, ...]]:
         hits: Counter[tuple[bool, ...]] = Counter()
         probe = deepcopy(brain)
-        if ablate:
-            for index in probe.receptors.keys() - initial_receptors:
-                del probe.receptors[index]
         for party in parties:
-            action = probe.choose(frozenset(channels(party)), GATES, learn=False)
+            observation = frozenset(channels(party))
+            if ablate:
+                # Explicit frozen lesion: newly grown sensory channels stay silent.
+                sensors = probe.research.encode(observation, GATES) & initial_channels
+                probe.research.present(sensors, GATES, learn=False)
+                action = probe.motor_step(GATES, learn=False)
+            else:
+                action = probe.choose(observation, GATES, learn=False)
             hits[world.case(party)] += action is not None and world.attempt(party, action)
         return hits
 
@@ -129,7 +133,7 @@ def play(
                       for row, count in sorted(coverage.items()))
     lines.append(f"  Final held-out rows: {cases}")
     lines.append(f"  Practice {check(practice).total()}/{len(practice)}; "
-                 f"shared sensory channels {len(set(brain.receptors.values()))}.")
+                 f"shared sensory channels {len(brain.research.channels())}.")
     if paired:
         sun_rows = {world.case(party) for party in held_out if world.attempt(party, GATES[0])}
         sun_hits = sum(hits[row] for row in sun_rows)

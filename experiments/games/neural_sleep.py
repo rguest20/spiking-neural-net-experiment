@@ -5,7 +5,7 @@ import random
 from collections import Counter
 from copy import deepcopy
 
-from brain import SpikingBrain, create_brain
+from brain import RustSpikingBrain, create_brain
 
 
 MENU = ("press-left", "press-right")
@@ -21,24 +21,24 @@ PICTURES = {
 CONDITIONS = {"wake only": None, "sleep every 8 trials": 8, "sleep every 32 trials": 32}
 
 
-def _brain(seed: int) -> SpikingBrain:
+def _brain(seed: int) -> RustSpikingBrain:
     return create_brain((MENU,), seed, plasticity="aversive", exploration="leaky-homeostatic",
                         recurrent_context=True)
 
 
-def _choose(brain: SpikingBrain, picture: str, *, learn: bool) -> str | None:
+def _choose(brain: RustSpikingBrain, picture: str, *, learn: bool) -> str | None:
     brain.start_episode()
     return brain.choose(PICTURES[picture] | QUERY, MENU, learn=learn)
 
 
-def _evaluate(brain: SpikingBrain, pictures: tuple[str, ...], mapping: dict[str, str], seed: int) -> int:
+def _evaluate(brain: RustSpikingBrain, pictures: tuple[str, ...], mapping: dict[str, str], seed: int) -> int:
     frozen = deepcopy(brain)
     frozen.rng.seed(seed)
     return sum(_choose(frozen, picture, learn=False) == mapping[picture] for picture in pictures)
 
 
 def _practice(
-    brain: SpikingBrain, pictures: tuple[str, ...], mapping: dict[str, str], rng: random.Random,
+    brain: RustSpikingBrain, pictures: tuple[str, ...], mapping: dict[str, str], rng: random.Random,
     trials: int, sleep_interval: int | None,
 ) -> None:
     examples = list(pictures)

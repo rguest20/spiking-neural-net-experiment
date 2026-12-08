@@ -8,7 +8,7 @@ from pathlib import Path
 from random import Random
 from time import perf_counter
 
-from brain import SpikingBrain
+from brain import create_brain
 
 from . import sensorimotor_corridor as corridor
 from .games import coordination_retention as rooms
@@ -21,11 +21,7 @@ from .intrinsic_plasticity import MeasuredLattice, TREATMENTS
 
 
 def receptive_lattice(brain, seed, treatment):
-    lattice = MeasuredLattice(brain.lattice, seed, treatment, sleep_on_reset=False, track_paths=False)
-    brain.lattice = lattice
-    for controller in brain.controllers.values():
-        controller.lattice = lattice
-    return lattice
+    return MeasuredLattice(brain, seed, treatment, sleep_on_reset=False, track_paths=False)
 
 
 def count(correct, trials):
@@ -35,18 +31,20 @@ def count(correct, trials):
 def telemetry(lattice):
     factors = lattice.thresholds()
     fixed = [p for p, node in lattice.nodes.items() if node.fixed_infrastructure]
-    if any(factors[p] != 1 or lattice.initial[p] != lattice.original[p] for p in fixed):
+    initial, original = lattice.initial, lattice.original
+    if any(factors[p] != 1 or initial[p] != original[p] for p in fixed):
         raise AssertionError("fixed infrastructure thresholds changed")
+    work = lattice.work
     return {"nodes": len(lattice.nodes), "fixed": len(fixed), "eligible": len(lattice.intrinsic_positions),
             "changed": sum(factor != 1 for factor in factors.values()),
-            "intrinsic_updates": lattice.work["intrinsic_updates"],
-            "active_nodes": len(lattice.spike_counts), "ticks": lattice.work["ticks"],
-            "transmissions": lattice.work["synaptic_transmissions"],
+            "intrinsic_updates": work["intrinsic_updates"],
+            "active_nodes": len(lattice.spike_counts), "ticks": work["ticks"],
+            "transmissions": work["synaptic_transmissions"],
             "sleep_seconds": lattice.sleep_seconds}
 
 
 def context(seed, budget, treatment):
-    brain = SpikingBrain((temporal.MENU,), seed, plasticity="aversive",
+    brain = create_brain((temporal.MENU,), seed, plasticity="aversive",
                          exploration="leaky-homeostatic", recurrent_context=True)
     lattice = receptive_lattice(brain, seed, treatment)
     rng = Random(seed + 1)
@@ -116,14 +114,12 @@ def cooperative(seed, budget, treatment, *, train_delay=None):
         final = [{p: lattice.nodes[p].threshold for p in lattice.original} for lattice in lattices]
         try:
             for lattice in lattices:
-                for p, threshold in lattice.original.items():
-                    lattice.nodes[p].threshold = threshold
+                lattice.set_thresholds(lattice.original)
             scores["restored_main"] = probe(main)
             scores["restored_annex"] = probe(annex, mapping=rooms.ROTATED)
         finally:
             for lattice, previous in zip(lattices, final, strict=True):
-                for p, threshold in previous.items():
-                    lattice.nodes[p].threshold = threshold
+                lattice.set_thresholds(previous)
     return scores, lattices
 
 

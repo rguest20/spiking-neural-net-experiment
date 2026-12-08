@@ -4,7 +4,8 @@ from contextlib import ExitStack
 from random import Random
 from unittest.mock import patch
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
+from brain.diagnostics import snapshot
 from experiments import learner_curriculum as curriculum
 
 
@@ -14,7 +15,7 @@ class LearnerCurriculumTests(unittest.TestCase):
                      "ablate_sequences", "register_action_group")
         with ExitStack() as stack:
             for name in forbidden:
-                stack.enter_context(patch.object(SpikingBrain, name, side_effect=AssertionError(name)))
+                stack.enter_context(patch.object(RustSpikingBrain, name, side_effect=AssertionError(name)))
             result = curriculum.run(17, trials=1, condition="baseline")
 
         self.assertEqual(result["systems"], ())
@@ -34,22 +35,22 @@ class LearnerCurriculumTests(unittest.TestCase):
         self.assertEqual(set(result["random_controls"]), set(curriculum.PHASES))
 
     def test_frozen_panel_does_not_change_the_supplied_learner(self):
-        brain = SpikingBrain(curriculum.MENUS, 23, associative=True)
+        brain = create_brain(curriculum.MENUS, 23, associative=True)
         brain.choose(frozenset({"light:on:0"}), curriculum.REPORT_MENU, learn=True)
         brain.feedback(1.0, terminal=True)
         frozen_before = deepcopy(brain)
-        clock = brain.lattice.context_clock
+        clock = brain.research.clock
         decisions = brain.decisions
         feedback_updates = brain.reward_updates
         rng_state = brain.rng.getstate()
 
         report = curriculum.evaluate_panel("immediate_report", brain, 401)
 
-        self.assertEqual(brain.lattice.context_clock, clock)
+        self.assertEqual(brain.research.clock, clock)
         self.assertEqual(brain.decisions, decisions)
         self.assertEqual(brain.reward_updates, feedback_updates)
         self.assertEqual(brain.rng.getstate(), rng_state)
-        self.assertEqual(brain.lattice.nodes, frozen_before.lattice.nodes)
+        self.assertEqual(snapshot(brain), snapshot(frozen_before))
         self.assertEqual(report["unseen_masks"]["trials"], len(curriculum.UNSEEN_MASKS))
 
     def test_condition_system_sets_are_exact_and_validate_budget(self):
@@ -66,7 +67,7 @@ class LearnerCurriculumTests(unittest.TestCase):
 
     def test_rest_only_advances_time_and_is_accounted_separately(self):
         calls = []
-        original = SpikingBrain.advance
+        original = RustSpikingBrain.advance
 
         def advance(brain, menu, ticks, *, learn):
             if ticks == 3 and learn:
@@ -74,10 +75,10 @@ class LearnerCurriculumTests(unittest.TestCase):
             return original(brain, menu, ticks, learn=learn)
 
         brains = []
-        original_lesion = SpikingBrain.ablate_sequences
+        original_lesion = RustSpikingBrain.ablate_sequences
 
-        def create_brain(*args, **kwargs):
-            brain = SpikingBrain(*args, **kwargs)
+        def make_brain(*args, **kwargs):
+            brain = create_brain(*args, **kwargs)
             brains.append(brain)
             return brain
 
@@ -87,11 +88,11 @@ class LearnerCurriculumTests(unittest.TestCase):
 
         forbidden = ("sleep", "start_episode", "ablate_context", "ablate_associations")
         with ExitStack() as stack:
-            stack.enter_context(patch.object(SpikingBrain, "advance", advance))
-            stack.enter_context(patch.object(SpikingBrain, "ablate_sequences", lesion))
-            stack.enter_context(patch.object(curriculum, "SpikingBrain", create_brain))
+            stack.enter_context(patch.object(RustSpikingBrain, "advance", advance))
+            stack.enter_context(patch.object(RustSpikingBrain, "ablate_sequences", lesion))
+            stack.enter_context(patch.object(curriculum, "create_brain", make_brain))
             for name in forbidden:
-                stack.enter_context(patch.object(SpikingBrain, name, side_effect=AssertionError(name)))
+                stack.enter_context(patch.object(RustSpikingBrain, name, side_effect=AssertionError(name)))
             result = curriculum.run(17, trials=1, condition="full", rest_ticks=3)
 
         self.assertEqual(calls, list(curriculum.PHASE_MENUS))
@@ -164,7 +165,7 @@ class LearnerCurriculumTests(unittest.TestCase):
         self.assertEqual(scores["heldout_nuisance"]["trials"], 8)
 
     def test_random_controls_are_environment_only(self):
-        with patch.object(curriculum, "SpikingBrain", side_effect=AssertionError("learner created")):
+        with patch.object(curriculum, "create_brain", side_effect=AssertionError("learner created")):
             controls = curriculum.random_controls(17)
         self.assertEqual(set(controls), set(curriculum.PHASES))
         self.assertEqual(controls["tone_transition"]["spike_coverage"], {})
@@ -220,16 +221,17 @@ class LearnerCurriculumTests(unittest.TestCase):
     def test_tone_observation_follows_action_and_six_quiet_ticks(self):
         events = []
 
-        class FakeLattice:
-            nodes = {}
-            spikes = set()
+        class FakeResearch:
+            spikes = frozenset()
             prediction = None
+
+            def receptor(self, menu, key):
+                return None
 
         class FakeBrain:
             def __init__(self):
                 self.rng = Random(7)
-                self.lattice = FakeLattice()
-                self.receptors = {}
+                self.research = FakeResearch()
 
             def sense(self, features, menu, *, learn):
                 events.append(("sense", features))
@@ -258,17 +260,17 @@ class LearnerCurriculumTests(unittest.TestCase):
         self.assertEqual(coverage["complete_channels"], 0)
 
     def test_tone_sequence_lesion_is_frozen_and_readout_reports_raw_counts(self):
-        brain = SpikingBrain(curriculum.MENUS, 17, systems=curriculum.SYSTEMS["full"])
+        brain = create_brain(curriculum.MENUS, 17, systems=curriculum.SYSTEMS["full"])
         for tone in range(curriculum.TONE_COUNT):
             brain.sense(frozenset({f"tone:{tone}"}), curriculum.TONE_MENU, learn=True)
         curriculum._train_tones(brain, 17, 8)
         before = deepcopy(brain)
-        clock, rng_state = brain.lattice.context_clock, brain.rng.getstate()
+        clock, rng_state = brain.research.clock, brain.rng.getstate()
         normal = curriculum._tone_panel(brain, 31)
         lesion = curriculum._tone_panel(brain, 31, lesion=True)
-        self.assertEqual(brain.lattice.context_clock, clock)
+        self.assertEqual(brain.research.clock, clock)
         self.assertEqual(brain.rng.getstate(), rng_state)
-        self.assertEqual(brain.lattice.nodes, before.lattice.nodes)
+        self.assertEqual(snapshot(brain), snapshot(before))
         for panel in (normal, lesion):
             self.assertIn("fast_sequence_cells", panel["spike_coverage"])
             for counts in panel["spike_coverage"].values():
@@ -276,7 +278,7 @@ class LearnerCurriculumTests(unittest.TestCase):
                     self.assertEqual(window["target_channel_present"] + window["missing_target"],
                                      panel["observed_transitions"])
                     self.assertLessEqual(window["exact_selective"], window["complete_channels"])
-        baseline = SpikingBrain(curriculum.MENUS, 17, associative=True)
+        baseline = create_brain(curriculum.MENUS, 17, associative=True)
         self.assertIsNone(curriculum._tone_panel(baseline, 31, lesion=True))
 
     def test_tone_readout_counts_selectivity_and_missing_channels(self):

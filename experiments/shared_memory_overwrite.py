@@ -4,11 +4,12 @@ import random
 from copy import deepcopy
 from itertools import product
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain, create_brain
+from brain.diagnostics import size
 from experiments.shared_selective_memory import ACTIONS, episode, train
 
 
-def probe(brain: SpikingBrain, useful: int, seed: int, *, ablate_context: bool = False,
+def probe(brain: RustSpikingBrain, useful: int, seed: int, *, ablate_context: bool = False,
           random_policy: bool = False):
     frozen = deepcopy(brain)
     frozen.rng.seed(seed)
@@ -29,9 +30,9 @@ def run(seed: int, useful: int, warmup: int, episodes: int):
         raise ValueError("invalid channel or training budget")
     results = {}
     for recurrent in (False, True):
-        brain = SpikingBrain((ACTIONS,), seed + 1000,
+        brain = create_brain((ACTIONS,), seed + 1000,
                              plasticity="aversive", recurrent_context=recurrent)
-        initial_nodes = len(brain.lattice.nodes)
+        initial_nodes = size(brain)[0]
         rng = random.Random(seed + 100)
         train(brain, rng, 0, warmup, warmup=True)
         before = probe(brain, useful, seed + 2000)
@@ -47,6 +48,6 @@ def run(seed: int, useful: int, warmup: int, episodes: int):
         reset = probe(brain, useful, seed + 2000, ablate_context=True)
         results["recurrent" if recurrent else "baseline"] = {
             "before": before, "random": random_baseline, "after": after, "context_reset": reset,
-            "initial_nodes": initial_nodes, "nodes": len(brain.lattice.nodes),
+            "initial_nodes": initial_nodes, "nodes": size(brain)[0],
         }
     return {"seed": seed, "useful_channel": useful, "warmup": warmup, "episodes": episodes, "results": results}

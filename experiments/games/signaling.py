@@ -4,14 +4,14 @@ import random
 from collections import Counter
 from copy import deepcopy
 
-from brain import SpikingBrain, create_brain
+from brain import RustSpikingBrain, create_brain
 
 
 CHIRPS = ("chirp_1", "chirp_2", "chirp_3")
 LIGHTS = ("amber", "blue")
 
 
-def frozen_shared(brain: SpikingBrain, mapping: dict[str, str], seed: int,
+def frozen_shared(brain: RustSpikingBrain, mapping: dict[str, str], seed: int,
                   *, random_policy: bool = False) -> Counter[str]:
     probe = deepcopy(brain)
     probe.rng.seed(seed)
@@ -28,7 +28,7 @@ def frozen_shared(brain: SpikingBrain, mapping: dict[str, str], seed: int,
     return stats
 
 
-def play_shared(seed: int, trace: bool, *, brain: SpikingBrain | None = None,
+def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None,
                 trials: int = 144) -> dict:
     """Learn a partner convention from visible lights and observed food outcomes."""
     if trials < 1:

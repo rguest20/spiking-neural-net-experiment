@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain
 from experiments.games import demonstrations
 from experiments import observed_lifetime as observed_lifetime_module
 from experiments.games.demonstrations import (
@@ -35,11 +35,11 @@ class DungeonDemonstrationTest(unittest.TestCase):
     def test_shared_observer_uses_sensory_experience_without_motor_credit(self):
         prior = ("earlier:left", "earlier:right")
         brain = FixedSensoryBrain((prior, GATE_ACTIONS), 17, channels=199, plasticity="aversive")
-        lattice = brain.lattice
+        cells = tuple(brain.research.nodes)
         reward_updates = brain.reward_updates
         with patch.object(brain, "sense", wraps=brain.sense) as sense:
             result = play_three_gates_shared(19, brain=brain, coverage=2, repeats=3)
-        self.assertIs(brain.lattice, lattice)
+        self.assertEqual(tuple(brain.research.nodes), cells)
         self.assertEqual(result["nodes_before"], result["nodes_after"])
         self.assertEqual(result["lessons"], 9)
         self.assertEqual(brain.reward_updates, reward_updates)
@@ -52,31 +52,35 @@ class DungeonDemonstrationTest(unittest.TestCase):
     def test_default_demo_uses_spiking_brain_and_reuses_its_lattice(self):
         created = []
 
-        class TrackingBrain(SpikingBrain):
+        class TrackingBrain(RustSpikingBrain):
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
-                self.sensed_lattices = []
+                self.sensed_networks = []
                 created.append(self)
 
             def sense(self, features, menu, *, learn):
-                self.sensed_lattices.append(self.lattice)
+                self.sensed_networks.append((self.research.clock, frozenset(self.research.nodes)))
                 return super().sense(features, menu, learn=learn)
 
-        with patch.object(demonstrations, "SpikingBrain", TrackingBrain):
+        with patch.object(demonstrations, "create_brain", TrackingBrain):
             play_foraging_observation_shared(19, repeats=1)
 
         brain = created[0]
-        self.assertIsInstance(brain, SpikingBrain)
-        self.assertTrue(brain.sensed_lattices)
-        self.assertTrue(all(lattice is brain.lattice for lattice in brain.sensed_lattices))
+        self.assertIsInstance(brain, RustSpikingBrain)
+        self.assertTrue(brain.sensed_networks)
+        # One persistent network: its clock never restarts and no cell is ever replaced.
+        clocks = [clock for clock, _ in brain.sensed_networks]
+        self.assertEqual(clocks, sorted(clocks))
+        final = frozenset(brain.research.nodes)
+        self.assertTrue(all(cells <= final for _, cells in brain.sensed_networks))
         self.assertEqual(brain.reward_updates, 0)
         self.assertTrue(any(
-            (recurrence := getattr(node, "self_recurrence", None)) is not None and recurrence in node.links
-            for node in brain.lattice.nodes.values()
+            node.self_recurrence is not None and node.self_recurrence in node.links
+            for node in brain.research.nodes.values()
         ))
 
     def test_frozen_dungeon_probe_does_not_change_brain_state(self):
-        class ProbeTrackingBrain(SpikingBrain):
+        class ProbeTrackingBrain(RustSpikingBrain):
             learn_modes = []
 
             def choose(self, *args, **kwargs):
@@ -88,11 +92,11 @@ class DungeonDemonstrationTest(unittest.TestCase):
 
         def state():
             return (
-                tuple(brain.lattice.nodes),
+                tuple(brain.research.nodes),
                 tuple((source, target, link.weight)
-                      for source, node in brain.lattice.nodes.items()
+                      for source, node in brain.research.nodes.items()
                       for target, link in node.links.items()),
-                tuple(sorted(brain.receptors.items())),
+                tuple(sorted(brain.research.state.receptors.items())),
                 brain.rng.getstate(),
             )
 
@@ -112,11 +116,11 @@ class DungeonDemonstrationTest(unittest.TestCase):
 
     def test_shared_dungeon_observes_clips_without_training_actions(self):
         brain = FixedSensoryBrain((DUNGEON_ACTIONS,), 17, channels=199, plasticity="aversive")
-        lattice = brain.lattice
+        cells = tuple(brain.research.nodes)
         reward_updates = brain.reward_updates
         with patch.object(brain, "sense", wraps=brain.sense) as sense:
             result = play_dungeon_observation_shared(19, DUNGEON_DEMOS["Full route"], brain=brain, repeats=2)
-        self.assertIs(brain.lattice, lattice)
+        self.assertEqual(tuple(brain.research.nodes), cells)
         self.assertEqual(brain.reward_updates, reward_updates)
         self.assertEqual(result["observed_actions"], 12)
         self.assertEqual(sense.call_count, 24)
@@ -142,9 +146,10 @@ class DungeonDemonstrationTest(unittest.TestCase):
         cue = frozenset({"room:hallway"})
         action = brain.choose(cue, DUNGEON_ACTIONS, learn=False)
         trace = decision_trace(brain, DUNGEON_ACTIONS, cue, action, random_policy=False)
-        motors = brain.controllers[DUNGEON_ACTIONS].motors
+        motors = brain.research.motors(DUNGEON_ACTIONS)
+        last_drive = brain.research.lattice.last_drive
         self.assertEqual(trace["net_motor_drive"], {
-            name: brain.lattice.last_drive.get(motor, 0.0)
+            name: last_drive.get(motor, 0.0)
             for name, motor in zip(DUNGEON_ACTIONS, motors, strict=True)
         })
         self.assertNotIn("net_motor_drive", decision_trace(

@@ -12,9 +12,8 @@ from functools import partial
 from pathlib import Path
 from time import perf_counter
 
-from brain import SpikingBrain, SpikingLattice
-from brain.intrinsic import IntrinsicLattice
-from brain.spiking_brain import ActivityRelay
+from brain import RustSpikingBrain, create_brain
+from brain.diagnostics import size
 from rule_crossing.simulator import GATES
 
 from .games import delayed_report as report
@@ -26,94 +25,78 @@ DIVERSITY = {"modest": 0.02, "greater": 0.08}
 SLEEP_INTERVAL = 32
 
 
-class MeasuredLattice(IntrinsicLattice):
-    """Schedule intrinsic sleep at trial boundaries and count training work."""
+class MeasuredLattice:
+    """Schedule intrinsic sleep at trial boundaries and count training work.
 
-    def __init__(self, base: SpikingLattice, seed: int, treatment: str, *, include_fixed_infrastructure=False,
+    A thin harness over the engine's explicit threshold treatment
+    (``brain.research.install_treatment``). Thresholds are varied once per
+    measured cell, in sorted order and then in growth order, and regulated only
+    at sleep boundaries during training phases. Threshold restoration and
+    shuffling in ``controls`` are explicit frozen research interventions.
+    """
+
+    def __init__(self, brain: RustSpikingBrain, seed: int, treatment: str, *, include_fixed_infrastructure=False,
                  sleep_on_reset=True, track_paths=True):
-        self.original = {position: node.threshold for position, node in sorted(base.nodes.items())}
-        super().__init__(
-            base.nodes, regulate_thresholds=treatment == "adaptive", sparse=base.pending is not None,
-            include_fixed_infrastructure=include_fixed_infrastructure,
+        self.brain = brain
+        brain.research.install_treatment(
+            seed, spread=DIVERSITY.get(treatment, 0.0), regulate=treatment == "adaptive",
+            include_fixed_infrastructure=include_fixed_infrastructure, sleep_on_reset=sleep_on_reset,
+            track_paths=track_paths,
         )
-        self.diversity_rng = random.Random(seed)
-        self.spread = DIVERSITY.get(treatment, 0.0)
-        for position in self.original:
-            self.apply_variation(position)
-        self.intrinsic_learning = False
-        self.initial = {position: self.nodes[position].threshold for position in self.original}
-        self.training = False
-        self.sleep_on_reset = sleep_on_reset
         self.track_paths = track_paths
-        self.work = Counter()
-        self.spike_counts = Counter()
-        self.blank_spikes = Counter()
-        self.propagated_links = set()
-        self.window = 0
-        self.sleep_seconds = 0.0
         self.training_seconds = 0.0
         self.evaluation_seconds = 0.0
         self.control_seconds = 0.0
 
-    def apply_variation(self, position):
-        if self.spread:
-            factor = 1 + self.spread * self.diversity_rng.uniform(-1, 1)
-            if position in self.intrinsic_positions:
-                self.nodes[position].threshold *= factor
+    def _state(self):
+        return self.brain.research.treatment()
 
-    def add_node(self, position, node):
-        super().add_node(position, node)
-        self.original[position] = node.threshold
-        self.apply_variation(position)
-        self.initial[position] = node.threshold
+    @property
+    def nodes(self):
+        return self.brain.research.nodes
+
+    @property
+    def original(self):
+        return {neuron[0]: neuron[1] for neuron in self._state().neurons}
+
+    @property
+    def initial(self):
+        return {neuron[0]: neuron[2] for neuron in self._state().neurons}
+
+    @property
+    def intrinsic_positions(self):
+        return {neuron[0] for neuron in self._state().neurons if neuron[5]}
+
+    @property
+    def work(self):
+        return Counter(self._state().work)
+
+    @property
+    def spike_counts(self):
+        return Counter({neuron[0]: neuron[6] for neuron in self._state().neurons if neuron[6]})
+
+    @property
+    def sleep_seconds(self):
+        return self._state().sleep_seconds
 
     def thresholds(self):
-        return {position: self.nodes[position].threshold / value for position, value in self.original.items()}
+        return {neuron[0]: neuron[3] / neuron[1] for neuron in self._state().neurons}
 
-    def reset_activity(self, *, preserve=frozenset()):
-        if self.sleep_on_reset:
-            self.trial_boundary()
-        super().reset_activity(preserve=preserve)
-
-    def trial_boundary(self):
-        if self.training and self.window >= SLEEP_INTERVAL:
-            self.sleep()
-
-    def tick(self, stimulus=None, *, learning=False, competition=(), currents=None):
-        if self.training:
-            self.window += 1
-            self.work["ticks"] += 1
-            for source in self.spikes:
-                node = self.nodes[source]
-                self.work["synaptic_transmissions"] += len(node.links)
-                if self.track_paths:
-                    self.propagated_links.update((source, target) for target in node.links)
-        spikes = super().tick(stimulus, learning=learning, competition=competition, currents=currents)
-        if self.training:
-            self.spike_counts.update(spikes)
-            if not stimulus and not currents:
-                self.blank_spikes.update(spikes)
-        return spikes
-
-    def sleep(self):
-        start = perf_counter()
-        self.work["sleep_boundaries"] += 1
-        self.work["intrinsic_updates"] += self.intrinsic_sleep()
-        self.window = 0
-        self.sleep_seconds += perf_counter() - start
+    def set_thresholds(self, thresholds):
+        """Explicit intervention: overwrite cell thresholds for a frozen control."""
+        for position, threshold in thresholds.items():
+            self.brain.research.set_node(position, threshold=threshold)
 
     @contextmanager
     def training_phase(self, *, regulate=True):
-        self.training = True
-        self.intrinsic_learning = self.regulate_thresholds and regulate
+        self.brain.research.treatment_phase(True, regulate=regulate)
         start = perf_counter()
         try:
             yield
-            if self.window:
-                self.sleep()
         finally:
+            # Ending the phase runs the final sleep boundary when the window is open.
+            self.brain.research.treatment_phase(False)
             self.training_seconds += perf_counter() - start
-            self.training = self.intrinsic_learning = False
 
     def train(self, run, *, regulate=True):
         with self.training_phase(regulate=regulate):
@@ -128,57 +111,49 @@ class MeasuredLattice(IntrinsicLattice):
 
     def controls(self, probe, seed):
         start = perf_counter()
-        learned = {position: self.nodes[position].threshold for position in self.original}
-        eligible = [position for position in self.original if position in self.intrinsic_positions]
+        neurons = self._state().neurons
+        original = {neuron[0]: neuron[1] for neuron in neurons}
+        learned = {neuron[0]: neuron[3] for neuron in neurons}
+        eligible = [neuron[0] for neuron in neurons if neuron[5]]
         factors = self.thresholds()
         shuffled = [factors[position] for position in eligible]
         random.Random(seed).shuffle(shuffled)
         try:
-            for position, threshold in self.original.items():
-                self.nodes[position].threshold = threshold
+            self.set_thresholds(original)
             restored = probe()
-            for position, factor in zip(eligible, shuffled, strict=True):
-                self.nodes[position].threshold = self.original[position] * factor
+            self.set_thresholds({position: original[position] * factor
+                                 for position, factor in zip(eligible, shuffled, strict=True)})
             return {"restored": restored, "shuffled": probe()}
         finally:
-            for position, threshold in learned.items():
-                self.nodes[position].threshold = threshold
+            self.set_thresholds(learned)
             self.control_seconds += perf_counter() - start
 
     def metrics(self):
-        final = self.thresholds()
+        state = self._state()
+        nodes, synapses = size(self.brain)
         return {
             "training_seconds": self.training_seconds,
             "evaluation_seconds": self.evaluation_seconds,
             "control_seconds": self.control_seconds,
-            "sleep_seconds": self.sleep_seconds,
-            "nodes": len(self.nodes),
-            "synapses_after_training": sum(len(node.links) for node in self.nodes.values()),
-            "active_nodes": len(self.spike_counts),
-            "active_synapses": len(self.propagated_links) if self.track_paths else None,
-            "work": dict(self.work),
+            "sleep_seconds": state.sleep_seconds,
+            "nodes": nodes,
+            "synapses_after_training": synapses,
+            "active_nodes": state.active_nodes,
+            "active_synapses": state.active_synapses,
+            "work": dict(state.work),
             "neurons": [
-                {"position": position, "construction_threshold": self.original[position],
-                 "initial_factor": self.initial[position] / self.original[position], "final_factor": final[position],
-                 "fixed_infrastructure": self.nodes[position].fixed_infrastructure,
-                 "intrinsic_eligible": position in self.intrinsic_positions,
-                 "spikes": self.spike_counts[position], "blank_tick_spikes": self.blank_spikes[position]}
-                for position in self.original
+                {"position": position, "construction_threshold": construction,
+                 "initial_factor": initial / construction, "final_factor": current / construction,
+                 "fixed_infrastructure": fixed, "intrinsic_eligible": eligible,
+                 "spikes": spikes, "blank_tick_spikes": blank}
+                for position, construction, initial, current, fixed, eligible, spikes, blank in state.neurons
             ],
         }
 
 
 def make_delayed_report(seed, treatment, *, lattice_type=MeasuredLattice, include_fixed_infrastructure=False):
     brain = report._brain(seed)
-    lattice = lattice_type(
-        brain.lattice, seed, treatment, include_fixed_infrastructure=include_fixed_infrastructure,
-    )
-    brain.lattice = lattice
-    for controller in brain.controllers.values():
-        controller.lattice = lattice
-    for node in lattice.nodes.values():
-        if isinstance(node, ActivityRelay):
-            node.activity_lattice = lattice
+    lattice = lattice_type(brain, seed, treatment, include_fixed_infrastructure=include_fixed_infrastructure)
     schedule = random.Random(seed + 1000)
     mapping = {picture: schedule.choice(report.MENU) for picture in report.OLD}
     mapping.update({picture: schedule.choice(report.MENU) for picture in report.NEW})
@@ -217,16 +192,8 @@ def delayed_report(seed, budget, treatment, *, regulate=True, include_fixed_infr
 
 
 def delayed_matching(seed, budget, treatment, *, regulate=True, include_fixed_infrastructure=False):
-    brain = SpikingBrain((GATES,), seed + 1000, recurrent_context=True)
-    lattice = MeasuredLattice(
-        brain.lattice, seed, treatment, include_fixed_infrastructure=include_fixed_infrastructure,
-    )
-    brain.lattice = lattice
-    for controller in brain.controllers.values():
-        controller.lattice = lattice
-    for node in lattice.nodes.values():
-        if isinstance(node, ActivityRelay):
-            node.activity_lattice = lattice
+    brain = create_brain((GATES,), seed + 1000, recurrent_context=True)
+    lattice = MeasuredLattice(brain, seed, treatment, include_fixed_infrastructure=include_fixed_infrastructure)
     practice, held_out = delayed_pools(seed)
     same = [pair for pair in practice if pair[0] == pair[1]]
     different = [pair for pair in practice if pair[0] != pair[1]]

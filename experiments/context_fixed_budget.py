@@ -7,8 +7,8 @@ from random import Random
 from time import perf_counter
 import tracemalloc
 
-from brain import SpikingBrain
-from brain.lattice import CONTEXT_MODES
+from brain import create_brain
+from brain.options import CONTEXT_MODES
 from rule_crossing.simulator import GATES
 
 
@@ -21,12 +21,13 @@ TRANSFER_TEST_DETAILS = tuple(range(12, 16))
 
 
 def new_brain(seed, mode, *, recurrent_context=False):
-    brain = SpikingBrain((GATES,), seed, plasticity="aversive",
+    brain = create_brain((GATES,), seed, plasticity="aversive",
                          exploration="leaky-homeostatic", context_mode=mode,
                          recurrent_context=recurrent_context)
+    # Declared fixed-budget control: the whole vocabulary is preallocated before experience.
     for size in (1, 2):
         for key in combinations(VOCABULARY, size):
-            brain._add_receptor((GATES, tuple(sorted(key))), GATES)
+            brain.research.preallocate(tuple(sorted(key)))
     return brain
 
 
@@ -46,10 +47,14 @@ def score_action(action, shade, pattern, rule):
     return action == GATES[expected]
 
 
+def present(brain, features, *, learn, grow=False):
+    research = brain.research
+    research.present(research.encode(features, GATES, grow=grow), GATES, learn=learn)
+
+
 def choose(brain, features, *, learn):
-    controller = brain.controllers[GATES]
-    controller._sense(brain._encode(features, GATES, grow=learn), learning=learn)
-    population = frozenset(brain.lattice.spikes)
+    present(brain, features, learn=learn, grow=learn)
+    population = brain.research.spikes
     return brain.motor_step(GATES, learn=learn), population
 
 
@@ -57,7 +62,7 @@ def train(brain, rng, rule, details, trials):
     correct = 0
     for index in range(trials):
         if brain.recurrent_context:
-            brain.lattice.reset_activity()
+            brain.research.reset_activity()
         shade, pattern = rng.randrange(2), rng.randrange(2)
         action, _ = choose(brain, observation(shade, pattern, rng.choice(details)), learn=True)
         success = score_action(action, shade, pattern, rule)
@@ -72,14 +77,14 @@ def frozen(brain, rule, details, seed, *, mode=None, reset_context=True):
     probe = deepcopy(brain)
     probe.rng.seed(seed)
     if mode is not None:
-        probe.lattice.context_mode = mode
+        probe.research.set_context_mode(mode)
     correct = 0
     populations = {}
     for shade, pattern, detail in product(range(2), range(2), details):
         if probe.recurrent_context:
-            probe.lattice.reset_activity()
+            probe.research.reset_activity()
         if reset_context:
-            probe.lattice.reset_context()
+            probe.research.reset_context()
         action, active = choose(probe, observation(shade, pattern, detail), learn=False)
         correct += score_action(action, shade, pattern, rule)
         populations[shade, pattern, detail] = active
@@ -87,7 +92,7 @@ def frozen(brain, rule, details, seed, *, mode=None, reset_context=True):
 
 
 def weights(brain):
-    return {(source, target): link.weight for source, node in brain.lattice.nodes.items()
+    return {(source, target): link.weight for source, node in brain.research.nodes.items()
             for target, link in node.links.items() if link.plastic}
 
 
@@ -105,13 +110,12 @@ def temporal_probe(brain, seed, *, reset_before_query=False):
     probe.rng.seed(seed)
     correct = 0
     for shade in (0, 1) * 16:
-        probe.lattice.reset_activity()
-        probe.lattice.reset_context()
-        controller = probe.controllers[GATES]
-        controller._sense(probe._encode(frozenset({f"shade:{shade}"}), GATES, grow=False), learning=False)
+        probe.research.reset_activity()
+        probe.research.reset_context()
+        present(probe, frozenset({f"shade:{shade}"}), learn=False)
         if reset_before_query:
-            probe.lattice.reset_activity()
-            probe.lattice.reset_context()
+            probe.research.reset_activity()
+            probe.research.reset_context()
         action, _ = choose(probe, frozenset({"pattern:0"}), learn=False)
         correct += action == GATES[shade]
     return correct
@@ -121,10 +125,9 @@ def train_temporal(brain, seed, trials):
     rng = Random(seed)
     for index in range(trials):
         shade = rng.randrange(2)
-        brain.lattice.reset_activity()
-        brain.lattice.reset_context()
-        controller = brain.controllers[GATES]
-        controller._sense(brain._encode(frozenset({f"shade:{shade}"}), GATES, grow=False), learning=True)
+        brain.research.reset_activity()
+        brain.research.reset_context()
+        present(brain, frozenset({f"shade:{shade}"}), learn=True)
         action, _ = choose(brain, frozenset({"pattern:0"}), learn=True)
         brain.feedback(1.0 if action == GATES[shade] else -1.0, terminal=True)
         if (index + 1) % 16 == 0:
@@ -135,7 +138,7 @@ def run(seed, mode, trials, schedule, *, continuous_temporal=False, recurrent_co
     tracemalloc.start()
     started = perf_counter()
     brain = new_brain(seed, mode, recurrent_context=recurrent_context)
-    count = len(brain.lattice.nodes)
+    count = len(brain.research.nodes)
     initial = weights(brain)
     rng = Random(seed + 100)
     random_rng = Random(seed + 204)
@@ -177,12 +180,12 @@ def run(seed, mode, trials, schedule, *, continuous_temporal=False, recurrent_co
     train_reverse = train(reverse, Random(seed + 300), "reverse", TRAIN_DETAILS, trials)
     after_reverse = frozen(reverse, "reverse", TEST_DETAILS, seed + 203)[0]
     temporal = new_brain(seed, mode, recurrent_context=recurrent_context)
-    temporal.controllers[GATES].continuous = continuous_temporal or recurrent_context
+    temporal.research.set_continuous(GATES, continuous_temporal or recurrent_context)
     temporal_before = temporal_probe(temporal, seed + 400)
     train_temporal(temporal, seed + 401, trials)
     temporal_after = temporal_probe(temporal, seed + 400)
     temporal_reset = temporal_probe(temporal, seed + 400, reset_before_query=True)
-    assert len(brain.lattice.nodes) == len(reverse.lattice.nodes) == len(temporal.lattice.nodes) == count
+    assert len(brain.research.nodes) == len(reverse.research.nodes) == len(temporal.research.nodes) == count
     learned = weights(brain)
     changed = sum(initial.get(edge) != learned.get(edge) for edge in initial.keys() | learned.keys())
     elapsed = perf_counter() - started

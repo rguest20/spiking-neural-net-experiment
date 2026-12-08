@@ -5,8 +5,8 @@ from collections import Counter
 from copy import deepcopy
 from random import Random
 
-from brain import SpikingBrain
-from brain.cooperative import CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, PLASTICITY_MODES
+from brain import RustSpikingBrain, create_brain
+from brain.options import CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, PLASTICITY_MODES
 
 
 VISITS = ("visit:0", "visit:1", "visit:2")
@@ -63,7 +63,7 @@ def practice_transfer(brain, world, rounds):
 
 
 def experiment(seed, mode, episodes, transfer_rounds, schedule, *, credit="relay", exploration="standard",
-               plasticity="aversive", brain: SpikingBrain | None = None):
+               plasticity="aversive", brain: RustSpikingBrain | None = None):
     world = World(seed)
     if brain is not None:
         if (brain.curiosity, brain.credit_mode, brain.exploration_mode, brain.plasticity_mode) != (
@@ -73,7 +73,7 @@ def experiment(seed, mode, episodes, transfer_rounds, schedule, *, credit="relay
         brain.register_action_group(VISITS)
         brain.register_action_group(ACTIONS)
     else:
-        brain = SpikingBrain((VISITS, ACTIONS), seed * 1009, plasticity=plasticity, curiosity=mode,
+        brain = create_brain((VISITS, ACTIONS), seed * 1009, plasticity=plasticity, curiosity=mode,
                              credit=credit, exploration=exploration)
     counts = Counter()
     rewards = Counter()
@@ -102,8 +102,8 @@ def experiment(seed, mode, episodes, transfer_rounds, schedule, *, credit="relay
 
     learned = frozen_accuracy(brain, world, "learnable")
     options = dict(plasticity=plasticity, curiosity=mode, credit=credit, exploration=exploration,
-                   context_mode=brain.lattice.context_mode)
-    fresh = SpikingBrain((VISITS, ACTIONS), seed * 1009, relay_copies=brain.relay_copies, **options)
+                   context_mode=brain.research.lattice.context_mode)
+    fresh = create_brain((VISITS, ACTIONS), seed * 1009, relay_copies=brain.relay_copies, **options)
     fresh_world = deepcopy(world)
     transfer, fresh_transfer = {}, {}
     previous_checkpoint = 0

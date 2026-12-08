@@ -6,7 +6,7 @@ from collections import defaultdict
 from copy import deepcopy
 from random import Random
 
-from brain import SpikingBrain, create_brain
+from brain import create_brain
 from brain.diagnostics import size
 
 

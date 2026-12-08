@@ -96,7 +96,7 @@ def run_generalization(seed: int, episodes: int, probe_count: int):
     random.Random(seed + 2000).shuffle(shuffled)
     shuffled_lessons = [(index, cue, event) for (index, cue, _), event in zip(lessons, shuffled, strict=True)]
     initial = FixedSensoryBrain(MENUS, seed + 1000, channels=CHANNELS, plasticity="aversive")
-    nodes = len(initial.lattice.nodes)
+    nodes = len(initial.research.nodes)
     initial_weights = weights(initial)
     before = score(initial, visits, seed + 3000)
     random_baseline = score(initial, visits, seed + 3000, random_policy=True)
@@ -116,7 +116,7 @@ def run_generalization(seed: int, episodes: int, probe_count: int):
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
-        if len(brain.lattice.nodes) != nodes:
+        if len(brain.research.nodes) != nodes:
             raise AssertionError("the fixed-size lattice grew")
         results[name] = {"after": after, "displaced": moved, "nodes": nodes, "changed_weights": changed,
                          "seconds": round(elapsed, 2),
@@ -134,7 +134,7 @@ def run_relearning(seed: int, episodes: int, probe_count: int):
                for index, cue, event in original]
     visits = probes(seed, probe_count)
     initial = FixedSensoryBrain(MENUS, seed + 1000, channels=CHANNELS, plasticity="aversive")
-    nodes = len(initial.lattice.nodes)
+    nodes = len(initial.research.nodes)
     initial_weights = weights(initial)
     random_baseline = score(initial, visits, seed + 3000, random_policy=True)
     results = {}
@@ -155,7 +155,7 @@ def run_relearning(seed: int, episodes: int, probe_count: int):
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
-        if len(brain.lattice.nodes) != nodes:
+        if len(brain.research.nodes) != nodes:
             raise AssertionError("the fixed-size lattice grew")
         results[name] = {"before": before, "learned": learned, "after_original": after_original,
                          "after_reversal": after_reversal, "nodes": nodes, "changed_weights": changed,
@@ -210,7 +210,7 @@ def run_lifetime(seed: int, episodes: int, probe_count: int, forage_trials: int)
     menus = (*MENUS, foraging.FORAGE_ACTIONS)
     channels = min(CHANNELS, (MAX_NODES - sum(map(len, menus))) // 2 - 1)
     initial = FixedSensoryBrain(menus, seed + 1000, channels=channels, plasticity="aversive")
-    nodes = len(initial.lattice.nodes)
+    nodes = len(initial.research.nodes)
     lessons = samples(seed, episodes)
     visits = probes(seed, probe_count)
     random_baseline = {"layouts": score(initial, visits, seed + 3000, random_policy=True),
@@ -242,7 +242,7 @@ def run_lifetime(seed: int, episodes: int, probe_count: int, forage_trials: int)
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
-        if len(brain.lattice.nodes) != nodes or nodes > MAX_NODES:
+        if len(brain.research.nodes) != nodes or nodes > MAX_NODES:
             raise AssertionError("the fixed-size lattice changed")
         results[name] = {"before": before, "after_layouts": after_layouts, "after_many": after_many,
                          "after_foraging": after_foraging, "foraging_training": forage["seasons"][0]["training"],

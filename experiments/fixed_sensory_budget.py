@@ -8,7 +8,7 @@ from random import Random
 from time import perf_counter
 import tracemalloc
 
-from brain import SpikingBrain
+from brain import RustSpikingBrain
 from experiments.context_fixed_budget import (
     TEST_DETAILS, TRAIN_DETAILS, TRANSFER_DETAILS, TRANSFER_TEST_DETAILS, VOCABULARY,
     frozen, new_brain, score_action, train, weights,
@@ -16,8 +16,12 @@ from experiments.context_fixed_budget import (
 from rule_crossing.simulator import GATES
 
 
-class FixedSensoryBrain(SpikingBrain):
-    """Map all raw singleton and pair inputs to a fixed pool of shared receptors."""
+class FixedSensoryBrain(RustSpikingBrain):
+    """Map all raw singleton and pair inputs to a fixed pool of shared receptors.
+
+    A declared fixed sensory-encoding control: every hashed channel is
+    preallocated before experience and no channel grows afterwards.
+    """
 
     def __init__(self, menus, seed, *, channels=210, **options):
         if isinstance(channels, bool) or not isinstance(channels, int) or channels < 1:
@@ -25,15 +29,16 @@ class FixedSensoryBrain(SpikingBrain):
         self.channels = channels
         super().__init__(menus, seed, **options)
         for index in range(channels):
-            self._add_receptor((menus[0], ("fixed-channel", str(index))), menus[0])
+            self.research.preallocate(("fixed-channel", str(index)))
 
-    def _encode(self, features, menu, *, grow):
+    def _channel_keys(self, features):
         features = sorted(features)
-        receptors = {self.receptors[menu, ()]}
+        keys = [()]
         for key in (*((feature,) for feature in features), *combinations(features, 2)):
-            bucket = self._bucket(key)
-            receptors.add(self.receptors[menu, ("fixed-channel", str(bucket))])
-        return {position for receptor in receptors for position in self._receptor_positions(receptor)}
+            channel = ("fixed-channel", str(self._bucket(key)))
+            if channel not in keys:
+                keys.append(channel)
+        return keys
 
     def _bucket(self, key):
         payload = dumps(key, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
@@ -51,7 +56,7 @@ def run(seed, trials, schedule="sequential"):
         start = perf_counter()
         brain = (new_brain(seed, "off") if kind == "vocabulary" else
                  FixedSensoryBrain((GATES,), seed, plasticity="aversive", exploration="leaky-homeostatic"))
-        count = len(brain.lattice.nodes)
+        count = len(brain.research.nodes)
         initial = weights(brain)
         before = frozen(brain, "shade", TEST_DETAILS, seed + 200)[0]
         random_rng = Random(seed + 204)
@@ -78,7 +83,7 @@ def run(seed, trials, schedule="sequential"):
         unfamiliar = frozen(brain, "pattern", TEST_DETAILS, seed + 202)[0]
         train(brain, Random(seed + 300), "reverse", TRAIN_DETAILS, trials)
         reversal = frozen(brain, "reverse", TEST_DETAILS, seed + 203)[0]
-        if len(brain.lattice.nodes) != count:
+        if len(brain.research.nodes) != count:
             raise AssertionError("fixed sensory budget grew during the experiment")
         changed = sum(initial[edge] != weight for edge, weight in weights(brain).items())
         elapsed = perf_counter() - start

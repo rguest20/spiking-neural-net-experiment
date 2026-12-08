@@ -5,7 +5,7 @@ from copy import deepcopy
 from math import isfinite
 from random import Random
 
-from brain.lattice import CONTEXT_MODES
+from brain.options import CONTEXT_MODES
 from experiments.context_fixed_budget import new_brain
 from rule_crossing.simulator import GATES
 
@@ -14,32 +14,35 @@ def build(seed, mode, *, recurrence, rate, relay_refractory=2):
     if isinstance(relay_refractory, bool) or not isinstance(relay_refractory, int) or relay_refractory < 0:
         raise ValueError("relay refractory period must be a nonnegative integer")
     brain = new_brain(seed, mode)
-    relays = sorted(position for position in brain.lattice.nodes if position[0] == -1)
+    research = brain.research
+    relays = sorted(position for position in research.nodes if position[0] == -1)
+    # Explicit construction controls on the existing relays: refractory period and generic local contacts.
     for index, position in enumerate(relays):
-        node = brain.lattice.nodes[position]
-        node.potentiation_rate = rate
-        node.refractory_ticks = relay_refractory
+        node = research.nodes[position]
+        fields = {"potentiation_rate": rate, "refractory_ticks": relay_refractory}
         if recurrence:
-            node.neighbours += tuple(
+            fields["neighbours"] = [*node.neighbours, *(
                 relays[other] for other in range(max(0, index - 3), min(len(relays), index + 4))
                 if other != index
-            )
+            )]
+        research.set_node(position, **fields)
     return brain, relays
 
 
 def sense(brain, features, *, learn):
-    inputs = brain._encode(features, GATES, grow=False)
+    research = brain.research
+    inputs = research.encode(features, GATES, grow=False)
     for stimulus in (inputs, None):
-        brain.lattice.tick(stimulus, learning=learn, currents=brain._context_motor_gate(GATES))
+        research.tick(stimulus, learn=learn, currents=research.motor_gate())
 
 
 def trial(brain, shade, *, learn, reset_query=False):
-    brain.lattice.reset_activity()
-    brain.lattice.reset_context()
+    brain.research.reset_activity()
+    brain.research.reset_context()
     sense(brain, frozenset({f"shade:{shade}"}), learn=learn)
     if reset_query:
-        brain.lattice.reset_activity()
-        brain.lattice.reset_context()
+        brain.research.reset_activity()
+        brain.research.reset_context()
     sense(brain, frozenset({"pattern:0"}), learn=learn)
     action = brain.motor_step(GATES, learn=learn)
     if learn:
@@ -62,15 +65,15 @@ def run(seed, mode, trials, rate, *, relay_refractory=2):
     results = {}
     for recurrence in (False, True):
         brain, relays = build(seed, mode, recurrence=recurrence, rate=rate, relay_refractory=relay_refractory)
-        nodes = len(brain.lattice.nodes)
+        nodes = len(brain.research.nodes)
         before = frozen(brain, seed + 400)
         rng = Random(seed + 401)
         for index in range(trials):
             trial(brain, rng.randrange(2), learn=True)
             if (index + 1) % 16 == 0:
                 brain.sleep()
-        assert len(brain.lattice.nodes) == nodes
-        links = sum(target[0] == -1 for source in relays for target in brain.lattice.nodes[source].links)
+        assert len(brain.research.nodes) == nodes
+        links = sum(target[0] == -1 for source in relays for target in brain.research.nodes[source].links)
         results["local" if recurrence else "no_recurrence"] = {
             "before": before, "after": frozen(brain, seed + 400),
             "reset": frozen(brain, seed + 400, reset_query=True), "relay_links": links, "nodes": nodes,
