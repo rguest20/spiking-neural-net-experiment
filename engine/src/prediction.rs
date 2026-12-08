@@ -9,21 +9,21 @@ use crate::rng::PyRandom;
 
 #[derive(Clone)]
 pub struct PredictionCircuit {
-    rng: PyRandom,
-    replay_enabled: bool,
-    efference_enabled: bool,
+    pub rng: PyRandom,
+    pub replay_enabled: bool,
+    pub efference_enabled: bool,
     /// Sequence nodes in insertion order.
     pub nodes: Vec<Id>,
-    is_node: HashMap<Id, ()>,
+    pub is_node: HashMap<Id, ()>,
     /// Sensory relay to fast feature node, in insertion order.
-    feature_nodes: Vec<(Id, Id)>,
+    pub feature_nodes: Vec<(Id, Id)>,
     pub motor_nodes: HashMap<Id, Id>,
-    motors: Vec<Id>,
-    pre_traces: HashMap<Id, (f64, i64)>,
-    quiet_ticks: i64,
-    replay_remaining: i64,
+    pub motors: Vec<Id>,
+    pub pre_traces: HashMap<Id, (f64, i64)>,
+    pub quiet_ticks: i64,
+    pub replay_remaining: i64,
     pub replay_active: bool,
-    next_replay_tick: i64,
+    pub next_replay_tick: i64,
     pub replay_ticks: i64,
     pub replayed_edges: i64,
     pub temporal_updates: i64,

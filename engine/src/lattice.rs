@@ -8,6 +8,7 @@ use crate::prediction::PredictionCircuit;
 use crate::pymath::{pmax, pmin, ppow, psum};
 use crate::reward::RewardSystem;
 use crate::rng::PyRandom;
+use crate::treatment::{Treatment, SLEEP_INTERVAL};
 
 pub type Edge = (Id, Id);
 
@@ -141,9 +142,9 @@ impl Dynamics {
 }
 
 #[derive(Clone, Copy, Default)]
-struct WakeActivity {
-    driven_ticks: i64,
-    driven_spikes: i64,
+pub struct WakeActivity {
+    pub driven_ticks: i64,
+    pub driven_spikes: i64,
 }
 
 #[derive(Clone)]
@@ -157,21 +158,29 @@ pub struct Lattice {
     /// Current spikes, sorted by position.
     pub spikes: Vec<Id>,
     pub spiked: Vec<bool>,
-    excitatory: Vec<bool>,
-    drive: Vec<f64>,
-    has_drive: Vec<bool>,
-    drive_list: Vec<Id>,
-    eligibility: Vec<f64>,
-    eligibility_list: Vec<Id>,
-    pending: Vec<bool>,
-    pending_list: Vec<Id>,
+    pub excitatory: Vec<bool>,
+    pub drive: Vec<f64>,
+    pub has_drive: Vec<bool>,
+    pub drive_list: Vec<Id>,
+    pub eligibility: Vec<f64>,
+    pub eligibility_list: Vec<Id>,
+    pub pending: Vec<bool>,
+    pub pending_list: Vec<Id>,
     // IntrinsicLattice (enabled by the associative lattice)
     pub associative: bool,
     pub intrinsic_learning: bool,
-    reference_thresholds: Vec<Option<f64>>,
-    wake: Vec<WakeActivity>,
-    wake_list: Vec<Id>,
-    has_wake: Vec<bool>,
+    pub reference_thresholds: Vec<Option<f64>>,
+    /// Cells whose thresholds intrinsic regulation or a treatment may change.
+    pub intrinsic_eligible: Vec<bool>,
+    pub intrinsic_enabled: bool,
+    pub intrinsic_include_fixed: bool,
+    pub intrinsic_regulate: bool,
+    pub treatment: Option<Treatment>,
+    /// Explicit frozen-probe control assigning the learned gate's winner.
+    pub gate_override: Option<GateOverride>,
+    pub wake: Vec<WakeActivity>,
+    pub wake_list: Vec<Id>,
+    pub has_wake: Vec<bool>,
     // AssociativeLattice
     pub learning_ticks: i64,
     pub last_spike: Vec<Option<i64>>,
@@ -184,18 +193,26 @@ pub struct Lattice {
     pub short_term: bool,
     pub rng: PyRandom,
     pub dynamics: HashMap<Edge, Dynamics>,
-    transmission_gains: HashMap<Edge, f64>,
+    pub transmission_gains: HashMap<Edge, f64>,
     pub reward_dirty: HashSet<Edge>,
     pub reward: Option<RewardSystem>,
     pub prediction: Option<PredictionCircuit>,
     pub motors: HashSet<Id>,
     pub memory_gate: Vec<Id>,
-    gate_rng: PyRandom,
-    gumbel_gate_noise: bool,
+    pub gate_rng: PyRandom,
+    pub gumbel_gate_noise: bool,
     pub local_memory_gates: HashMap<Id, (Id, Id)>,
-    local_gate_inputs: HashMap<Id, HashSet<Id>>,
-    local_gate_nodes: HashSet<Id>,
-    active_local_gates: Vec<(Id, Id)>,
+    pub local_gate_inputs: HashMap<Id, HashSet<Id>>,
+    pub local_gate_nodes: HashSet<Id>,
+    pub active_local_gates: Vec<(Id, Id)>,
+}
+
+#[derive(Clone)]
+pub struct GateOverride {
+    pub keep: Id,
+    pub release: Id,
+    pub move_motor: Id,
+    pub report_motors: Vec<Id>,
 }
 
 pub struct DevelopingOptions {
@@ -227,6 +244,12 @@ impl Lattice {
             associative,
             intrinsic_learning: associative,
             reference_thresholds: Vec::new(),
+            intrinsic_eligible: Vec::new(),
+            intrinsic_enabled: associative,
+            intrinsic_include_fixed: false,
+            intrinsic_regulate: associative,
+            treatment: None,
+            gate_override: None,
             wake: Vec::new(),
             wake_list: Vec::new(),
             has_wake: Vec::new(),
@@ -298,7 +321,7 @@ impl Lattice {
         let id = self.nodes.len();
         self.index.insert(node.pos, id);
         let pending = node.has_pending_state();
-        let intrinsic = self.associative && !node.fixed_infrastructure;
+        let eligible = self.intrinsic_enabled && (self.intrinsic_include_fixed || !node.fixed_infrastructure);
         let threshold = node.threshold;
         self.nodes.push(node);
         self.spiked.push(false);
@@ -307,7 +330,8 @@ impl Lattice {
         self.has_drive.push(false);
         self.eligibility.push(0.0);
         self.pending.push(false);
-        self.reference_thresholds.push(if intrinsic { Some(threshold) } else { None });
+        self.reference_thresholds.push(if eligible && self.intrinsic_regulate { Some(threshold) } else { None });
+        self.intrinsic_eligible.push(eligible);
         self.wake.push(WakeActivity::default());
         self.has_wake.push(false);
         self.last_spike.push(None);
@@ -315,7 +339,76 @@ impl Lattice {
             self.pending[id] = true;
             self.pending_list.push(id);
         }
+        if let Some(mut treatment) = self.treatment.take() {
+            treatment.original.insert(id, threshold);
+            self.apply_variation(&mut treatment, id);
+            treatment.initial.insert(id, self.nodes[id].threshold);
+            self.treatment = Some(treatment);
+        }
         Ok(id)
+    }
+
+    fn apply_variation(&mut self, treatment: &mut Treatment, id: Id) {
+        if let Some(factor) = treatment.variation() {
+            if self.intrinsic_eligible[id] {
+                self.nodes[id].threshold *= factor;
+            }
+        }
+    }
+
+    /// Install a threshold treatment on a non-associative lattice (research control).
+    pub fn install_treatment(&mut self, mut treatment: Treatment, regulate: bool, include_fixed: bool) -> Result<()> {
+        if self.associative || self.developing {
+            return err("threshold treatments apply only to non-associative lattices");
+        }
+        if self.treatment.is_some() {
+            return err("a threshold treatment is already installed");
+        }
+        self.intrinsic_enabled = true;
+        self.intrinsic_include_fixed = include_fixed;
+        self.intrinsic_regulate = regulate;
+        let mut ids: Vec<Id> = (0..self.nodes.len()).filter(|&id| self.nodes[id].alive).collect();
+        self.sort_by_pos(&mut ids);
+        for &id in &ids {
+            let node = &self.nodes[id];
+            let eligible = include_fixed || !node.fixed_infrastructure;
+            self.intrinsic_eligible[id] = eligible;
+            self.reference_thresholds[id] = if eligible && regulate { Some(node.threshold) } else { None };
+            treatment.original.insert(id, node.threshold);
+        }
+        for &id in &ids {
+            self.apply_variation(&mut treatment, id);
+        }
+        for &id in &ids {
+            treatment.initial.insert(id, self.nodes[id].threshold);
+        }
+        self.intrinsic_learning = false;
+        self.treatment = Some(treatment);
+        Ok(())
+    }
+
+    /// Run one sleep boundary of an installed treatment.
+    pub fn treatment_sleep(&mut self) {
+        let start = Treatment::timer();
+        let updates = self.intrinsic_sleep();
+        if let Some(treatment) = self.treatment.as_mut() {
+            treatment.count("sleep_boundaries", 1);
+            treatment.count("intrinsic_updates", updates);
+            treatment.window = 0;
+            treatment.sleep_seconds += start.elapsed().as_secs_f64();
+        }
+    }
+
+    /// Begin or end a treatment training phase (`MeasuredLattice.training_phase`).
+    pub fn treatment_phase(&mut self, training: bool, regulate: bool) {
+        if !training && self.treatment.as_ref().is_some_and(|t| t.window != 0) {
+            self.treatment_sleep();
+        }
+        let regulate_thresholds = self.intrinsic_regulate;
+        if let Some(treatment) = self.treatment.as_mut() {
+            treatment.training = training;
+        }
+        self.intrinsic_learning = training && regulate_thresholds && regulate;
     }
 
     /// Delete cells for an explicit structural retirement.
@@ -353,6 +446,9 @@ impl Lattice {
     // ----- activity resets -------------------------------------------------
 
     pub fn reset_activity(&mut self) {
+        if self.treatment.as_ref().is_some_and(|t| t.sleep_on_reset && t.training && t.window >= SLEEP_INTERVAL) {
+            self.treatment_sleep();
+        }
         for &id in &self.spikes {
             self.spiked[id] = false;
         }
@@ -606,10 +702,37 @@ impl Lattice {
         losers
     }
 
+    fn assigned_losers(&self, competition: &[Id]) -> HashSet<Id> {
+        let mut losers = self.competition_losers(competition);
+        if let Some(rule) = &self.gate_override {
+            if competition.contains(&rule.move_motor) {
+                losers.remove(&rule.keep);
+                losers.insert(rule.release);
+            } else if rule.report_motors.iter().any(|m| competition.contains(m)) {
+                losers.remove(&rule.release);
+                losers.insert(rule.keep);
+            }
+        }
+        losers
+    }
+
     /// `SpikingLattice.tick` plus the IntrinsicLattice wake counting.
     fn base_tick(&mut self, stimulus: &[Id], learning: bool, competition: &[Id], currents: &Currents) -> Result<()> {
         self.context_clock += 1;
         let clock = self.context_clock;
+        if let Some(treatment) = self.treatment.as_mut() {
+            if treatment.training {
+                treatment.window += 1;
+                treatment.count("ticks", 1);
+                for &source in &self.spikes {
+                    let node = &self.nodes[source];
+                    treatment.count("synaptic_transmissions", node.links.len() as i64);
+                    if treatment.track_paths {
+                        treatment.propagated.extend(node.links.iter().map(|l| (source, l.target)));
+                    }
+                }
+            }
+        }
         for &id in &self.drive_list {
             self.has_drive[id] = false;
         }
@@ -638,7 +761,7 @@ impl Lattice {
         for &(target, current) in &currents.entries {
             self.add_drive(target, current);
         }
-        let losers = self.competition_losers(competition);
+        let losers = self.assigned_losers(competition);
         let mut positions: Vec<Id> = self.pending_list.clone();
         for &id in &self.drive_list {
             if !self.pending[id] {
@@ -774,7 +897,18 @@ impl Lattice {
             next.push(id);
         }
         self.eligibility_list = next;
-        if self.associative && self.intrinsic_learning {
+        if let Some(treatment) = self.treatment.as_mut() {
+            if treatment.training {
+                let blank = stimulus.is_empty() && currents.is_empty();
+                for &id in &self.spikes {
+                    *treatment.spike_counts.entry(id).or_insert(0) += 1;
+                    if blank {
+                        *treatment.blank_spikes.entry(id).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        if self.intrinsic_learning {
             for &id in &self.drive_list {
                 if self.drive[id] > 0.0 && self.reference_thresholds[id].is_some() {
                     if !self.has_wake[id] {
@@ -1114,6 +1248,55 @@ impl Lattice {
             }
         }
         Ok(())
+    }
+
+    /// Research intervention: replace the current spike set.
+    pub fn set_spikes(&mut self, ids: &[Id]) {
+        for &id in &self.spikes {
+            self.spiked[id] = false;
+        }
+        let mut ids = ids.to_vec();
+        ids.sort_by_key(|&id| self.nodes[id].pos);
+        ids.dedup();
+        for &id in &ids {
+            self.spiked[id] = true;
+        }
+        self.spikes = ids;
+    }
+
+    /// Research intervention: set a cell's recent-firing trace.
+    pub fn set_trace(&mut self, id: Id, value: f64) {
+        if self.eligibility[id] == 0.0 && value != 0.0 {
+            self.eligibility_list.push(id);
+        }
+        self.eligibility[id] = value;
+        if value == 0.0 {
+            self.eligibility_list.retain(|&other| other != id);
+        }
+    }
+
+    /// Research intervention: remove short-term synaptic dynamics.
+    pub fn clear_dynamics(&mut self) {
+        self.dynamics.clear();
+        self.transmission_gains.clear();
+    }
+
+    /// Drive a cell received on the last tick, if it received any.
+    pub fn driven(&self, id: Id) -> Option<f64> {
+        if self.has_drive[id] {
+            Some(self.drive[id])
+        } else {
+            None
+        }
+    }
+
+    /// Wake-time driven ticks and spikes counted for intrinsic regulation.
+    pub fn wake_counts(&self, id: Id) -> Option<(i64, i64)> {
+        if self.has_wake[id] {
+            Some((self.wake[id].driven_ticks, self.wake[id].driven_spikes))
+        } else {
+            None
+        }
     }
 
     /// Total drive each cell received on the last tick (zero if it received none).

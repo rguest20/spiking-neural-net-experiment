@@ -10,7 +10,7 @@ name = "spikebrain_engine"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pyo3 = { version = "0.30", features = ["extension-module"], optional = true }
+pyo3 = { version = "0.30", features = ["extension-module", "multiple-pymethods"], optional = true }
 
 [features]
 default = ["python"]

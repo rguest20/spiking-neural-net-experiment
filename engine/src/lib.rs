@@ -12,14 +12,21 @@ pub mod prediction;
 pub mod pymath;
 pub mod reward;
 pub mod rng;
+pub mod treatment;
+
+#[cfg(feature = "python")]
+mod research;
 
 #[cfg(feature = "python")]
 mod python {
-    use pyo3::exceptions::{PyRuntimeError, PyValueError};
+    use pyo3::exceptions::{PyKeyError, PyRuntimeError, PyValueError};
     use pyo3::prelude::*;
     use pyo3::types::{PyDict, PyTuple};
 
+    use std::collections::HashMap;
+
     use crate::brain::{Brain, Config};
+    use crate::research as r;
     use crate::node::EngineError;
     use crate::rng::PyRandom;
 
@@ -273,6 +280,243 @@ mod python {
             out.set_item("motor_bias", motor_bias)?;
             out.set_item("counters", self.counters(py)?)?;
             Ok(out)
+        }
+    }
+
+
+    /// Scientific instrumentation and explicit research interventions (see `brain/research.py`).
+    #[pymethods]
+    impl Engine {
+        fn r_positions(&self) -> Vec<(i32, i32)> {
+            self.brain.lattice.nodes.iter().filter(|n| n.alive).map(|n| n.pos).collect()
+        }
+
+        fn r_node<'py>(&self, py: Python<'py>, pos: (i32, i32)) -> PyResult<Option<Bound<'py, PyDict>>> {
+            match self.brain.lattice.id(pos) {
+                Some(id) => Ok(Some(r::node_dict(py, &self.brain, id)?)),
+                None => Ok(None),
+            }
+        }
+
+        fn r_nodes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+            let out = PyDict::new(py);
+            for (id, node) in self.brain.lattice.nodes.iter().enumerate() {
+                if node.alive {
+                    out.set_item(node.pos, r::node_dict(py, &self.brain, id)?)?;
+                }
+            }
+            Ok(out)
+        }
+
+        fn r_link<'py>(&self, py: Python<'py>, source: (i32, i32), target: (i32, i32)) -> PyResult<Option<Bound<'py, PyDict>>> {
+            let (Some(s), Some(t)) = (self.brain.lattice.id(source), self.brain.lattice.id(target)) else { return Ok(None) };
+            match self.brain.lattice.nodes[s].link(t) {
+                Some(link) => Ok(Some(r::link_dict(py, link)?)),
+                None => Ok(None),
+            }
+        }
+
+        fn r_spikes(&self) -> Vec<(i32, i32)> {
+            self.brain.lattice.snapshot_spikes()
+        }
+
+        fn r_clock(&self) -> i64 {
+            self.brain.lattice.context_clock
+        }
+
+        fn r_lattice<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+            r::lattice_state(py, &self.brain)
+        }
+
+        fn r_reward<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+            r::reward_state(py, &self.brain)
+        }
+
+        fn r_prediction<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+            r::prediction_state(py, &self.brain)
+        }
+
+        fn r_brain<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+            r::brain_state(py, &self.brain)
+        }
+
+        fn r_treatment<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+            r::treatment_state(py, &self.brain)
+        }
+
+        fn r_encode(&mut self, features: Vec<String>, menu: usize, grow: bool) -> PyResult<Vec<(i32, i32)>> {
+            let ids = self.brain.encode(&features, menu, grow)?;
+            Ok(ids.into_iter().map(|id| self.brain.lattice.pos(id)).collect())
+        }
+
+        fn r_motor_gate(&self) -> Vec<((i32, i32), f64)> {
+            let currents = self.brain.research_motor_gate();
+            currents.entries.iter().map(|&(id, v)| (self.brain.lattice.pos(id), v)).collect()
+        }
+
+        // ----- interventions -----
+
+        #[pyo3(signature = (stimulus, learn=false, competition=Vec::new(), currents=Vec::new()))]
+        fn r_tick(&mut self, stimulus: Vec<(i32, i32)>, learn: bool, competition: Vec<(i32, i32)>,
+                  currents: Vec<((i32, i32), f64)>) -> PyResult<Vec<(i32, i32)>> {
+            let stimulus: Vec<usize> = stimulus.into_iter().map(|p| r::id_of(&self.brain, p)).collect::<PyResult<_>>()?;
+            let competition: Vec<usize> = competition.into_iter().map(|p| r::id_of(&self.brain, p)).collect::<PyResult<_>>()?;
+            let currents = r::currents_from(&self.brain, currents)?;
+            self.brain.lattice.tick(&stimulus, learn, &competition, &currents)?;
+            Ok(self.brain.lattice.snapshot_spikes())
+        }
+
+        fn r_present(&mut self, menu: usize, positions: Vec<(i32, i32)>, learn: bool) -> PyResult<()> {
+            let ids: Vec<usize> = positions.into_iter().map(|p| r::id_of(&self.brain, p)).collect::<PyResult<_>>()?;
+            Ok(self.brain.controller_sense(menu, ids, learn)?)
+        }
+
+        fn r_reset_activity(&mut self) {
+            self.brain.lattice.reset_activity();
+        }
+
+        fn r_reset_context(&mut self) {
+            self.brain.lattice.reset_context();
+        }
+
+        fn r_reset_tags(&mut self) {
+            self.brain.lattice.tag_generation += 1;
+        }
+
+        fn r_set_context_mode(&mut self, mode: &str) -> PyResult<()> {
+            r::set_context_mode(&mut self.brain, mode)
+        }
+
+        fn r_set_continuous(&mut self, menu: usize, value: bool) {
+            self.brain.continuous_override.insert(menu, value);
+        }
+
+        fn r_set_node(&mut self, pos: (i32, i32), fields: &Bound<'_, PyDict>) -> PyResult<()> {
+            let id = r::id_of(&self.brain, pos)?;
+            r::set_node(&mut self.brain, id, fields)
+        }
+
+        fn r_set_link(&mut self, source: (i32, i32), target: (i32, i32), fields: &Bound<'_, PyDict>) -> PyResult<()> {
+            let s = r::id_of(&self.brain, source)?;
+            let t = r::id_of(&self.brain, target)?;
+            let link = self.brain.lattice.nodes[s].link_mut(t).ok_or_else(|| PyKeyError::new_err(format!("{source:?}->{target:?}")))?;
+            r::set_link(link, fields)
+        }
+
+        /// Add a contact with the cell's own `forge_link` rule, adding the neighbour if needed.
+        #[pyo3(signature = (source, target, weight, plastic=true))]
+        fn r_add_link(&mut self, source: (i32, i32), target: (i32, i32), weight: f64, plastic: bool) -> PyResult<()> {
+            let s = r::id_of(&self.brain, source)?;
+            let t = r::id_of(&self.brain, target)?;
+            let node = &mut self.brain.lattice.nodes[s];
+            if !node.neighbours.contains(&t) {
+                node.neighbours.push(t);
+            }
+            Ok(node.forge_link(t, weight, plastic)?)
+        }
+
+        fn r_remove_link(&mut self, source: (i32, i32), target: (i32, i32)) -> PyResult<bool> {
+            let s = r::id_of(&self.brain, source)?;
+            let t = r::id_of(&self.brain, target)?;
+            let node = &mut self.brain.lattice.nodes[s];
+            let before = node.links.len();
+            node.links.retain(|l| l.target != t);
+            Ok(node.links.len() != before)
+        }
+
+        fn r_preallocate(&mut self, key: Vec<String>) -> PyResult<()> {
+            Ok(self.brain.add_receptor(key)?)
+        }
+
+        fn r_gate_override(&mut self, keep: (i32, i32), release: (i32, i32), move_motor: (i32, i32),
+                           report_motors: Vec<(i32, i32)>) -> PyResult<()> {
+            r::gate_override(&mut self.brain, keep, release, move_motor, report_motors)
+        }
+
+        fn r_decision_state(&self) -> (Vec<u32>, usize) {
+            self.brain.decision_state()
+        }
+
+        fn r_set_decision_state(&mut self, words: Vec<u32>, index: usize) -> PyResult<()> {
+            Ok(self.brain.set_decision_state(&words, index)?)
+        }
+
+        #[pyo3(signature = (seed, spread, regulate, include_fixed=false, sleep_on_reset=true, track_paths=true))]
+        fn r_install_treatment(&mut self, seed: i128, spread: f64, regulate: bool, include_fixed: bool,
+                               sleep_on_reset: bool, track_paths: bool) -> PyResult<()> {
+            r::install_treatment(&mut self.brain, seed, spread, regulate, include_fixed, sleep_on_reset, track_paths)
+        }
+
+        fn r_treatment_phase(&mut self, training: bool, regulate: bool) {
+            self.brain.lattice.treatment_phase(training, regulate);
+        }
+
+        fn r_reward_credit(&mut self, trace: HashMap<((i32, i32), (i32, i32)), f64>, reward: f64, terminal: bool,
+                           curiosity: bool) -> PyResult<bool> {
+            let trace = r::eligibility_from(&self.brain, trace)?;
+            Ok(self.brain.reward(&trace, reward, terminal, curiosity)?)
+        }
+
+        fn r_set_eligibility(&mut self, trace: Vec<(((i32, i32), (i32, i32)), f64)>) -> PyResult<()> {
+            let mut next = crate::ordmap::OrdMap::new();
+            for ((s, t), v) in trace {
+                next.insert((r::id_of(&self.brain, s)?, r::id_of(&self.brain, t)?), v);
+            }
+            self.brain.eligibility = next;
+            Ok(())
+        }
+
+        fn r_set_motor_bias(&mut self, motor: (i32, i32), value: f64) -> PyResult<()> {
+            let id = r::id_of(&self.brain, motor)?;
+            self.brain.motor_bias.insert(id, value);
+            Ok(())
+        }
+
+        fn r_mark_dirty(&mut self, source: (i32, i32), target: (i32, i32)) -> PyResult<()> {
+            let e = (r::id_of(&self.brain, source)?, r::id_of(&self.brain, target)?);
+            self.brain.dirty_insert(e);
+            Ok(())
+        }
+
+        fn r_clear_dynamics(&mut self) {
+            self.brain.lattice.clear_dynamics();
+        }
+
+        fn r_set_lattice(&mut self, fields: &Bound<'_, PyDict>) -> PyResult<()> {
+            for (key, value) in fields.iter() {
+                let key: String = key.extract()?;
+                match key.as_str() {
+                    "learning_ticks" => self.brain.lattice.learning_ticks = value.extract()?,
+                    "spikes" => {
+                        let positions: Vec<(i32, i32)> = value.extract()?;
+                        let ids: Vec<usize> = positions.into_iter().map(|p| r::id_of(&self.brain, p)).collect::<PyResult<_>>()?;
+                        self.brain.lattice.set_spikes(&ids);
+                    }
+                    "traces" => {
+                        let traces: HashMap<(i32, i32), f64> = value.extract()?;
+                        for (p, v) in traces {
+                            let id = r::id_of(&self.brain, p)?;
+                            self.brain.lattice.set_trace(id, v);
+                        }
+                    }
+                    _ => return Err(PyValueError::new_err(format!("lattice field {key:?} cannot be set"))),
+                }
+            }
+            Ok(())
+        }
+
+        fn r_encode_keys(&mut self, keys: Vec<Vec<String>>, menu: usize) -> PyResult<Vec<(i32, i32)>> {
+            let ids = self.brain.encode_keys(&keys, menu, false)?;
+            Ok(ids.into_iter().map(|id| self.brain.lattice.pos(id)).collect())
+        }
+
+        fn sense_keys(&mut self, keys: Vec<Vec<String>>, menu: usize, learn: bool) -> PyResult<()> {
+            Ok(self.brain.sense_keys(&keys, menu, learn)?)
+        }
+
+        fn choose_keys(&mut self, keys: Vec<Vec<String>>, menu: usize, learn: bool) -> PyResult<Option<usize>> {
+            self.brain.sense_keys(&keys, menu, learn)?;
+            Ok(self.brain.motor_step(menu, learn)?)
         }
     }
 

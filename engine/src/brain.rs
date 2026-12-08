@@ -82,69 +82,71 @@ pub struct SleepReport {
 #[derive(Clone)]
 pub struct Brain {
     pub lattice: Lattice,
-    rng: PyRandom,
-    initialization: PyRandom,
-    association_rng: PyRandom,
+    pub rng: PyRandom,
+    pub initialization: PyRandom,
+    pub association_rng: PyRandom,
     pub controllers: Vec<Vec<Id>>,
-    receptors: HashMap<(usize, Vec<String>), Id>,
-    shared_receptors: Vec<(Vec<String>, Id)>,
-    shared_index: HashMap<Vec<String>, Id>,
-    receptor_copies: HashMap<Id, Vec<Id>>,
-    next_receptor_column: i32,
+    pub receptors: HashMap<(usize, Vec<String>), Id>,
+    pub shared_receptors: Vec<(Vec<String>, Id)>,
+    pub shared_index: HashMap<Vec<String>, Id>,
+    pub receptor_copies: HashMap<Id, Vec<Id>>,
+    pub next_receptor_column: i32,
     pub motor_bias: HashMap<Id, f64>,
     pub eligibility: OrdMap<Edge, f64>,
-    dirty: HashSet<Edge>,
+    pub dirty: HashSet<Edge>,
     // CooperativeBrain modes
-    action_credit: bool,
-    broad_exploration: bool,
-    action_recency: bool,
-    action_recency_gain: f64,
-    action_recency_decay: f64,
-    terminal_homeostasis: bool,
-    local_homeostasis: bool,
-    leaky_homeostasis: bool,
-    homeostatic: bool,
-    reward_homeostasis: bool,
-    covariance: bool,
-    value_plasticity: bool,
-    habituation: bool,
-    prediction_error: bool,
-    accumulation: bool,
-    precision_aversive: bool,
-    aversive: bool,
-    symmetric: bool,
-    competitive: bool,
-    curiosity: String,
+    pub action_credit: bool,
+    pub broad_exploration: bool,
+    pub action_recency: bool,
+    pub action_recency_gain: f64,
+    pub action_recency_decay: f64,
+    pub terminal_homeostasis: bool,
+    pub local_homeostasis: bool,
+    pub leaky_homeostasis: bool,
+    pub homeostatic: bool,
+    pub reward_homeostasis: bool,
+    pub covariance: bool,
+    pub value_plasticity: bool,
+    pub habituation: bool,
+    pub prediction_error: bool,
+    pub accumulation: bool,
+    pub precision_aversive: bool,
+    pub aversive: bool,
+    pub symmetric: bool,
+    pub competitive: bool,
+    pub curiosity: String,
     // SpikingBrain options
-    relay_copies: usize,
+    pub relay_copies: usize,
     pub recurrent_context: bool,
     pub associative: bool,
-    systems: Vec<String>,
-    reward_system: bool,
-    readout_decay: Option<f64>,
-    inhibitory_readout: bool,
-    bias_credit: bool,
-    surprise_exploration: f64,
-    surprise_volatility: bool,
-    sensory_memory: i64,
-    memory_action_reset: bool,
-    memory_release_local: bool,
-    memory_keep_refresh: bool,
-    reward_td: bool,
-    novelty_gain: f64,
-    novelty_value: bool,
-    frustration_gain: f64,
-    frustration_mode: String,
-    conjunction_growth: Option<ConjunctionGrowth>,
-    frustration_growth: Option<ConjunctionGrowth>,
-    decision_edges: Vec<Edge>,
-    decision_drive: OrdMap<Id, f64>,
-    exposures: HashMap<Id, i64>,
-    association_relays: Vec<Id>,
-    interneurons: Vec<Id>,
-    memory_cells: Vec<Id>,
-    conjunction_cells: Vec<Id>,
-    last_decision_sources: Vec<Id>,
+    pub systems: Vec<String>,
+    pub reward_system: bool,
+    pub readout_decay: Option<f64>,
+    pub inhibitory_readout: bool,
+    pub bias_credit: bool,
+    pub surprise_exploration: f64,
+    pub surprise_volatility: bool,
+    pub sensory_memory: i64,
+    pub memory_action_reset: bool,
+    pub memory_release_local: bool,
+    pub memory_keep_refresh: bool,
+    pub reward_td: bool,
+    pub novelty_gain: f64,
+    pub novelty_value: bool,
+    pub frustration_gain: f64,
+    pub frustration_mode: String,
+    pub conjunction_growth: Option<ConjunctionGrowth>,
+    pub frustration_growth: Option<ConjunctionGrowth>,
+    pub decision_edges: Vec<Edge>,
+    pub decision_drive: OrdMap<Id, f64>,
+    pub exposures: HashMap<Id, i64>,
+    pub association_relays: Vec<Id>,
+    pub interneurons: Vec<Id>,
+    pub memory_cells: Vec<Id>,
+    pub conjunction_cells: Vec<Id>,
+    pub last_decision_sources: Vec<Id>,
+    /// Research control: per-action-group override of continuous sensing.
+    pub continuous_override: HashMap<usize, bool>,
     // Counters and last-decision diagnostics
     pub decisions: i64,
     pub sleeps: i64,
@@ -286,6 +288,7 @@ impl Brain {
             memory_cells: Vec::new(),
             conjunction_cells: Vec::new(),
             last_decision_sources: Vec::new(),
+            continuous_override: HashMap::new(),
             decisions: 0,
             sleeps: 0,
             consolidations: 0,
@@ -328,7 +331,7 @@ impl Brain {
         self.controllers.iter().flatten().copied().collect()
     }
 
-    fn dirty_insert(&mut self, edge: Edge) {
+    pub fn dirty_insert(&mut self, edge: Edge) {
         if self.lattice.developing {
             self.lattice.reward_dirty.insert(edge);
         } else {
@@ -362,7 +365,7 @@ impl Brain {
         keys
     }
 
-    fn encode(&mut self, features: &[String], menu: usize, grow: bool) -> Result<Vec<Id>> {
+    pub fn encode(&mut self, features: &[String], menu: usize, grow: bool) -> Result<Vec<Id>> {
         let mut active: Vec<Id> = Vec::new();
         for key in self.sensory_keys(features) {
             let index = (menu, key);
@@ -378,7 +381,7 @@ impl Brain {
         Ok(active.iter().flat_map(|r| self.receptor_copies[r].iter().copied()).collect())
     }
 
-    fn add_receptor(&mut self, key: Vec<String>) -> Result<()> {
+    pub fn add_receptor(&mut self, key: Vec<String>) -> Result<()> {
         if self.shared_index.contains_key(&key) {
             return Ok(());
         }
@@ -674,25 +677,66 @@ impl Brain {
         currents
     }
 
+    /// Motor suppression used while sensing and idling (`_context_motor_gate`).
+    pub fn research_motor_gate(&self) -> Currents {
+        self.sensory_motor_gate()
+    }
+
     fn sensory_motor_gate(&self) -> Currents {
         self.suppress_motors(&self.all_motors())
     }
 
-    fn controller_sense(&mut self, stimulus: Vec<Id>, learn: bool) -> Result<()> {
-        let continuous = self.continuous();
+    /// Present encoded sensory positions as a controller does (`MotorController._sense`).
+    pub fn controller_sense(&mut self, menu: usize, stimulus: Vec<Id>, learn: bool) -> Result<()> {
+        let sensory = self.continuous();
+        let continuous = self.continuous_override.get(&menu).copied().unwrap_or(sensory);
         if !continuous {
             self.lattice.reset_activity();
         }
         for stimulus in [stimulus, Vec::new()] {
-            let currents = if continuous { self.sensory_motor_gate() } else { Currents::new() };
-            self.lattice.tick(&stimulus, learn && continuous, &[], &currents)?;
+            let currents = if sensory { self.sensory_motor_gate() } else { Currents::new() };
+            self.lattice.tick(&stimulus, learn && sensory, &[], &currents)?;
         }
         Ok(())
     }
 
     pub fn sense(&mut self, features: &[String], menu: usize, learn: bool) -> Result<()> {
         let stimulus = self.encode(features, menu, learn)?;
-        self.controller_sense(stimulus, learn)
+        self.controller_sense(menu, stimulus, learn)
+    }
+
+    /// Encode explicit channel keys without the default feature expansion (fixed-encoder control).
+    pub fn encode_keys(&mut self, keys: &[Vec<String>], menu: usize, grow: bool) -> Result<Vec<Id>> {
+        let mut active: Vec<Id> = Vec::new();
+        for key in keys {
+            let index = (menu, key.clone());
+            if !self.receptors.contains_key(&index) && grow {
+                self.add_receptor(key.clone())?;
+            }
+            match self.receptors.get(&index) {
+                Some(&receptor) => {
+                    if !active.contains(&receptor) {
+                        active.push(receptor);
+                    }
+                }
+                None => return err(format!("no sensory channel for key {key:?}")),
+            }
+        }
+        Ok(active.iter().flat_map(|r| self.receptor_copies[r].iter().copied()).collect())
+    }
+
+    pub fn sense_keys(&mut self, keys: &[Vec<String>], menu: usize, learn: bool) -> Result<()> {
+        let stimulus = self.encode_keys(keys, menu, false)?;
+        self.controller_sense(menu, stimulus, learn)
+    }
+
+    /// Decision-noise generator state, for matched probes that save and restore it.
+    pub fn decision_state(&self) -> (Vec<u32>, usize) {
+        self.rng.state()
+    }
+
+    pub fn set_decision_state(&mut self, words: &[u32], index: usize) -> Result<()> {
+        self.rng.set_state(words, index)
     }
 
     pub fn choose(&mut self, features: &[String], menu: usize, learn: bool) -> Result<Option<usize>> {
@@ -764,7 +808,7 @@ impl Brain {
         Ok(menu)
     }
 
-    fn readout_sources(&self) -> Vec<(Id, f64)> {
+    pub fn readout_sources(&self) -> Vec<(Id, f64)> {
         let mut sources: Vec<(Id, f64)> = self.lattice.spikes.iter().map(|&id| (id, 1.0)).collect();
         if let (Some(decay), true) = (self.readout_decay, self.associative) {
             let clock = self.lattice.context_clock;
@@ -787,7 +831,7 @@ impl Brain {
         sources
     }
 
-    fn exploration_scale(&self) -> f64 {
+    pub fn exploration_scale(&self) -> f64 {
         if self.surprise_exploration == 0.0 || !self.lattice.developing {
             return 1.0;
         }
@@ -1124,7 +1168,7 @@ impl Brain {
     }
 
     /// `CooperativeBrain._reward`: relay- or contact-centred reward credit.
-    fn reward(&mut self, trace: &[(Edge, f64)], reward: f64, terminal: bool, curiosity: bool) -> Result<bool> {
+    pub fn reward(&mut self, trace: &[(Edge, f64)], reward: f64, terminal: bool, curiosity: bool) -> Result<bool> {
         let use_curiosity = curiosity && terminal && self.curiosity != "none";
         if trace.is_empty() || (reward == 0.0 && !self.prediction_error && !use_curiosity) {
             return Ok(false);

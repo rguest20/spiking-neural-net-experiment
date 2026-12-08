@@ -104,6 +104,19 @@ impl PyRandom {
         y
     }
 
+    pub fn state(&self) -> (Vec<u32>, usize) {
+        (self.mt.to_vec(), self.index)
+    }
+
+    pub fn set_state(&mut self, words: &[u32], index: usize) -> crate::node::Result<()> {
+        if words.len() != N || index > N {
+            return crate::node::err("invalid generator state");
+        }
+        self.mt.copy_from_slice(words);
+        self.index = index;
+        Ok(())
+    }
+
     pub fn random(&mut self) -> f64 {
         let a = (self.genrand_u32() >> 5) as f64;
         let b = (self.genrand_u32() >> 6) as f64;

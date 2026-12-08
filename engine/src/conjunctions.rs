@@ -7,17 +7,17 @@ use crate::node::Id;
 use crate::ordmap::OrdMap;
 
 #[derive(Clone, Copy, Default)]
-struct PairStatistic {
-    error: f64,
-    count: i64,
+pub struct PairStatistic {
+    pub error: f64,
+    pub count: i64,
 }
 
 #[derive(Clone)]
 pub struct ConjunctionGrowth {
-    rate: f64,
-    threshold: f64,
-    minimum: i64,
-    pairs: HashMap<(Id, Id), PairStatistic>,
+    pub rate: f64,
+    pub threshold: f64,
+    pub minimum: i64,
+    pub pairs: HashMap<(Id, Id), PairStatistic>,
     pub grown: OrdMap<(Id, Id), Id>,
 }
 

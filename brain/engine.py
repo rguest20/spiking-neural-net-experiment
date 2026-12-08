@@ -13,9 +13,9 @@ research interventions and must not be used by ordinary environments.
 from math import isfinite
 from numbers import Real
 
-from .developing import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS, SYSTEMS
-from .lattice import CONTEXT_MODES
-from .cooperative import CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, PLASTICITY_MODES
+from .options import (CONTEXT_MODES, CREDIT_MODES, CURIOSITY_MODES, EXPLORATION_MODES, INTEGRATED_OPTIONS,
+                      PLASTICITY_MODES, PREVIOUS_DEFAULTS, SYSTEMS)
+from .research import DecisionNoise, Research
 
 try:
     import spikebrain_engine as _native
@@ -204,22 +204,6 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
     }
 
 
-class _DecisionNoise:
-    """Research control matching ``brain.rng.seed(n)`` on the Python reference.
-
-    Frozen probes reseed exploration and competition noise so matched
-    evaluations see the same draws. No other random-number access is exposed.
-    """
-
-    def __init__(self, native):
-        self._native = native
-
-    def seed(self, value: int) -> None:
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise TypeError("the Rust engine accepts integer decision seeds only")
-        self._native.seed_decisions(value)
-
-
 def _features(features) -> list[str]:
     values = list(features)
     if any(not isinstance(feature, str) for feature in values):
@@ -261,13 +245,30 @@ class RustSpikingBrain:
         except KeyError:
             raise KeyError(menu) from None
 
+    def _channel_keys(self, features):
+        """Sensory channel keys for an observation; None selects the growing shared encoder.
+
+        Overriding this declares a fixed sensory-encoding control (for example
+        hashed channels). Such brains present only preallocated channels and
+        cannot use compact sensory retirement.
+        """
+        return None
+
     def sense(self, features, menu, *, learn: bool) -> None:
         """Present an observation without selecting an action."""
-        self._native.sense(_features(features), self._menu(menu), bool(learn))
+        keys = self._channel_keys(frozenset(features))
+        if keys is None:
+            self._native.sense(_features(features), self._menu(menu), bool(learn))
+        else:
+            self._native.sense_keys([list(key) for key in keys], self._menu(menu), bool(learn))
 
     def choose(self, features, menu, *, learn: bool):
         index = self._menu(menu)
-        action = self._native.choose(_features(features), index, bool(learn))
+        keys = self._channel_keys(frozenset(features))
+        if keys is None:
+            action = self._native.choose(_features(features), index, bool(learn))
+        else:
+            action = self._native.choose_keys([list(key) for key in keys], index, bool(learn))
         return None if action is None else self._menus[index][action]
 
     def motor_step(self, menu, *, learn: bool):
@@ -307,6 +308,8 @@ class RustSpikingBrain:
               max_channels: int = 8):
         if not isinstance(compact, bool):
             raise ValueError("compact must be a boolean")
+        if compact and type(self)._channel_keys is not RustSpikingBrain._channel_keys:
+            raise ValueError("retirement requires the regrowing shared sensory encoder")
         for name, value in (("min_idle_ticks", min_idle_ticks), ("max_channels", max_channels)):
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -321,9 +324,14 @@ class RustSpikingBrain:
     # ----- explicit research interventions --------------------------------
 
     @property
-    def rng(self) -> _DecisionNoise:
-        """Reseedable decision noise for matched frozen probes (``brain.rng.seed(n)``)."""
-        return _DecisionNoise(self._native)
+    def rng(self) -> DecisionNoise:
+        """Decision noise for matched frozen probes: ``seed``, ``getstate`` and ``setstate``."""
+        return DecisionNoise(self._native)
+
+    @property
+    def research(self) -> Research:
+        """Instrumentation and explicit interventions; never part of the environment interface."""
+        return Research(self)
 
     def reset_activity(self) -> None:
         """Clear transient neural activity without changing learned synapses."""
