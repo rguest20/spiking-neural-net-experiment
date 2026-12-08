@@ -20,9 +20,10 @@ The brain runs in a Rust engine (`engine/`, Python module `spikebrain_engine`).
 Environments, games and experiment runners stay in Python and build brains with
 `brain.create_brain(menus, seed, **options)`, which returns a `RustSpikingBrain`.
 They interact with it only through observations, action groups, elapsed time and
-outcomes. The engine is a bit-exact port of the former Python implementation and
-runs 14-42x faster. Historical write-ups call the shared brain `SpikingBrain`,
-the name of that implementation.
+outcomes. The engine began as a bit-exact port of the former Python
+implementation and runs 14-42x faster. It is now the reference implementation.
+Historical write-ups call the shared brain `SpikingBrain`, the name of that
+implementation.
 
 `brain.research` holds read-only instrumentation (views of cells, contacts,
 channels, gates, reward and prediction state; a per-tick propagation recorder)
@@ -37,10 +38,13 @@ python -m pip install maturin
 (cd engine && maturin develop --release)       # build and install the engine
 python -m unittest discover -s tests           # Python tests
 (cd engine && cargo test --no-default-features) # Rust mechanism tests
-python -m experiments.engine_parity            # check against recorded Python-reference traces
+python -m experiments.engine_regression        # check against the engine's recorded traces
 ```
 
-See the [migration checklist](RUST_MIGRATION_CHECKLIST.md) for parity and
+`experiments.engine_regression` replays a seeded workload and compares actions,
+spikes and final neural state with `tests/data/engine_traces.json.gz`. Re-record
+the traces (`--record`) only for an intended, documented behaviour change. The
+[migration checklist](RUST_MIGRATION_CHECKLIST.md) records the migration and its
 performance results.
 
 ## Shared-brain experiment

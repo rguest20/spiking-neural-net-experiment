@@ -1,19 +1,20 @@
-"""Check the Rust brain engine against stored Python-reference traces.
+"""Regression check of the Rust brain against its own recorded traces.
 
-The Python reference implementation has been retired. Before it was removed,
-its behaviour on a seeded workload was recorded in
-``tests/data/reference_traces.json.gz``: actions, spike-set digests after every
-operation, and the complete final neural state for representative
-configurations and explicit interventions. This tool replays the same workload
-on the Rust engine and compares.
+``tests/data/engine_traces.json.gz`` holds the engine's behaviour on a seeded
+workload: actions, spike-set digests after every operation, and the complete
+final neural state for representative configurations and explicit
+interventions. This tool replays the workload and reports any difference.
 
 The workload is a seeded stream of observations, decisions, outcomes, unobserved
 time and sleep. Its hidden reward rule is environment infrastructure only; this
-tool measures engine equivalence, not cognitive performance.
+tool detects behaviour changes, not cognitive performance.
 
-    python -m experiments.engine_parity                      # check all stored scenarios
-    python -m experiments.engine_parity --scenarios full     # check selected scenarios
-    python -m experiments.engine_parity --record PATH        # re-record (deliberate behaviour changes only)
+    python -m experiments.engine_regression                      # check all stored scenarios
+    python -m experiments.engine_regression --scenarios full     # check selected scenarios
+    python -m experiments.engine_regression --record             # re-record after a deliberate behaviour change
+
+Re-record only for an intended, documented change to neural behaviour, and
+report which scenarios changed.
 """
 
 import argparse
@@ -30,7 +31,7 @@ from brain.options import SYSTEMS
 
 MENUS = (("left", "right", "wait"), ("up", "down"))
 VOCABULARY = tuple(f"f{index}" for index in range(24))
-REFERENCE = Path(__file__).resolve().parent.parent / "tests" / "data" / "reference_traces.json.gz"
+TRACES = Path(__file__).resolve().parent.parent / "tests" / "data" / "engine_traces.json.gz"
 
 # Representative configurations covering every ported subsystem.
 CONFIGS = {
@@ -153,7 +154,7 @@ def encode_state(state: dict) -> dict:
 
 
 def scenarios(factory) -> dict:
-    """All reference scenarios, each run on a brain made by ``factory(menus, seed, **options)``."""
+    """All recorded scenarios, each run on a brain made by ``factory(menus, seed, **options)``."""
     results = {}
     for name, options in CONFIGS.items():
         results[name] = Recorder(factory(MENUS, SEED, **options)).run(workload(SEED, STEPS)).result()
@@ -182,7 +183,11 @@ def scenarios(factory) -> dict:
 
 
 def compare_state(reference: dict, candidate: dict, tolerance: float = 1e-12) -> list[str]:
-    """Differences between two encoded states beyond floating point tolerance."""
+    """Differences between two encoded states.
+
+    The tolerance allows for last-bit differences in platform math libraries;
+    on one platform the engine is deterministic.
+    """
     problems = []
     for key in ("clock", "spikes", "eligibility"):
         if reference[key] != candidate[key]:
@@ -230,12 +235,12 @@ def compare(reference: dict, candidate: dict) -> list[str]:
     return problems
 
 
-def load_reference(path: Path = REFERENCE) -> dict:
+def load_traces(path: Path = TRACES) -> dict:
     with gzip.open(path, "rt") as handle:
         return json.load(handle)
 
 
-def save_reference(results: dict, path: Path) -> None:
+def save_traces(results: dict, path: Path = TRACES) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(path, "wt") as handle:
         json.dump(results, handle, separators=(",", ":"), default=list)
@@ -249,13 +254,19 @@ def normalise(results: dict) -> dict:
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--scenarios", nargs="+")
-    parser.add_argument("--record", type=Path, help="write fresh Rust-engine traces here instead of checking")
+    parser.add_argument("--record", nargs="?", type=Path, const=TRACES,
+                        help="write fresh traces (default: the stored trace file) instead of checking")
     args = parser.parse_args()
     fresh = normalise(scenarios(RustSpikingBrain))
     if args.record:
-        save_reference(fresh, args.record)
+        changed = []
+        if args.record.exists():
+            previous = load_traces(args.record)
+            changed = [name for name in fresh if name not in previous or compare(previous[name], fresh[name])]
+        save_traces(fresh, args.record)
+        print(f"recorded {len(fresh)} scenarios; changed: {', '.join(changed) or 'none'}")
         return
-    reference = load_reference()
+    reference = load_traces()
     names = args.scenarios or list(reference)
     failed = False
     for name in names:

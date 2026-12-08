@@ -24,7 +24,7 @@ wrapper (`engine.py`, `RustSpikingBrain`, `create_brain`), the research
 interface (`research.py`), read-only diagnostics (`diagnostics.py`) and option
 names (`options.py`). Every experiment and test uses that interface. Before
 deletion, seeded Python-reference traces were stored in
-`tests/data/reference_traces.json.gz`. Small runs of 46 experiment commands, and
+`tests/data/reference_traces.json.gz` (now `engine_traces.json.gz`). Small runs of 46 experiment commands, and
 11 longer runs, reproduce the Python reference byte for byte.
 
 ## Acceptance criteria (defined before implementation)
@@ -60,7 +60,7 @@ Switch-over gate: default delegation only after B1-B4 and P1 hold.
       19 scenarios (15 configurations, two intervention sequences, compact sleep
       retirement and a deep-copied, reseeded frozen probe) with actions, a spike-set
       digest after every operation and the complete final neural state.
-      `python -m experiments.engine_parity` checks the engine against them;
+      `python -m experiments.engine_parity` (now `engine_regression`) checked the engine against them;
       `tests/test_rust_engine.py` runs the same check.
 - [x] Record benchmark throughput, neuron counts, synapse counts, and memory use
       (`experiments/neural_scaling.py`, results below).
@@ -260,6 +260,16 @@ faster. Idle full-system ticks remain slower than learning ticks on both
 engines; the per-tick temporal-association pass over every sequence contact is
 the main remaining cost.
 
+## After the migration
+
+The Rust engine is now the reference implementation, and parity with the former
+Python brain is no longer checked. The stored traces were re-recorded from the
+engine (`tests/data/engine_traces.json.gz`, no scenario changed). They serve as
+the engine's own regression baseline through `python -m
+experiments.engine_regression` and `tests/test_rust_engine.py`. Behaviour
+changes are judged on their own merits against these traces and the
+experiment baselines; they no longer need a Python counterpart.
+
 ## Correctness audit
 
 A targeted audit after the migration. The deleted Python implementation was
@@ -323,7 +333,7 @@ reports) include:
 1. Verify builds on Linux and x86-64 (only macOS arm64 with CPython 3.14.7 is
    verified) and consider a serialisation format; `deepcopy` is the only
    persistence.
-2. Re-record `tests/data/reference_traces.json.gz` with `--record` only after a
+2. Re-record `tests/data/engine_traces.json.gz` with `--record` only after a
    deliberate, documented behaviour change.
 3. Optional performance work that preserves behaviour exactly, for example
    lazily decayed state to skip quiet ticks; see POTENTIAL_EXPERIMENTS.md
@@ -336,7 +346,7 @@ python -m pip install maturin
 (cd engine && maturin develop --release)        # installs spikebrain_engine into the active venv
 python -m unittest discover -s tests            # Python tests (265)
 (cd engine && cargo test --no-default-features) # Rust mechanism tests (61)
-python -m experiments.engine_parity             # check against recorded Python-reference traces
+python -m experiments.engine_regression         # check against the engine's recorded traces
 python -m experiments.neural_scaling --features 512 --ticks 1024
 ```
 

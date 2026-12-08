@@ -235,7 +235,7 @@ mod python {
             Ok(self.brain.controllers[menu].iter().map(|&id| self.brain.lattice.pos(id)).collect())
         }
 
-        /// Copy neural state into plain Python values (same layout as `brain.diagnostics.python_snapshot`).
+        /// Copy neural state into plain Python values (read-only instrumentation).
         fn snapshot<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
             let b = &self.brain;
             let lattice = &b.lattice;
@@ -546,7 +546,7 @@ mod python {
         }
     }
 
-    /// Draw from the engine's port of `random.Random` for parity checks.
+    /// Draw from the engine's port of `random.Random`, to test its compatibility with CPython's generator.
     #[pyfunction]
     fn _random_stream(seed: i128, method: &str, count: usize, arg: usize) -> PyResult<Vec<f64>> {
         let mut rng = PyRandom::new(seed);

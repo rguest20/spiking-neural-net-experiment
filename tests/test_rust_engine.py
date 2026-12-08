@@ -7,13 +7,14 @@ from unittest.mock import patch
 
 from brain import RustSpikingBrain, create_brain
 from brain.diagnostics import size, snapshot
-from experiments.engine_parity import MENUS, compare, load_reference, normalise, scenarios
+from experiments.engine_regression import MENUS, compare, load_traces, normalise, scenarios
 
 import spikebrain_engine
 
 
 class RustEngineTest(unittest.TestCase):
-    def test_random_streams_match_python(self):
+    def test_decision_noise_generator_matches_cpython_random(self):
+        # Decision noise converts to and from ``random.Random`` state (rng.to_random/from_random).
         for seed in (0, 17, -3, 17 ^ 0x5E175, 2 ** 40 + 1):
             rng = Random(seed)
             self.assertEqual(spikebrain_engine._random_stream(seed, "random", 700, 0),
@@ -25,8 +26,8 @@ class RustEngineTest(unittest.TestCase):
                     expected += rng.sample(range(n), min(8, n))
                 self.assertEqual(spikebrain_engine._random_stream(seed, "sample", 5, n), [float(v) for v in expected])
 
-    def test_engine_reproduces_recorded_python_reference(self):
-        reference = load_reference()
+    def test_engine_reproduces_its_recorded_traces(self):
+        reference = load_traces()
         fresh = normalise(scenarios(RustSpikingBrain))
         self.assertEqual(set(fresh), set(reference))
         for name, recorded in reference.items():
