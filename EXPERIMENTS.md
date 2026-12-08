@@ -1628,6 +1628,45 @@ and vault. Simple feature novelty is not useful curiosity here; something
 closer to learning progress or prediction error about action consequences
 may be needed.
 
+**Can the architecture learn the key distinction? (scratch harness, seeds
+29 and 59).** After the 3,072 mixed episodes, each learner continued with TD
+for 2,048 episodes, either from the blue-key starts only or, as a control,
+with the same mixed starts. Frozen wins per start, out of 10:
+
+| Seed / continuation | Courtyard | Hallway + blue | Garden + blue | First action in hallway, red / blue key |
+| --- | --- | --- | --- | --- |
+| 29 / blue only | **0** (was 10) | 0 | 0 | unlock / unlock |
+| 29 / mixed control | 10 | 0 | 0 | unlock / unlock |
+| 59 / blue only | **0** (was 10) | **10** | 0 | unlock / **take** |
+| 59 / mixed control | 10 | 0 | 0 | unlock / unlock |
+
+During blue-only training, seed 59's hallway-plus-blue wins rose from 22 to
+95, 124 and 128 per 512 episodes, and `unlock` with the blue key fell from
+80% to 11% of hallway decisions. Seed 29 improved slowly, from 3 to 19 wins
+per 512 episodes, with west rising from 2% to 11%. With mixed continuation,
+blue-start wins stayed at 1–10 per 512: frequent courtyard successes keep
+reinforcing "hallway → unlock" regardless of key.
+
+So the architecture can learn the distinction given focused experience,
+which the natural mix does not provide. But learning it **catastrophically
+overwrote the courtyard plan** on both seeds. Seed 59's frozen traces after
+blue-only training show why:
+
+- From the hallway with the blue key, it takes the torch, goes west, takes
+  the red key, then east, unlock, east, open.
+- From the courtyard, it repeats `take` indefinitely.
+
+The new route reinforced "torch not held → take" in the hallway. In the
+courtyard that single-feature association, together with `room:courtyard`,
+keeps voting for `take`. The contexts are not adequately separated.
+
+Both failures, `unlock` with the wrong key and `take` after the key is held,
+are repetitions of an action that no longer changes the observed state. This
+motivates a general *frustration/surprise* mechanism: when an action's
+expected consequence does not occur, the brain should temporarily reduce
+confidence in its current preference and attend to features that
+distinguish the situation. It is not yet implemented.
+
 **Interpretation.** Temporal-difference bootstrapping is the mechanism that
 turns rare successes into a learned multi-step plan. It does so only when
 early exploration happens to produce a few wins, which occurred on two of six

@@ -580,3 +580,10 @@ from the courtyard 10/10 times, including taking the torch. Without TD:
 - *A discount below 1* produced a uniform positive TD error under uniformly
   negative values, collapsing the policy onto one action; γ = 1 removed
   this.
+
+**Context separation in the dungeon.** Focused blue-key training taught one
+learner the key distinction (frozen 10/10 from the hallway with the blue
+key), but it erased the courtyard plan on both learners (10/10 → 0/10).
+Single-feature associations, such as "torch not held → take", transferred
+between rooms. Mixed training never learned the distinction. Repeating an
+action that no longer changes anything is the common failure signature.
