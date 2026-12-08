@@ -411,6 +411,7 @@ class SpikingBrain(CooperativeBrain):
     def ablate_context(self) -> None:
         """Remove transient and contextual activity without changing learned synapses."""
         self._decision_drive.clear()
+        self.reset_action_recency()
         self.lattice.reset_activity()
         self.lattice.reset_context()
 

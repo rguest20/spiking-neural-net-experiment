@@ -57,9 +57,13 @@ earlier controls are identified where they inform an open failure.
   clue reliability of 0.8 or higher. They weaken at 0.6 reliability and
   were absent at 30 days. Earlier reversal controls found that an
   avoidance policy can keep the learner from sampling the newly safe
-  option. Surprise-scaled exploration failed to release that trap.
+  option. Surprise-scaled exploration failed to release that trap. A
+  decaying action-recency trace sampled ignored actions without surprise,
+  but at a matched 60-day exploration budget broad noise found the new safe
+  food earlier and action recency lost more utility than standard noise.
   [Seasonal robustness](EXPERIMENTS.md#seasonal-savings-robustness-anomalies-and-generalization) ·
-  [Exploration controls](EXPERIMENTS.md#punishment-strength-and-adaptive-alarm)
+  [Exploration controls](EXPERIMENTS.md#punishment-strength-and-adaptive-alarm) ·
+  [Neglected-action resampling](EXPERIMENTS.md#neglected-action-resampling-with-a-decaying-motor-trace)
 
 ## Transfer and retention
 

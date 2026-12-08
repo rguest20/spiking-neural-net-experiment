@@ -3381,6 +3381,126 @@ Fixed infrastructure retains its construction thresholds. The extended setup als
 | Delayed matching, held-out pairs after reversal | 23/48 | 23/48 | 24/48 | 21/48 |
 | Temporal context, both learned histories | 148/288 | 150/288 | 145/288 | 148/288 |
 | Room coordination, main room after acquisition | 408/432 | 408/432 | 408/432 | 408/432 |
+
+### Neglected-action resampling with a decaying motor trace
+
+**Question.** Can a local action-recency trace release an avoidance trap when
+the reward surprise is low, and can it do so at the same exploration budget as
+ordinary action noise?
+
+**Mechanism.** `exploration="action-recency"` stores a transient trace on each
+motor neuron. At every learning decision the trace decays, an incoming current
+favours less recent effectors, and the winning motor increases its trace. The
+current uses only local motor history and readout drive; it receives no reward,
+safe-action, species or season signal. Frozen choices neither use nor update the
+trace, and `ablate_context()` clears it. The default gain is 1.0 and decay is
+0.9. Broader Gumbel noise is the comparison condition. The experiment harness
+only records decisions, non-greedy selections, outcomes and the day of the first
+safe meal.
+
+**Protocol.** Six seeds ran `full-fast10` in standard, broad-noise and
+action-recency conditions. The first protocol used six 30-day cycling seasons,
+the second used six 60-day seasons, and the stationary control used one 60-day
+season. Measures were net utility, the fraction of choices that differed from
+the non-noisy winning drive, first meal of the newly safe species after the
+first switch, cumulative utility before that meal, and early performance on
+first exposure and return. At 60 days broad noise and recency were closely
+matched at 0.167 and 0.168 non-greedy choices respectively.
+
+| 60-day condition | Net | Exploration | Day of first safe meal | Cost before meal |
+| --- | ---: | ---: | ---: | ---: |
+| standard noise | 0.50 | 0.097 | 37.50 | -6.33 |
+| broad noise | -14.83 | 0.167 | 18.50 | -4.50 |
+| action recency | -7.33 | 0.168 | 25.33 | -5.67 |
+
+At the matched budget, recency made the first safe meal earlier than standard
+noise and had substantially better utility than broad noise. It nevertheless
+made that meal later and accumulated more cost than broad noise, while remaining
+worse than the standard policy overall. Early first-exposure and return net
+were -5.83 and -5.33, so the trace did not add useful savings.
+
+The 30-day cycling run repeated the trade-off: standard, broad and recency nets
+were -2.00, -8.17 and -6.50. Recency first sampled the switched safe food on
+day 13.33, compared with 15.00 for broad noise and 8.33 for standard noise.
+The stationary control scored 7.17 for recency versus 8.00 for standard noise
+and 5.17 for broad noise. Exploration rates were not identical across every
+regime (0.192/0.174 on short seasons and 0.200/0.239 in the stationary
+control), which limits those two comparisons.
+
+A post-hoc gain sweep at 60 days produced the same directional trade-off:
+lower gains sampled later but protected utility; higher gains sampled earlier
+while increasingly eating toxic food. Gain 0.5 scored +6.67 with a 0.119
+exploration rate, but this was selected after observing outcomes and is not
+evidence of a robust default.
+
+**System ablations.** The motor trace itself does not read reward, replay or
+prediction state; the focused three-action unit test reopens weak motors with
+an otherwise baseline `CooperativeBrain`. Its useful behavioural effect is
+nevertheless not independent of the surrounding learner:
+
+| 60-day, six-season condition | Net | Day of first safe meal | Safe / toxic meals after switch |
+| --- | ---: | ---: | ---: |
+| full, fast reward 0, standard | -19.67 | 27.17 | 3.83 / 15.17 |
+| full, fast reward 0, recency | -30.17 | 21.50 | 5.33 / 17.00 |
+| full, fast reward 10, standard | 0.50 | 37.50 | 4.67 / 9.50 |
+| full, fast reward 10, recency | -7.33 | 25.33 | 7.83 / 12.83 |
+
+Recency alone obtains evidence sooner, but without fast synaptic reward memory
+that evidence does not persist strongly enough to compete with the learned
+ignore policy. It therefore creates more trials and more toxic meals without
+forming a useful preference. With fast memory 10, a sampled safe outcome can
+briefly strengthen `eat`, but the same operation applies after action selection
+regardless of whether the cue is safe. The trace consequently supplies samples;
+the reward system decides whether those samples become useful or harmful.
+
+The six-seed systems sweep separated the other dependencies:
+
+| Recency systems, fast reward 10 | Net | First safe day | Safe / toxic after switch |
+| --- | ---: | ---: | ---: |
+| reward | -18.17 | 27.17 | 4.50 / 10.67 |
+| short-term + reward | -8.50 | 19.17 | 8.83 / 13.17 |
+| replay + reward | -14.83 | 38.00 | 1.33 / 11.00 |
+| prediction + reward | -14.17 | 35.67 | 3.50 / 12.67 |
+| short-term + reward + replay + prediction | -7.33 | 25.33 | 7.83 / 12.83 |
+
+Short-term synaptic dynamics are the material non-reward dependency. During
+the first switch, reward-only recency decisions had 0.740 mean active
+`eat`/`ignore` drive margin, versus 0.398 with short-term dynamics. Reward-only
+also retained 4.925 active associative relays per decision versus 2.431 with
+short-term dynamics. The recurrent depletion therefore makes the existing
+preference less dominant and gives the recency current enough influence to
+release ignored actions. Replay and prediction did not reproduce that effect.
+
+The remaining failure is not a shortage of action currents. The trace is
+stored on the two motor neurons, so it encourages `eat` after recent `ignore`
+and vice versa for every observation. In the first switch, recency and broad
+noise used `eat` on 7.83 and 7.67 safe presentations but on 12.83 and 15.83
+toxic presentations respectively. Of recency's toxic meals, 7.33 per season
+were non-greedy. A resampling opportunity created by an `ignore`-dominated
+policy is therefore spent without regard to which species is present. Broad
+noise can encounter the switched safe cue earlier by chance, whereas the
+deterministic global trace may arrive at that cue while its `ignore` phase is
+active.
+
+**Decision.** Action recency can release a formerly ignored motor action
+without waiting for surprise, but action coverage alone is not enough: the
+saved cost before the first safe meal does not offset indiscriminate eating
+after the release. The mechanism remains opt-in. This result does not support
+making it the integrated default or claiming that the brain learned when a
+resample is informative. It should also not be interpreted as a standalone
+exploration module: its behavioural quality depends materially on short-term
+synaptic dynamics and fast reward memory. A sensory-state-local and
+outcome-conditional trace is a narrower next hypothesis, but it should remain
+a neural mechanism rather than an external safe-action selector.
+
+```sh
+python3 -m experiments.seasonal_foraging --season-days 30 \
+  --conditions full-fast10 full-fast10-broad full-fast10-action-recency
+python3 -m experiments.seasonal_foraging --season-days 60 \
+  --conditions full-fast10 full-fast10-broad full-fast10-action-recency
+python3 -m experiments.seasonal_foraging --season-days 60 --seasons 1 \
+  --conditions full-fast10 full-fast10-broad full-fast10-action-recency
+```
 | Room coordination, main room after annex training | 240/432 | 240/432 | 240/432 | 240/432 |
 | Room coordination, new annex after training | 396/432 | 396/432 | 396/432 | 396/432 |
 | Delayed coordination, return to main room at 101 ticks | 312/432 | 312/432 | 312/432 | 312/432 |

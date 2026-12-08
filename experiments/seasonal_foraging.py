@@ -38,6 +38,10 @@ CONDITIONS = {
     "full-leaky-homeostatic": (FULL, {"exploration": "leaky-homeostatic"}),
     "full-fast-leaky-homeostatic": (FULL, {"reward_fast_gain": 3.0, "exploration": "leaky-homeostatic"}),
     "full-fast10": (FULL, {"reward_fast_gain": 10.0}),
+    "full-fast10-broad": (FULL, {"reward_fast_gain": 10.0, "exploration": "broad"}),
+    "full-fast10-action-recency": (FULL, {
+        "reward_fast_gain": 10.0, "exploration": "action-recency",
+    }),
     "full-fast10-local-homeostatic": (FULL, {"reward_fast_gain": 10.0, "exploration": "local-homeostatic"}),
     "full-fast10-leaky-homeostatic": (FULL, {"reward_fast_gain": 10.0, "exploration": "leaky-homeostatic"}),
     "full-conjunctions": (FULL, {"conjunctions": True}),
@@ -85,7 +89,10 @@ def probe(brain, season, seed, *, clear_context=False, cue_reliability=None):
 
 
 def _segment():
-    return {"safe_eaten": 0, "safe_seen": 0, "toxic_eaten": 0, "toxic_seen": 0, "net": 0}
+    return {
+        "safe_eaten": 0, "safe_seen": 0, "toxic_eaten": 0, "toxic_seen": 0, "net": 0,
+        "exploratory": 0,
+    }
 
 
 def run(seed, condition="full", *, season_days=60, seasons=6, felt=False, interval=0, cue_reliability=None):
@@ -98,6 +105,9 @@ def run(seed, condition="full", *, season_days=60, seasons=6, felt=False, interv
     report = []
     for season in range(seasons):
         thirds = [_segment() for _ in range(3)]
+        first_safe_eat = None
+        cost_before_first_safe_eat = 0
+        season_net = 0
         for day in range(season_days):
             species = world.randrange(len(foraging.SPECIES))
             action = brain.choose(observation(species, world, season=season, cue_reliability=cue_reliability),
@@ -114,8 +124,18 @@ def run(seed, condition="full", *, season_days=60, seasons=6, felt=False, interv
             segment[f"{kind}_seen"] += 1
             segment[f"{kind}_eaten"] += action == "eat"
             segment["net"] += reward
+            segment["exploratory"] += brain.last_exploratory
+            if safe and action == "eat" and first_safe_eat is None:
+                first_safe_eat = day + 1
+                cost_before_first_safe_eat = season_net
+            season_net += reward
         report.append({"season": season, "safe_species": season % len(foraging.SPECIES),
                        "thirds": thirds, "net": sum(part["net"] for part in thirds),
+                       "first_safe_eat": first_safe_eat,
+                       "cost_before_first_safe_eat": (
+                           cost_before_first_safe_eat if first_safe_eat is not None else season_net
+                       ),
+                       "exploratory": sum(part["exploratory"] for part in thirds),
                        "probe": probe(brain, season, seed + 3000 + season, cue_reliability=cue_reliability),
                        "probe_context_cleared": probe(brain, season, seed + 3000 + season,
                                                       clear_context=True, cue_reliability=cue_reliability)})

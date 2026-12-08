@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from collections.abc import Mapping
 from itertools import combinations
-from math import isclose, log, sqrt
+from math import isclose, isfinite, log, sqrt
 from random import Random
 
 from .lattice import Position, SpikingLattice, SpikingNode
@@ -17,7 +17,7 @@ PLASTICITY_MODES = ("baseline", "habituation", "prediction-error", "accumulation
 CURIOSITY_MODES = ("none", "novelty", "progress")
 CREDIT_MODES = ("relay", "action")
 EXPLORATION_MODES = ("standard", "broad", "homeostatic", "terminal-homeostatic", "reward-homeostatic",
-                     "leaky-homeostatic", "local-homeostatic")
+                     "leaky-homeostatic", "local-homeostatic", "action-recency")
 
 
 @dataclass
@@ -87,13 +87,20 @@ class CooperativeBrain:
 
     def __init__(self, menus: tuple[tuple[str, ...], ...], seed: int, *, plasticity: str = "baseline",
                  curiosity: str = "none", credit: str = "relay", exploration: str = "standard",
-                 context_mode: str = "off"):
+                 context_mode: str = "off", action_recency_gain: float = 1.0,
+                 action_recency_decay: float = 0.9):
         if plasticity not in PLASTICITY_MODES:
             raise ValueError(f"unknown plasticity mode {plasticity!r}")
         if curiosity not in CURIOSITY_MODES:
             raise ValueError(f"unknown curiosity mode {curiosity!r}")
         if credit not in CREDIT_MODES or exploration not in EXPLORATION_MODES:
             raise ValueError("unknown credit or exploration mode")
+        if (isinstance(action_recency_gain, bool) or not isfinite(action_recency_gain)
+                or action_recency_gain <= 0):
+            raise ValueError("action recency gain must be finite and positive")
+        if (isinstance(action_recency_decay, bool) or not isfinite(action_recency_decay)
+                or not 0 < action_recency_decay < 1):
+            raise ValueError("action recency decay must be finite and in (0, 1)")
         if plasticity == "covariance" and credit != "relay":
             raise ValueError("covariance eligibility requires relay-centered reward credit")
         if plasticity == "value" and credit != "action":
@@ -104,6 +111,9 @@ class CooperativeBrain:
         self.curiosity = curiosity
         self.action_credit = credit == "action"
         self.broad_exploration = exploration == "broad"
+        self.action_recency = exploration == "action-recency"
+        self.action_recency_gain = float(action_recency_gain)
+        self.action_recency_decay = float(action_recency_decay)
         self.terminal_homeostasis = exploration in ("terminal-homeostatic", "reward-homeostatic")
         self.local_homeostasis = exploration == "local-homeostatic"
         self.leaky_homeostasis = exploration == "leaky-homeostatic" or self.local_homeostasis
@@ -141,6 +151,7 @@ class CooperativeBrain:
         self.curiosity_total = 0.0
         self.curiosity_outcomes = 0
         self.last_tied = self.last_quiet = False
+        self.last_exploratory = False
         self.expectation = 0.0
         for menu in menus:
             self._add_receptor((menu, ()), menu)
@@ -244,6 +255,22 @@ class CooperativeBrain:
                 currents = {motor: -scale * local_bias[motor] / max(1, len(sources)) for motor in order}
             else:
                 currents = {motor: -scale * self.motor_bias[motor] for motor in order}
+        raw_currents = dict(currents or {})
+        raw_winners = {
+            motor for motor in order
+            if isclose(drives[motor] + raw_currents.get(motor, 0.0),
+                       max(drives[target] + raw_currents.get(target, 0.0) for target in order),
+                       abs_tol=1e-9)
+        }
+        if learn and self.action_recency:
+            scale = max(0.12, max(drives.values()) - min(drives.values()))
+            currents = dict(raw_currents)
+            for motor in order:
+                node = self.lattice.nodes[motor]
+                node.action_recency *= self.action_recency_decay
+                currents[motor] = currents.get(motor, 0.0) + (
+                    self.action_recency_gain * scale * (1.0 - node.action_recency)
+                )
         if learn:
             # Gumbel noise implements soft exploration in the competition.
             # More supported actions always have a greater probability at
@@ -270,11 +297,17 @@ class CooperativeBrain:
         fired = self.lattice.tick(competition=tuple(order), currents=currents,
                                  learning=learn and self._motor_learning)
         winner = next((motor for motor in order if motor in fired), None)
+        self.last_exploratory = learn and winner not in raw_winners
         self.last_quiet = winner is None
         self.expectation = 0.0 if winner is None else max(
             -1.0, min(1.0, (drives[winner] / max(1, len(sources)) - 0.12) / 0.12),
         )
         if learn:
+            if self.action_recency and winner is not None:
+                node = self.lattice.nodes[winner]
+                node.action_recency = min(
+                    1.0, node.action_recency + 1.0 - self.action_recency_decay
+                )
             if self.homeostatic and not self.terminal_homeostasis:
                 size = len(controller.motors)
                 for motor in controller.motors:
@@ -292,6 +325,12 @@ class CooperativeBrain:
                     self.lattice.nodes[source].hits += 1
             self._accumulate_eligibility(self._remember(controller, sources, winner))
         return None if winner is None else menu[controller.motors.index(winner)]
+
+    def reset_action_recency(self) -> None:
+        """Clear transient action sampling state without changing learned weights."""
+        for controller in self.controllers.values():
+            for motor in controller.motors:
+                self.lattice.nodes[motor].action_recency = 0.0
 
     def _exploration_scale(self):
         """Multiplier on motor exploration noise during learning."""

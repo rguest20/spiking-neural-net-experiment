@@ -850,6 +850,37 @@ class PlaygroundLearningTests(unittest.TestCase):
         game(19, simulator.config, agents=agents, frozen=True).run()
         self.assertEqual([agent.motor_bias for agent in agents], biases)
 
+    def test_action_recency_reopens_weak_actions_only_during_learning(self):
+        menu = ("first", "second", "third")
+        brain = CooperativeBrain((menu,), 17, exploration="action-recency",
+                                 action_recency_gain=1.0, action_recency_decay=0.9)
+        brain.decisions = 10_000
+        source = brain.lattice.nodes[brain.receptors[menu, ()]].neighbours[0]
+        for index, target in enumerate(brain.controllers[menu].motors):
+            link = brain.lattice.nodes[source].links[target]
+            link.labile = 0.65 if index == 0 else 0.012
+            link.refresh_weight()
+        choices = [brain.choose(frozenset(), menu, learn=True) for _ in range(2000)]
+        self.assertTrue(all(choices[-1000:].count(action) > 50 for action in menu))
+        recency = {motor: brain.lattice.nodes[motor].action_recency
+                   for motor in brain.controllers[menu].motors}
+        for _ in range(20):
+            self.assertEqual(brain.choose(frozenset(), menu, learn=False), "first")
+        self.assertEqual(
+            recency,
+            {motor: brain.lattice.nodes[motor].action_recency
+             for motor in brain.controllers[menu].motors},
+        )
+        brain.reset_action_recency()
+        self.assertTrue(all(value == 0.0 for motor, value in {
+            motor: brain.lattice.nodes[motor].action_recency
+            for motor in brain.controllers[menu].motors
+        }.items()))
+        for options in ({"action_recency_gain": 0.0}, {"action_recency_gain": float("inf")},
+                        {"action_recency_decay": 0.0}, {"action_recency_decay": 1.0}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                CooperativeBrain((menu,), 17, exploration="action-recency", **options)
+
     def test_reward_homeostasis_preserves_productive_repetition_and_neutral_outcomes(self):
         menu = ("first", "second", "third")
         brain = CooperativeBrain((menu,), 17, exploration="reward-homeostatic")

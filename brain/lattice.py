@@ -64,6 +64,7 @@ class SpikingNode:
     membrane_retention: float = field(default=0.6, kw_only=True)
     potentiation_rate: float = field(default=0.25, kw_only=True)
     synaptic_retention: float = field(default=0.95, kw_only=True)
+    action_recency: float = field(default=0.0, init=False)
     # Intrinsic settings on wired infrastructure stay fixed. Its synapses can still learn.
     fixed_infrastructure: bool = field(default=False, kw_only=True)
     context_activity: float = field(default=0.0, init=False)
