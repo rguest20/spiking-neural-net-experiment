@@ -30,6 +30,9 @@ pub struct Config {
     pub reward_pairing_decay: Option<f64>,
     pub reward_tag_capture: f64,
     pub reward_reconsolidation: bool,
+    pub synaptic_inertia: f64,
+    pub synaptic_asymmetry: bool,
+    pub synaptic_error_release: bool,
     pub readout_decay: Option<f64>,
     pub predictive_associations: bool,
     pub inhibitory_readout: bool,
@@ -107,6 +110,15 @@ impl Config {
             seen.push(system.clone());
         }
         let reward = self.systems.iter().any(|s| s == "reward");
+        if self.synaptic_inertia != 0.0 && !reward {
+            return err("synaptic inertia requires the neural reward system");
+        }
+        if self.synaptic_asymmetry && (self.synaptic_inertia == 0.0 || !reward) {
+            return err("synaptic asymmetry requires positive inertia and the neural reward system");
+        }
+        if self.synaptic_error_release && !self.synaptic_asymmetry {
+            return err("synaptic error release requires asymmetric synaptic inertia");
+        }
         if !self.systems.is_empty() && !self.associative {
             return err("developing systems require associative recurrence");
         }
@@ -134,6 +146,7 @@ impl Config {
             }
         }
         nonnegative("reward_alarm_gain", self.reward_alarm_gain)?;
+        nonnegative("synaptic_inertia", self.synaptic_inertia)?;
         nonnegative("surprise_exploration", self.surprise_exploration)?;
         nonnegative("reward_fast_gain", self.reward_fast_gain)?;
         unit("conjunction_fast_consolidation", self.conjunction_fast_consolidation)?;
@@ -317,6 +330,9 @@ impl Brain {
                     pairing_decay: config.reward_pairing_decay,
                     tag_capture: config.reward_tag_capture,
                     reconsolidate: config.reward_reconsolidation,
+                    synaptic_inertia: config.synaptic_inertia,
+                    synaptic_asymmetry: config.synaptic_asymmetry,
+                    synaptic_error_release: config.synaptic_error_release,
                     alarm_gain: config.reward_alarm_gain,
                     fast_gain: config.reward_fast_gain,
                     fast_volatility: config.reward_fast_volatility,
@@ -1623,8 +1639,8 @@ impl Brain {
         dirty.sort_by_key(|&(s, t)| (self.lattice.pos(s), self.lattice.pos(t)));
         for (source, target) in dirty {
             let link = self.lattice.nodes[source].link_mut(target).expect("dirty contact");
-            if link.labile > link.stable {
-                link.consolidate();
+            if link.metaplastic || link.labile > link.stable {
+                link.resolve_labile();
                 self.consolidations += 1;
             }
         }

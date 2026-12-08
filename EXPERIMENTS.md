@@ -3565,3 +3565,97 @@ In the historical sweep, the selective-memory, delayed-credit detour, and corrid
 Each regression rerun used the same six seeds and training budgets. All six eligible evidence neurons in integrated navigation retained their seeded threshold variation. Sleep-time adaptation changed two evidence thresholds per seed, matching baseline on both navigation probes.
 
 The full verification repeated 248 matched runs across 11 benchmarks and four extended room runs. The earlier outcome totals for recall, delayed matching, temporal context, reversal, and cooperative communication were reproduced. At 16,384 cells, adaptive recall again matched baseline at 5,045/12,288. Fixed ±2% and ±8% remained slightly lower at 5,041/12,288 and 5,020/12,288. All 167 software regression tests passed.
+
+### #18: sequential knowledge stability
+
+The question was whether the learner can preserve an acquired skill while
+remaining able to learn several later skills. A/B use the same two stimuli and
+actions but opposite mappings; each has a distinct, visible sensory context.
+C and D introduce new stimulus sets and contexts. Background features vary.
+The environment provides observations, actions and ordinary scalar reward; it
+does not supply task labels beyond the context cue. Frozen probes run on
+clones and never train the learner. Blockwise probes distinguish non-acquisition
+from a skill that was learned and then lost.
+
+Each main condition used six seeds (17, 29, 47, 59, 61, 67), both A→B and
+B→A orders, 4,096 or 8,192 examples per skill, and checkpoints at 64 through
+the full budget. Independent A/B training verified learnability. An
+externally interleaved A/B condition was a positive rehearsal control. Each
+frozen panel contains 256 cases per skill.
+
+The integrated baseline independently acquired A and B at 1.0 accuracy in
+all six seeds. After A→B training, B reached 1.0 while A fell to 0.0 after
+4,096 B examples; after B→A, the original B skill averaged 0.094. After
+training C and D, those forgotten skills remained near zero while the newer
+skills reached 1.0. The interleaved positive control retained mean accuracies
+of 0.945 on A and 0.971 on B. This is direct evidence of learned-then-lost
+knowledge in the sequential condition, rather than failure to learn A or B.
+
+The existing reward synapse already has decaying edge-level eligibility,
+labile and stable components, reward-dependent tag capture, and periodic
+consolidation. I added `synaptic_inertia`, which scales updates according to
+the existing stable component. A symmetric sweep from 1 to 512 showed a clear
+retention–plasticity range. Weak settings delayed loss but did not prevent it.
+At 512, after 4,096 examples each of B, C and D, A averaged 0.919 in A→B and
+0.958 in B→A; all later skills reached 1.0. A 256-case probe follow-up then
+extended each skill to 8,192 examples. A remained at 0.918 in A→B and 0.839
+in B→A, while B/C/D each scored 1.0 in both orders. Thus this local mechanism
+substantially reduces forgetting while preserving later acquisition on this
+task sequence; it does not eliminate all forgetting, particularly in the
+reverse order.
+
+I also tested the proposed STC-style asymmetry: stable contacts receive a
+1.1 potentiation multiplier; depression is damped by inertia; positive
+eligibility×reward above 0.5 captures labile strength into stable strength;
+otherwise labile strength relaxes toward the stable baseline by 10% at a
+consolidation boundary. A prediction error with eligibility above 0.5
+temporarily reduces inertia to 10% and can reconsolidate a contradicted
+contact. With this release active, A retention fell to about 0.51 in both
+orders after 8,192 examples per skill, although B/C/D stayed near ceiling.
+Disabling error-triggered release raised A retention to 0.815 in A→B, but
+later skill scores declined; in B→A, the old B skill averaged 0.858 and A
+0.605. The asymmetric variant did not beat symmetric inertia. Its sensitivity
+to surprising outcomes is a useful failure result: opening protected contacts
+too readily can recreate interference.
+
+This mechanism is a functional neural approximation. It uses the brain's
+eligibility and reward pathways, but it does not model protein synthesis or
+physical spine remodeling. The coefficient is an experimental parameter, not
+a biological timescale. The task set is small and context cues make tasks
+distinguishable; broader game transfer and noisy-rule correction remain
+untested.
+
+### Self-initiated replay and interleaving
+
+The current engine already starts a brief replay internally after at least 16
+quiet ticks, on a periodic schedule, using recent replay activity and noise.
+Observed input cancels that replay. This can produce activity between
+observations without an environment naming a memory. It does not yet select
+an old situation because the active situation is similar: its trigger is
+quiet-time scheduling, not cue overlap or prediction error. The long A/B
+training blocks provide observations every few ticks, so the sequential
+stability results above do not test the quiet-time replay pathway. In the
+earlier #17 screens, replay omission had no consistent effect, which also
+does not establish that this replay mechanism protects knowledge.
+
+A useful next test is endogenous, context-sensitive pattern completion. A
+partial familiar cue or the brain's own prediction error could activate a
+related recurrent pattern; subsequent rehearsal should remain internal and
+should not emit actions or invent reward outcomes. Compare it with quiet-time
+replay, replay ablation and externally interleaved A/B examples. The brain
+must choose which pattern to reactivate and when using neural activity and
+local history alone. Measure reactivation content, old-skill retention and
+continued learning on novel contexts.
+
+Reproduce the long sequential sweep with:
+
+```sh
+python3 -m experiments.knowledge_stability --max-trials 4096 --seeds 17 29 47 59 61 67 \
+  --conditions full full-no-reconsolidation full-synaptic-inertia-1 full-synaptic-inertia-4 \
+  full-synaptic-inertia-16 full-synaptic-inertia-32 full-synaptic-inertia-64 \
+  full-synaptic-inertia-128 full-synaptic-inertia-256 full-synaptic-inertia-512 \
+  full-synaptic-asymmetry-512 full-synaptic-asymmetry-no-release-512
+python3 -m experiments.knowledge_stability --max-trials 8192 --seeds 17 29 47 59 61 67 \
+  --conditions full-synaptic-inertia-512 full-synaptic-asymmetry-512 \
+  --protocols sequential-AB sequential-BA
+```

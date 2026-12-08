@@ -124,6 +124,8 @@ pub struct Synapse {
     pub labile: f64,
     pub stable: f64,
     pub contradictions: i64,
+    pub metaplastic: bool,
+    pub capture_ready: bool,
     pub prediction: ActionPrediction,
     pub motor_inhibition: f64,
     pub fast: f64,
@@ -140,6 +142,8 @@ impl Synapse {
             labile: 0.0,
             stable: 0.0,
             contradictions: 0,
+            metaplastic: false,
+            capture_ready: false,
             prediction: ActionPrediction::default(),
             motor_inhibition: 0.0,
             fast: 0.0,
@@ -161,6 +165,20 @@ impl Synapse {
     pub fn consolidate(&mut self) {
         self.stable += 0.45 * pmax(0.0, self.labile - self.stable);
         self.refresh_weight();
+    }
+
+    pub fn resolve_labile(&mut self) {
+        if self.metaplastic {
+            if self.capture_ready {
+                self.consolidate();
+                self.capture_ready = false;
+            } else {
+                self.labile += 0.1 * (self.stable - self.labile);
+                self.refresh_weight();
+            }
+        } else if self.labile > self.stable {
+            self.consolidate();
+        }
     }
 
     pub fn contradict(&mut self, rate: f64) {

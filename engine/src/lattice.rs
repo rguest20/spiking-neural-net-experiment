@@ -1388,8 +1388,8 @@ impl Lattice {
                     continue;
                 }
                 let link = node.link_mut(target).unwrap();
-                if link.is_replay() && link.labile > link.stable {
-                    link.consolidate();
+                if link.is_replay() && (link.metaplastic || link.labile > link.stable) {
+                    link.resolve_labile();
                 }
             }
         }

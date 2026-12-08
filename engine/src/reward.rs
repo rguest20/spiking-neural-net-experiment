@@ -7,12 +7,22 @@ use crate::node::{err, Id, Kind, Node, Result, SynKind, LABILE_LIMIT};
 use crate::ordmap::OrdMap;
 use crate::pymath::{pmax, pmin, ppow, psum};
 
+const SYNAPTIC_CAPTURE_THRESHOLD: f64 = 0.5;
+const SYNAPTIC_SURPRISE_THRESHOLD: f64 = 0.5;
+const SYNAPTIC_LTP_GAIN: f64 = 1.1;
+const SYNAPTIC_RELEASE_INERTIA: f64 = 0.1;
+
 pub struct RewardOptions {
     pub decay: f64,
     pub critic_decay: f64,
     pub pairing_decay: Option<f64>,
     pub tag_capture: f64,
     pub reconsolidate: bool,
+    /// Scale reward updates down as a contact's slowly consolidated component grows.
+    pub synaptic_inertia: f64,
+    /// Use separate potentiation and depression dynamics with activity-dependent release.
+    pub synaptic_asymmetry: bool,
+    pub synaptic_error_release: bool,
     pub alarm_gain: f64,
     pub fast_gain: f64,
     pub fast_volatility: bool,
@@ -37,6 +47,9 @@ pub struct RewardSystem {
     pub pairing_decay: f64,
     pub tag_capture: f64,
     pub reconsolidate: bool,
+    pub synaptic_inertia: f64,
+    pub synaptic_asymmetry: bool,
+    pub synaptic_error_release: bool,
     pub alarm_gain: f64,
     pub alarm: f64,
     pub fast_gain: f64,
@@ -96,6 +109,9 @@ impl RewardSystem {
             pairing_decay: options.pairing_decay.unwrap_or(options.decay),
             tag_capture: options.tag_capture,
             reconsolidate: options.reconsolidate,
+            synaptic_inertia: options.synaptic_inertia,
+            synaptic_asymmetry: options.synaptic_asymmetry,
+            synaptic_error_release: options.synaptic_error_release,
             alarm_gain: options.alarm_gain,
             alarm: 0.0,
             fast_gain: options.fast_gain,
@@ -409,7 +425,8 @@ impl RewardSystem {
         }
     }
 
-    fn change(&mut self, lattice: &mut Lattice, source: Id, target: Id, change: f64) -> bool {
+    fn change(&mut self, lattice: &mut Lattice, source: Id, target: Id, change: f64,
+              eligibility: f64, prediction_error: f64, capture_reward: f64) -> bool {
         let Some(index) = self.eligible(lattice, source, target) else { return false };
         if change == 0.0 {
             return false;
@@ -423,16 +440,39 @@ impl RewardSystem {
         let node = &mut lattice.nodes[source];
         let link = &mut node.links[index];
         let before = (link.labile, link.stable, link.contradictions, link.weight);
-        let change = if link.kind == SynKind::Inhibitory { -change } else { change };
+        let mut change = if link.kind == SynKind::Inhibitory { -change } else { change };
+        let stable = link.stable;
+        let surprising = self.synaptic_error_release
+            && eligibility * prediction_error.abs() >= SYNAPTIC_SURPRISE_THRESHOLD;
+        if self.synaptic_asymmetry {
+            link.metaplastic = true;
+            if capture_reward > 0.0
+                && eligibility * capture_reward >= SYNAPTIC_CAPTURE_THRESHOLD {
+                link.capture_ready = true;
+            }
+            if change < 0.0 && stable > 0.0 {
+                let release_scale = if surprising { SYNAPTIC_RELEASE_INERTIA } else { 1.0 };
+                change /= 1.0 + self.synaptic_inertia * stable * release_scale;
+            } else if change > 0.0 && stable > 0.0 {
+                change *= SYNAPTIC_LTP_GAIN;
+            }
+        } else {
+            change /= 1.0 + self.synaptic_inertia * stable;
+        }
         link.labile = pmin(LABILE_LIMIT, pmax(0.0, link.labile + change));
         if let Some(gain) = fast_gain {
             link.fast = pmax(-LABILE_LIMIT, pmin(LABILE_LIMIT, link.fast + gain * change));
             self.fast_links.insert((source, target), self.tick);
         }
-        if change < 0.0 && link.stable > link.labile && self.reconsolidate {
+        if self.synaptic_asymmetry && change < 0.0 && link.stable > link.labile {
+            if surprising {
+                // A repeatedly surprising, actively tagged contact can reconsolidate.
+                link.contradict(0.15);
+            }
+        } else if !self.synaptic_asymmetry && change < 0.0 && link.stable > link.labile && self.reconsolidate {
             // A reactivated, contradicted memory becomes labile.
             link.stable = pmax(link.labile, link.stable + change);
-        } else if change < 0.0 && link.stable > link.labile {
+        } else if !self.synaptic_asymmetry && change < 0.0 && link.stable > link.labile {
             link.contradict(pmin(0.04, change.abs()));
         } else if change > 0.0 {
             link.contradictions = (link.contradictions - 1).max(0);
@@ -469,7 +509,8 @@ impl RewardSystem {
             for (index, cell) in self.cells().into_iter().enumerate() {
                 let desired = pmax(0.0, if index == 0 { target } else { -target });
                 let error = desired - predicted[index];
-                updates += self.change(lattice, source, cell, self.critic_rate * error * trace / total) as i64;
+                updates += self.change(lattice, source, cell, self.critic_rate * error * trace / total,
+                                       trace, error, desired) as i64;
             }
         }
         updates
@@ -506,7 +547,7 @@ impl RewardSystem {
             let polarity = if target == self.negative { -1.0 } else { 1.0 };
             let gain = if self.is_cell(target) { 1.0 } else { actor_gain };
             let change = gain * self.rate * error * polarity * value / pmax(1.0, totals[&target]);
-            updates += self.change(lattice, source, target, change) as i64;
+            updates += self.change(lattice, source, target, change, value, error, reward) as i64;
         }
         if self.attention && outcome.is_some() {
             for &(edge, _) in &active {
