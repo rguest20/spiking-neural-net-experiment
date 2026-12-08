@@ -31,6 +31,7 @@ fn options() -> RewardOptions {
         synaptic_asymmetry: false,
         synaptic_soft_bounds: false,
         synaptic_error_release: false,
+        uncertainty_pause: false,
         alarm_gain: 0.0,
         fast_gain: 0.0,
         fast_volatility: false,
@@ -815,4 +816,40 @@ fn soft_synaptic_weights_stay_finite_at_extreme_prediction_errors() {
     for invalid_reward in [f64::MAX, f64::INFINITY, f64::NAN] {
         assert!(system.feedback(&mut lattice, invalid_reward, 0, true).is_err());
     }
+}
+
+#[test]
+fn uncertainty_pause_protects_stable_reward_weights_while_labile_learning_continues() {
+    let (mut lattice, mut system) = circuit(RewardOptions {
+        uncertainty_pause: true,
+        reconsolidate: true,
+        synaptic_inertia: 512.0,
+        ..short_pairing()
+    });
+    let contact = link_mut(&mut lattice, SOURCE, MOTOR);
+    contact.stable = 0.4;
+    contact.labile = 0.4;
+    contact.refresh_weight();
+    system.learning = true;
+    system.eligibility.insert((SOURCE, MOTOR), (1.0, 0));
+    system.feedback(&mut lattice, -1.0, 0, true).unwrap();
+    assert!(system.stable_writes_paused);
+    assert_eq!(system.paused_outcomes, 1);
+    let contact = link_mut(&mut lattice, SOURCE, MOTOR);
+    assert_eq!(contact.stable, 0.4);
+    assert!(contact.labile < 0.4);
+    contact.labile = 0.6;
+    lattice.reward = Some(system);
+    assert!(!lattice.consolidate_reward_contact(SOURCE, MOTOR));
+    assert!(lattice.reward_dirty.contains(&(SOURCE, MOTOR)));
+    assert_eq!(link(&lattice, SOURCE, MOTOR).stable, 0.4);
+
+    let mut system = lattice.reward.take().unwrap();
+    for tick in 1..=128 {
+        system.feedback(&mut lattice, 0.0, tick, true).unwrap();
+    }
+    assert!(!system.stable_writes_paused);
+    lattice.reward = Some(system);
+    assert!(lattice.consolidate_reward_contact(SOURCE, MOTOR));
+    assert!(link(&lattice, SOURCE, MOTOR).stable > 0.4);
 }

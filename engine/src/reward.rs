@@ -33,6 +33,7 @@ pub struct RewardOptions {
     pub synaptic_asymmetry: bool,
     pub synaptic_soft_bounds: bool,
     pub synaptic_error_release: bool,
+    pub uncertainty_pause: bool,
     pub alarm_gain: f64,
     pub fast_gain: f64,
     pub fast_volatility: bool,
@@ -61,6 +62,9 @@ pub struct RewardSystem {
     pub synaptic_asymmetry: bool,
     pub synaptic_soft_bounds: bool,
     pub synaptic_error_release: bool,
+    pub uncertainty_pause: bool,
+    pub stable_writes_paused: bool,
+    pub paused_outcomes: u64,
     sensory_pattern: SensoryPattern,
     pub context_releases: u64,
     pub context_release_blocks: u64,
@@ -127,6 +131,9 @@ impl RewardSystem {
             synaptic_asymmetry: options.synaptic_asymmetry,
             synaptic_soft_bounds: options.synaptic_soft_bounds,
             synaptic_error_release: options.synaptic_error_release,
+            uncertainty_pause: options.uncertainty_pause,
+            stable_writes_paused: false,
+            paused_outcomes: 0,
             sensory_pattern: SensoryPattern::default(),
             context_releases: 0,
             context_release_blocks: 0,
@@ -226,6 +233,7 @@ impl RewardSystem {
         self.alarm = 0.0;
         self.surprise_fast = 0.0;
         self.surprise_slow = 0.0;
+        self.stable_writes_paused = false;
         self.close_chain();
         self.frustration.clear();
         self.last_shortfall = 0.0;
@@ -514,6 +522,7 @@ impl RewardSystem {
         } else {
             None
         };
+        let stable_gain = lattice.temporal_gain(&lattice.nodes[source].links[index]);
         let node = &mut lattice.nodes[source];
         let link = &mut node.links[index];
         let mut change = if link.kind == SynKind::Inhibitory { -change } else { change };
@@ -559,11 +568,13 @@ impl RewardSystem {
                 // A repeatedly surprising, actively tagged contact can reconsolidate.
                 link.contradict(0.15);
             }
+        } else if self.stable_writes_paused && change < 0.0 {
+            // Keep transient learning active without modifying established strength.
         } else if !self.synaptic_asymmetry && change < 0.0 && link.stable > link.labile && self.reconsolidate {
             // A reactivated, contradicted memory becomes labile.
-            link.stable = pmax(link.labile, link.stable + change);
+            link.stable = pmax(link.labile, link.stable + change * stable_gain);
         } else if !self.synaptic_asymmetry && change < 0.0 && link.stable > link.labile {
-            link.contradict(pmin(0.04, change.abs()));
+            link.contradict(pmin(0.04, change.abs() * stable_gain));
         } else if change > 0.0 {
             link.contradictions = (link.contradictions - 1).max(0);
         }
@@ -726,6 +737,9 @@ impl RewardSystem {
             let outcome = std::mem::take(&mut self.td_pending);
             self.last_td_error = intrinsic + outcome + target - previous;
             self.last_compared = true;
+            if self.uncertainty_pause {
+                self.observe_prediction_error(self.last_td_error);
+            }
             updates += self.actor_error(lattice, self.last_td_error, tick, 1.0, None)?;
             let traces = self.td_traces.clone();
             let critic_target = target + outcome + if intrinsic_value { intrinsic } else { 0.0 };
@@ -740,6 +754,17 @@ impl RewardSystem {
         self.td_traces = self.critic_traces(lattice, tick);
         self.reward_updates += updates;
         Ok(updates)
+    }
+
+    fn observe_prediction_error(&mut self, error: f64) {
+        let error = error.abs();
+        self.surprise_fast += 0.2 * (error - self.surprise_fast);
+        self.surprise_slow += 0.02 * (error - self.surprise_slow);
+        if self.uncertainty_pause {
+            let threshold = if self.stable_writes_paused { 0.05 } else { 0.15 };
+            self.stable_writes_paused = self.volatility() > threshold;
+            self.paused_outcomes += u64::from(self.stable_writes_paused);
+        }
     }
 
     /// Learn from an observed outcome.
@@ -780,9 +805,7 @@ impl RewardSystem {
             self.schedule_teacher(reward, tick);
             return Ok(0);
         }
-        let error = self.last_prediction_error.abs();
-        self.surprise_fast += 0.2 * (error - self.surprise_fast);
-        self.surprise_slow += 0.02 * (error - self.surprise_slow);
+        self.observe_prediction_error(self.last_prediction_error);
         let mut actor_gain = 1.0;
         if self.alarm_gain != 0.0 {
             self.alarm += 0.1 * (pmax(0.0, -self.last_prediction_error) - self.alarm);

@@ -3727,3 +3727,90 @@ python3 -m experiments.knowledge_stability --max-trials 8192 --seeds 17 29 47 59
   --conditions full-synaptic-inertia-512 full-synaptic-soft-asymmetry-512 \
   full-synaptic-soft-asymmetry-context-release-512 --protocols sequential-AB sequential-BA
 ```
+
+### #18 follow-up on temporal context and the uncertainty pause
+
+The experiment crosses two opt-in options with symmetric inertia 512 as the
+shared control. `temporal_context` gives each active sensory channel a
+self-recurrent trace with a 256 tick time constant. Each observation delivers
+one fixed pulse per active input. The normalized trace is mixed with a
+normalized current observation at a nominal 60:40 ratio. The always-on bias
+channel is excluded. A motor contact records the current pattern on its first
+stable consolidation. Lower similarity to that pattern attenuates stable
+readout, stable depression and subsequent consolidation, with a gain floor of
+0.35. The trace uses the existing sensory encoder and simulation time. Task
+names, block boundaries and reset signals are absent from the experience
+interface. This first implementation uses leaky activity per channel and does
+not add connections between the trace units.
+
+`uncertainty_pause` uses the existing fast and slow averages of absolute
+reward prediction error. It pauses stable reward updates when their difference
+exceeds 0.15 and resumes when the difference reaches 0.05 or below. The pause
+holds pending consolidation until the gate clears and leaves labile and fast
+reward updates active. Recurrent associative plasticity and motor competition
+retain their usual rules.
+
+The six paired seeds ran A→B→A and B→A→B at maximum budgets of 4,096 and
+8,192. The first two block lengths were drawn between 75% and 100% of the
+maximum and kept identical across conditions for each seed and order.
+Before the return, each of the 16 balanced cue/background cases was presented
+to its own frozen clone for one choice, once immediately and once after 256
+unrewarded idle ticks. The original brain then received another 256
+opportunities on the returning skill. The longer frozen panel uses a single
+clone per skill and measures the effect of repeated unrewarded cues.
+
+```sh
+python3 -m experiments.knowledge_stability --max-trials 8192 \
+  --seeds 17 29 47 59 61 67 --protocols return-AB return-BA \
+  --conditions full-synaptic-inertia-512 full-temporal-context-512 \
+  full-uncertainty-pause-512 full-context-and-pause-512
+```
+
+Run the same command with `--max-trials 4096` for the shorter sweep.
+
+Mean across the six original seeds and both orders, one case per cue and
+background for the first choice and 256 cases per skill for the frozen panel.
+
+| Maximum block | Condition | Second skill at trial 256 | Second skill before return | First choice on return | First choice after idle | First skill, full panel |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 4,096 | Symmetric 512 | .938 | 1.000 | .948 | .943 | .935 |
+| 4,096 | Context | .938 | 1.000 | .927 | .927 | .961 |
+| 4,096 | Pause | .900 | 1.000 | .948 | .948 | .946 |
+| 4,096 | Both | .980 | 1.000 | .969 | .974 | .986 |
+| 8,192 | Symmetric 512 | .914 | 1.000 | .906 | .911 | .904 |
+| 8,192 | Context | .972 | 1.000 | .938 | .938 | .946 |
+| 8,192 | Pause | .969 | 1.000 | 1.000 | 1.000 | .993 |
+| 8,192 | Both | .990 | 1.000 | .964 | .969 | .982 |
+
+The combined condition led acquisition at trial 256 in both sweeps. With
+the longer blocks, pause alone recovered all 192 first-choice probes in
+both the immediate and idle panels. The pause was active for a mean of
+103 of the first 256 conflicting experiences and 1,177 of 7,252
+experiences across the second phase. Its action is therefore intermittent
+throughout training and extends beyond the initial switch.
+
+The 8,192 maximum comparison was repeated on seeds 71, 79, 83, 89, 97 and
+101. In that cohort, immediate return scores were .901 for symmetric 512,
+.854 for context alone, .984 for pause alone and .995 for both. The full
+panel on the first skill was .890, .931, .977 and .999, respectively.
+All four acquired the second skill at 1.000 in both cohorts. Use the same
+command with the replication seed list to reproduce the second cohort.
+
+| Condition | Second skill at trial 256 | Immediate first choice | First choice after idle | First skill, full panel |
+| --- | ---: | ---: | ---: | ---: |
+| Symmetric 512 | .910 | .904 | .906 | .897 |
+| Context | .980 | .896 | .898 | .938 |
+| Pause | .968 | .992 | .992 | .985 |
+| Both | .984 | .979 | .984 | .990 |
+
+The table pools the 12 seeds and both orders at the longer budget.
+The pause accounted for most of the improvement on first-choice recall.
+Adding context improved early acquisition and the full return panel relative
+to pause alone. The first-choice rank switched between seed cohorts. These
+results apply to two conflicting mappings with visible cues and leave
+generalization to uncued switches and other tasks open.
+
+The Rust suite passed with 74 tests. The added checks exercise stable
+write protection and resumed consolidation, as well as the context
+dependence of an anchored readout. The symmetric 512 control still matches
+the pre-asymmetry trajectory bit for bit.

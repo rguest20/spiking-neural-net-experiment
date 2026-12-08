@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 
+use crate::temporal_context::ContextPattern;
+
 use crate::pymath::{pmax, pmin, ppow, psum};
 
 pub type Pos = (i32, i32);
@@ -138,6 +140,7 @@ pub struct Synapse {
     pub metaplastic: bool,
     pub capture_ready: bool,
     pub soft_capture: Option<Box<SoftCapture>>,
+    pub temporal_anchor: Option<ContextPattern>,
     pub prediction: ActionPrediction,
     pub motor_inhibition: f64,
     pub fast: f64,
@@ -157,6 +160,7 @@ impl Synapse {
             metaplastic: false,
             capture_ready: false,
             soft_capture: None,
+            temporal_anchor: None,
             prediction: ActionPrediction::default(),
             motor_inhibition: 0.0,
             fast: 0.0,

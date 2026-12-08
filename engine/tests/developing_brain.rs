@@ -47,6 +47,8 @@ fn config(systems: &[&str]) -> Config {
         synaptic_asymmetry: false,
         synaptic_soft_bounds: false,
         synaptic_error_release: false,
+        temporal_context: false,
+        uncertainty_pause: false,
         readout_decay: None,
         predictive_associations: associative,
         inhibitory_readout: reward,

@@ -13,6 +13,8 @@ pub fn plain_config() -> Config {
         synaptic_asymmetry: false,
         synaptic_soft_bounds: false,
         synaptic_error_release: false,
+        temporal_context: false,
+        uncertainty_pause: false,
         readout_decay: None,
         predictive_associations: false, inhibitory_readout: false, bias_credit: true, reward_alarm_gain: 0.0,
         surprise_exploration: 0.0, surprise_mode: "volatility".into(), reward_fast_gain: 0.0,

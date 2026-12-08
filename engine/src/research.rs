@@ -353,6 +353,8 @@ pub fn reward_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Option<Boun
     d.set_item("reward_updates", r.reward_updates)?;
     d.set_item("context_releases", r.context_releases)?;
     d.set_item("context_release_blocks", r.context_release_blocks)?;
+    d.set_item("stable_writes_paused", r.stable_writes_paused)?;
+    d.set_item("paused_outcomes", r.paused_outcomes)?;
     d.set_item("critic_updates", r.critic_updates)?;
     d.set_item("last_shortfall", r.last_shortfall)?;
     let frustration = PyDict::new(py);

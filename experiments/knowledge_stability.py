@@ -36,6 +36,9 @@ CONDITIONS = {
     "full-synaptic-inertia-128": {"synaptic_inertia": 128.0},
     "full-synaptic-inertia-256": {"synaptic_inertia": 256.0},
     "full-synaptic-inertia-512": {"synaptic_inertia": 512.0},
+    "full-temporal-context-512": {"synaptic_inertia": 512.0, "temporal_context": True},
+    "full-uncertainty-pause-512": {"synaptic_inertia": 512.0, "uncertainty_pause": True},
+    "full-context-and-pause-512": {"synaptic_inertia": 512.0, "temporal_context": True, "uncertainty_pause": True},
     "full-synaptic-asymmetry-512": {"synaptic_inertia": 512.0, "synaptic_asymmetry": True,
                                     "synaptic_error_release": True},
     "full-synaptic-soft-asymmetry-512": {"synaptic_inertia": 512.0, "synaptic_asymmetry": True,
@@ -116,6 +119,10 @@ def structure(brain):
         "active_spikes_at_checkpoint": len(brain.research.spikes),
         "context_releases": reward.context_releases,
         "context_release_blocks": reward.context_release_blocks,
+        "surprise_fast": reward.surprise_fast,
+        "surprise_slow": reward.surprise_slow,
+        "paused_outcomes": reward.paused_outcomes,
+        "stable_writes_paused": reward.stable_writes_paused,
         "replay_ticks": prediction.replay_ticks if prediction is not None else 0,
         "replayed_edges": prediction.replayed_edges if prediction is not None else 0,
     }
@@ -191,6 +198,60 @@ def sequential(seed, condition, order, checkpoints):
                            "D": checkpoint}, {"D": training}, brain, (first, second, "C", "D"))
 
 
+def first_choices(brain, task, seed, idle_ticks=0):
+    """Every choice starts from the same frozen state with no earlier probe cues."""
+    snapshot = deepcopy(brain)
+    snapshot.advance(MENU, idle_ticks, learn=False)
+    spec = TASKS[task]
+    correct = 0
+    cases = [(state, background) for state in range(2) for background in BACKGROUNDS]
+    for index, (state, background) in enumerate(cases):
+        clone = deepcopy(snapshot)
+        clone.rng.seed(seed + index)
+        features = frozenset({spec["context"], spec["stimuli"][state], background})
+        correct += clone.choose(features, MENU, learn=False) == target(task, state)
+    return correct / len(cases)
+
+
+def return_sequence(seed, condition, order, budget):
+    """Reverse the context without resetting the learner or signalling a switch."""
+    brain = make_brain(seed, condition)
+    first, second = order
+    protocol = f"return-{order}"
+    schedule = Random(seed + 3700)
+    budgets = {task: schedule.randint(3 * budget // 4, budget) for task in order}
+    train(brain, first, budgets[first], Random(seed + 800 + ord(first)))
+    yield emit_record(seed, condition, protocol, "before-switch", {first: budgets[first], second: 0},
+                      {}, brain, (first, second))
+    rng = Random(seed + 900 + ord(second))
+    previous = 0
+    for checkpoint in (32, 64, 128, 256, 512, 1024, 2048, 4096, 8192):
+        if checkpoint >= budgets[second]:
+            break
+        training = train(brain, second, checkpoint - previous, rng)
+        yield emit_record(seed, condition, protocol, "second-skill", {first: budgets[first], second: checkpoint},
+                          {second: training}, brain, (first, second))
+        previous = checkpoint
+
+    training = train(brain, second, budgets[second] - previous, rng)
+    result = emit_record(seed, condition, protocol, "before-return", budgets, {second: training},
+                         brain, (first, second))
+    result["return_first_choice"] = {gap: first_choices(brain, first, seed + 6000, gap)
+                                     for gap in (0, 256)}
+    yield result
+
+    rng = Random(seed + 1100 + ord(first))
+    previous = 0
+    for checkpoint in (32, 128, 256):
+        training = train(brain, first, checkpoint - previous, rng)
+        result = emit_record(seed, condition, protocol, "after-return",
+                             {**budgets, first: budgets[first] + checkpoint},
+                             {first: training}, brain, (first, second))
+        result["return_trials"] = checkpoint
+        yield result
+        previous = checkpoint
+
+
 def interleaved(seed, condition, checkpoints):
     brain = make_brain(seed, condition)
     rng_a = Random(seed + 1201)
@@ -220,6 +281,8 @@ def run(seed, condition, checkpoints, protocols):
     for order in ("AB", "BA"):
         if f"sequential-{order}" in protocols:
             yield from sequential(seed, condition, order, checkpoints)
+        if f"return-{order}" in protocols:
+            yield from return_sequence(seed, condition, order, checkpoints[-1])
     if "interleaved-AB" in protocols:
         yield from interleaved(seed, condition, checkpoints)
 
@@ -229,7 +292,7 @@ def main():
     parser.add_argument("--seeds", nargs="+", type=int, default=(17, 29, 47, 59, 61, 67))
     parser.add_argument("--conditions", nargs="+", choices=tuple(CONDITIONS), default=("full",))
     parser.add_argument("--protocols", nargs="+", choices=("independent", "sequential-AB", "sequential-BA",
-                                                               "interleaved-AB"),
+                                                               "interleaved-AB", "return-AB", "return-BA"),
                         default=("independent", "sequential-AB", "sequential-BA", "interleaved-AB"))
     parser.add_argument("--max-trials", type=int, default=4096,
                         help="training examples per task; checkpoints are logged on the way")

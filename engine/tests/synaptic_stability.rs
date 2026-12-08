@@ -61,3 +61,30 @@ fn symmetric_512_matches_pre_asymmetry_trajectory_bit_for_bit() {
         }
     }
 }
+
+#[test]
+fn temporal_context_reduces_stable_readout_after_a_different_observation_history() {
+    let mut config = common::td_config(17);
+    config.menus = vec![2];
+    config.reward_td = false;
+    config.synaptic_inertia = 512.0;
+    config.temporal_context = true;
+    let mut brain = Brain::new(config).unwrap();
+    brain.sense(&["violet".into(), "square".into()], 0, true).unwrap();
+    for _ in 0..96 {
+        let action = brain.choose(&["amber".into(), "circle".into()], 0, true).unwrap();
+        brain.feedback(if action == Some(0) { 1.0 } else { -1.0 }, true).unwrap();
+        brain.advance(4, true).unwrap();
+    }
+    let (source, target) = brain.lattice.nodes.iter().enumerate().find_map(|(id, cell)| {
+        cell.links.iter().find(|link| link.temporal_anchor.is_some() && link.stable > 0.0)
+            .map(|link| (id, link.target))
+    }).expect("expected a consolidated readout with a context anchor");
+    let before = brain.lattice.temporal_gain(brain.lattice.nodes[source].link(target).unwrap());
+    for _ in 0..96 {
+        brain.sense(&["violet".into(), "square".into()], 0, false).unwrap();
+        brain.advance(4, false).unwrap();
+    }
+    let after = brain.lattice.temporal_gain(brain.lattice.nodes[source].link(target).unwrap());
+    assert!(after < before);
+}

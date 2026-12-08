@@ -12,6 +12,7 @@ pub mod prediction;
 pub mod pymath;
 pub mod reward;
 pub mod rng;
+mod temporal_context;
 pub mod treatment;
 
 #[cfg(feature = "python")]
@@ -68,6 +69,8 @@ mod python {
             synaptic_asymmetry: get(options, "synaptic_asymmetry")?,
             synaptic_soft_bounds: get(options, "synaptic_soft_bounds")?,
             synaptic_error_release: get(options, "synaptic_error_release")?,
+            temporal_context: get(options, "temporal_context")?,
+            uncertainty_pause: get(options, "uncertainty_pause")?,
             readout_decay: get(options, "readout_decay")?,
             predictive_associations: get(options, "predictive_associations")?,
             inhibitory_readout: get(options, "inhibitory_readout")?,
