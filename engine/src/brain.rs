@@ -61,8 +61,9 @@ const PLASTICITY_MODES: [&str; 12] = ["baseline", "habituation", "prediction-err
     "aversive", "competitive", "aversive-competitive", "symmetric", "covariance", "value", "precision-aversive"];
 const CURIOSITY_MODES: [&str; 3] = ["none", "novelty", "progress"];
 const CREDIT_MODES: [&str; 2] = ["relay", "action"];
-const EXPLORATION_MODES: [&str; 8] = ["standard", "broad", "homeostatic", "terminal-homeostatic",
-    "reward-homeostatic", "leaky-homeostatic", "local-homeostatic", "action-recency"];
+const EXPLORATION_MODES: [&str; 9] = ["standard", "broad", "homeostatic", "terminal-homeostatic",
+    "reward-homeostatic", "leaky-homeostatic", "local-homeostatic", "action-recency",
+    "sensory-action-recency"];
 const SYSTEM_NAMES: [&str; 4] = ["short-term", "reward", "replay", "prediction"];
 
 impl Config {
@@ -222,6 +223,7 @@ pub struct Brain {
     pub action_credit: bool,
     pub broad_exploration: bool,
     pub action_recency: bool,
+    pub sensory_action_recency: bool,
     pub action_recency_gain: f64,
     pub action_recency_decay: f64,
     pub terminal_homeostasis: bool,
@@ -367,6 +369,7 @@ impl Brain {
             action_credit,
             broad_exploration: exploration == "broad",
             action_recency: exploration == "action-recency",
+            sensory_action_recency: exploration == "sensory-action-recency",
             action_recency_gain: config.action_recency_gain,
             action_recency_decay: config.action_recency_decay,
             terminal_homeostasis,
@@ -1131,6 +1134,27 @@ impl Brain {
             }
             currents = Some(values);
         }
+        let active_sources: Vec<Id> = sources
+            .iter()
+            .copied()
+            .filter(|&source| self.lattice.spiked[source])
+            .collect();
+        if learn && self.sensory_action_recency && !active_sources.is_empty() {
+            let scale = pmax(0.12, fold_max(&drives) - fold_min(&drives));
+            let mut values: Vec<Option<f64>> = currents.clone().unwrap_or_else(|| vec![None; n]);
+            for &source in &active_sources {
+                for (i, &motor) in motors.iter().enumerate() {
+                    let link = self.lattice.nodes[source].link_mut(motor).expect("readout contact");
+                    link.action_recency *= self.action_recency_decay;
+                    values[i] = Some(
+                        values[i].unwrap_or(0.0)
+                            + self.action_recency_gain * scale * (1.0 - link.action_recency)
+                                / active_sources.len() as f64,
+                    );
+                }
+            }
+            currents = Some(values);
+        }
         if learn {
             let effective: Vec<f64> = (0..n).map(|i| drives[i] + currents.as_ref().and_then(|c| c[i]).unwrap_or(0.0)).collect();
             let spread = (fold_max(&effective) - fold_min(&effective)) * if self.broad_exploration { 0.5 } else { 0.22 };
@@ -1180,6 +1204,16 @@ impl Brain {
                 if let Some(w) = winner {
                     let node = &mut self.lattice.nodes[motors[w]];
                     node.action_recency = pmin(1.0, node.action_recency + 1.0 - self.action_recency_decay);
+                }
+            }
+            if self.sensory_action_recency {
+                if let Some(w) = winner {
+                    let motor = motors[w];
+                    for &source in &active_sources {
+                        let link = self.lattice.nodes[source].link_mut(motor).expect("readout contact");
+                        link.action_recency =
+                            pmin(1.0, link.action_recency + 1.0 - self.action_recency_decay);
+                    }
                 }
             }
             if self.homeostatic && !self.terminal_homeostasis {
@@ -1567,6 +1601,11 @@ impl Brain {
     pub fn reset_action_recency(&mut self) {
         for motor in self.all_motors() {
             self.lattice.nodes[motor].action_recency = 0.0;
+        }
+        for node in &mut self.lattice.nodes {
+            for link in &mut node.links {
+                link.action_recency = 0.0;
+            }
         }
     }
 

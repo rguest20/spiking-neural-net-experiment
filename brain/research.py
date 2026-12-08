@@ -6,8 +6,8 @@ use it. Experiment harnesses and tests use it for:
 
 * read-only views of neural state: immutable snapshots that never write back;
 * explicit interventions: raw lattice ticks, contact and threshold edits,
-  context resets, gate assignment, channel preallocation and threshold
-  treatments. Each one is a deliberate, named scientific control. Results that
+  context resets, gate assignment, channel preallocation, action-recency mode
+  changes and threshold treatments. Each one is a deliberate, named scientific control. Results that
   depend on one must not be presented as an emergent neural capability.
 """
 
@@ -241,6 +241,12 @@ class Research:
 
     def set_context_mode(self, mode: str) -> None:
         self._native.r_set_context_mode(mode)
+
+    def set_action_recency(self, mode: str, *, gain: float = 1.0, decay: float = 0.9) -> None:
+        """Set recency mode on an experimental clone during training, as an explicit intervention."""
+        if mode not in ("off", "global", "sensory"):
+            raise ValueError("mode must be 'off', 'global' or 'sensory'")
+        self._native.r_set_action_recency(mode, float(gain), float(decay))
 
     def set_continuous(self, menu, value: bool) -> None:
         """Override whether an action group keeps activity between observations."""

@@ -65,12 +65,33 @@ pub fn link_dict<'py>(py: Python<'py>, link: &Synapse) -> PyResult<Bound<'py, Py
     d.set_item("fast", link.fast)?;
     d.set_item("contradictions", link.contradictions)?;
     d.set_item("motor_inhibition", link.motor_inhibition)?;
+    d.set_item("action_recency", link.action_recency)?;
     d.set_item("prediction", prediction_dict(py, &link.prediction)?)?;
     match &link.context {
         Some(c) => d.set_item("context", context_dict(py, c)?)?,
         None => d.set_item("context", py.None())?,
     }
     Ok(d)
+}
+
+/// Change the action-recency mechanism on one experimental brain clone.
+/// This is a training-time intervention; environments must not call it.
+pub fn set_action_recency(brain: &mut Brain, mode: &str, gain: f64, decay: f64) -> PyResult<()> {
+    if !gain.is_finite() || gain <= 0.0 {
+        return Err(PyValueError::new_err("action recency gain must be finite and positive"));
+    }
+    if !decay.is_finite() || decay <= 0.0 || decay >= 1.0 {
+        return Err(PyValueError::new_err("action recency decay must be finite and in (0, 1)"));
+    }
+    match mode {
+        "off" | "global" | "sensory" => {}
+        _ => return Err(PyValueError::new_err("action recency mode must be 'off', 'global' or 'sensory'")),
+    }
+    brain.action_recency = mode == "global";
+    brain.sensory_action_recency = mode == "sensory";
+    brain.action_recency_gain = gain;
+    brain.action_recency_decay = decay;
+    Ok(())
 }
 
 pub fn node_dict<'py>(py: Python<'py>, brain: &Brain, id: Id) -> PyResult<Bound<'py, PyDict>> {
@@ -457,6 +478,9 @@ pub fn brain_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Bound<'py, P
     }
     d.set_item("dirty", dirty)?;
     d.set_item("association_relays", positions(brain, &brain.association_relays))?;
+    d.set_item("action_recency_mode", if brain.sensory_action_recency { "sensory" } else if brain.action_recency { "global" } else { "off" })?;
+    d.set_item("action_recency_gain", brain.action_recency_gain)?;
+    d.set_item("action_recency_decay", brain.action_recency_decay)?;
     d.set_item("interneurons", positions(brain, &brain.interneurons))?;
     d.set_item("memory_cells", positions(brain, &brain.memory_cells))?;
     d.set_item("conjunction_cells", positions(brain, &brain.conjunction_cells))?;

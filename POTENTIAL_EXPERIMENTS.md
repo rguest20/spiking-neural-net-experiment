@@ -78,20 +78,19 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
    sensory state that generated the sampling decision. During the first
    switch, 7.33 of recency's 12.83 toxic meals per season were non-greedy.
 
-   Continue with a **sensory-state-local action trace**: store decaying
-   action-recency on the active sensory-to-motor interaction rather than only
-   on the motor neuron. Keep the feature encoding generic; do not inspect
-   species identity, hidden season, safety or expected reward. Compare:
-   (1) current standard noise, (2) broad noise, (3) global motor recency, and
-   (4) sensory-local recency. Match the measured non-greedy decision rate,
-   first with short-term + fast reward as used in the pilot, then with frozen
-   trace/readout ablations. Required measures are first newly safe meal,
-   cumulative pre-sampling cost, safe/toxic meals after the switch, early
-   first-exposure and return scores, and stationary-sequence cost. A result
-   is not a success merely because safe food is sampled sooner: toxic sampling
-   and stationary performance must also be reported. Reproduce the current
-   baseline with the commands in the experiment record before changing the
-   trace.
+   **Handoff: task-specific benefit in seasonal foraging; transfer not shown.**
+   The opt-in `sensory-action-recency` mode stores a decaying trace on active
+   readout-to-motor contacts. A pre-registered 12-seed foraging replication
+   favored local gain 1.25/decay 0.97 at exploration matched to broad/global
+   controls; a matched switch branch found faster first safe meals, though
+   total utility was uncertain. Across signaling transfer, repeated-scene and
+   action-count controls, local recency did not beat global recency. See the
+   [sensory-local action trace report](EXPERIMENTS.md#sensory-state-local-action-trace).
+
+   Keep the mechanism opt-in. The evidence supports a seasonal-foraging
+   benefit under the tested protocol, not general transfer. Stop parameter
+   search on signaling unless a new mechanistic hypothesis and a distinct
+   task are proposed.
 13. **Observation-only transfer in the integrated brain.** Repeat aligned, mismatched and no-demonstration conditions using the reward-enabled growing brain and multiple seeds. Present witnessed actions and results as observations, with no direct motor credit. Score before target practice and through matched early learning curves. If there is an advantage, test whether it survives removal of incidental shared marks and transfers to independent inspection.
 14. **Active inspection on unfamiliar layouts.** Compare the learner with equal-view random and fixed-view policies on trained and held-out layouts. Alter which freely observable view is informative, while balancing key identities across views. Separately score information sought and subsequent key choice.
 15. **Unfamiliar stimuli the frozen brain can register.** Alongside entirely new sensory tokens, test novel scenery assembled from channels the brain encountered in unrelated activities. Compare with explicit omission and matched familiar clutter. Record which channels actually produced spikes to distinguish tolerating a distractor from omitting it in the frozen encoder.

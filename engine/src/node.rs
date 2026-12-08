@@ -127,6 +127,8 @@ pub struct Synapse {
     pub prediction: ActionPrediction,
     pub motor_inhibition: f64,
     pub fast: f64,
+    /// Transient use trace for an active sensory/readout-to-motor interaction.
+    pub action_recency: f64,
 }
 
 impl Synapse {
@@ -143,6 +145,7 @@ impl Synapse {
             prediction: ActionPrediction::default(),
             motor_inhibition: 0.0,
             fast: 0.0,
+            action_recency: 0.0,
         }
     }
 

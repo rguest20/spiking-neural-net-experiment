@@ -43,6 +43,41 @@ CONDITIONS = {
     "full-fast10-action-recency": (FULL, {
         "reward_fast_gain": 10.0, "exploration": "action-recency",
     }),
+    "full-fast10-sensory-action-recency": (FULL, {
+        "reward_fast_gain": 10.0, "exploration": "sensory-action-recency",
+    }),
+    "full-fast10-sensory-action-recency-gain15": (FULL, {
+        "reward_fast_gain": 10.0, "exploration": "sensory-action-recency",
+        "action_recency_gain": 1.5,
+    }),
+    "full-fast10-sensory-action-recency-gain125": (FULL, {
+        "reward_fast_gain": 10.0, "exploration": "sensory-action-recency",
+        "action_recency_gain": 1.25,
+    }),
+    "full-fast10-sensory-action-recency-short": (FULL, {
+        "reward_fast_gain": 10.0, "exploration": "sensory-action-recency",
+        "action_recency_gain": 1.25, "action_recency_decay": 0.5,
+    }),
+    "full-fast10-sensory-action-recency-medium": (FULL, {
+        "reward_fast_gain": 10.0, "exploration": "sensory-action-recency",
+        "action_recency_gain": 1.25, "action_recency_decay": 0.7,
+    }),
+    "full-fast10-sensory-action-recency-long": (FULL, {
+        "reward_fast_gain": 10.0, "exploration": "sensory-action-recency",
+        "action_recency_gain": 1.25, "action_recency_decay": 0.97,
+    }),
+    "full-fast10-sensory-action-recency-short-high": (FULL, {
+        "reward_fast_gain": 10.0, "exploration": "sensory-action-recency",
+        "action_recency_gain": 1.75, "action_recency_decay": 0.5,
+    }),
+    "full-fast10-sensory-action-recency-long-high": (FULL, {
+        "reward_fast_gain": 10.0, "exploration": "sensory-action-recency",
+        "action_recency_gain": 1.75, "action_recency_decay": 0.97,
+    }),
+    "full-fast10-sensory-action-recency-long-low": (FULL, {
+        "reward_fast_gain": 10.0, "exploration": "sensory-action-recency",
+        "action_recency_gain": 0.75, "action_recency_decay": 0.97,
+    }),
     "full-fast10-local-homeostatic": (FULL, {"reward_fast_gain": 10.0, "exploration": "local-homeostatic"}),
     "full-fast10-leaky-homeostatic": (FULL, {"reward_fast_gain": 10.0, "exploration": "leaky-homeostatic"}),
     "full-conjunctions": (FULL, {"conjunctions": True}),

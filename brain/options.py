@@ -30,4 +30,5 @@ PLASTICITY_MODES = ("baseline", "habituation", "prediction-error", "accumulation
 CURIOSITY_MODES = ("none", "novelty", "progress")
 CREDIT_MODES = ("relay", "action")
 EXPLORATION_MODES = ("standard", "broad", "homeostatic", "terminal-homeostatic", "reward-homeostatic",
-                     "leaky-homeostatic", "local-homeostatic", "action-recency")
+                     "leaky-homeostatic", "local-homeostatic", "action-recency",
+                     "sensory-action-recency")

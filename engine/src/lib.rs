@@ -260,6 +260,7 @@ mod python {
                     entry.set_item("labile", link.labile)?;
                     entry.set_item("stable", link.stable)?;
                     entry.set_item("fast", link.fast)?;
+                    entry.set_item("action_recency", link.action_recency)?;
                     entry.set_item("contradictions", link.contradictions)?;
                     links.set_item(PyTuple::new(py, [node.pos, pos(link.target)])?, entry)?;
                 }
@@ -387,6 +388,10 @@ mod python {
 
         fn r_set_context_mode(&mut self, mode: &str) -> PyResult<()> {
             r::set_context_mode(&mut self.brain, mode)
+        }
+
+        fn r_set_action_recency(&mut self, mode: &str, gain: f64, decay: f64) -> PyResult<()> {
+            r::set_action_recency(&mut self.brain, mode, gain, decay)
         }
 
         fn r_set_continuous(&mut self, menu: usize, value: bool) -> PyResult<()> {

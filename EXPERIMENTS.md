@@ -3565,3 +3565,340 @@ In the historical sweep, the selective-memory, delayed-credit detour, and corrid
 Each regression rerun used the same six seeds and training budgets. All six eligible evidence neurons in integrated navigation retained their seeded threshold variation. Sleep-time adaptation changed two evidence thresholds per seed, matching baseline on both navigation probes.
 
 The full verification repeated 248 matched runs across 11 benchmarks and four extended room runs. The earlier outcome totals for recall, delayed matching, temporal context, reversal, and cooperative communication were reproduced. At 16,384 cells, adaptive recall again matched baseline at 5,045/12,288. Fixed ±2% and ±8% remained slightly lower at 5,041/12,288 and 5,020/12,288. All 167 software regression tests passed.
+
+## Sensory-state-local action trace
+
+**Question.** Does storing action recency on the active readout-to-motor
+contacts reduce the cross-observation sampling cost of the global motor trace?
+
+**Mechanism.** The opt-in `sensory-action-recency` mode decays transient traces
+on contacts from currently spiking readout sources to the available motors.
+The selected motor's corresponding contacts receive a local increment. The
+trace contributes less current for actions recently selected under that
+active neural state. It reads no reward, species, season or safety signal.
+Frozen decisions do not use or update it, and the existing context ablation
+clears it. Link traces are available through read-only research snapshots.
+
+**Protocol.** We compared standard noise, broad noise, the existing global
+motor trace and the new local trace using `full-fast10`, six 60-day cycling
+seasons, and seeds 17, 29, 47, 59, 61 and 67. Gain 1.0 was the initial local
+condition. Gain 1.25 was selected using only the measured exploration fraction
+to match broad noise in this cohort (0.166 versus 0.167); its outcome measures
+are therefore exploratory, not an independent confirmatory estimate. Three
+new seeds (71, 73, 79) then checked the gain-1.25 condition against the same
+comparators. A one-season stationary control was also run on the first six
+seeds. Each score is external environment utility; it is not a direct measure
+of neural reasoning.
+
+| Six-seed cycling cohort | Net utility | Non-greedy fraction | First safe meal after switch | Cost before meal | Safe / toxic meals after switch |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard noise | 0.50 | 0.097 | 37.17 | -6.33 | 4.67 / 9.50 |
+| Broad noise | -14.83 | 0.167 | 18.33 | -4.50 | 7.67 / 15.83 |
+| Global motor trace | -7.33 | 0.168 | 25.17 | -5.67 | 7.83 / 12.83 |
+| Local trace, gain 1.0 | 0.33 | 0.147 | 18.33 | -3.67 | 10.17 / 11.67 |
+| Local trace, gain 1.25 | -2.00 | 0.166 | 16.33 | -3.83 | 10.33 / 11.83 |
+
+The gain-1.25 local trace reached a newly safe meal earlier and with lower
+pre-meal cost than the standard and global-trace conditions in this cohort,
+while making fewer toxic meals than broad noise. Total utility remained below
+standard noise. The stationary control scored 6.50 for local gain 1.25, versus
+8.00 standard, 5.17 broad and 7.17 global trace; its exploration fraction was
+0.208, so this was not an exploration-matched comparison.
+
+| Three-seed follow-up cohort | Net utility | Non-greedy fraction | First safe meal after switch | Cost before meal | Safe / toxic meals after switch |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard noise | -4.67 | 0.069 | Not sampled (mean capped at 60) | -7.33 | 0.00 / 7.33 |
+| Broad noise | -17.67 | 0.150 | 29.33 | -5.67 | 7.67 / 12.00 |
+| Global motor trace | -11.00 | 0.141 | 40.33 | -6.67 | 4.33 / 10.67 |
+| Local trace, gain 1.25 | -11.00 | 0.166 | 37.67 | -8.67 | 6.33 / 10.67 |
+
+The small follow-up did not show a consistent improvement: local tracing tied
+global tracing on total utility, found the safe food slightly earlier, and
+had greater pre-meal cost. Broad noise found it earlier still. These cohorts
+also show substantial seed variation in standard exploration. No frozen
+trace/readout lesion was run, so the causal contribution of local trace use
+has not yet been isolated from downstream readout effects.
+
+**Decision.** The sensory-local trace is a general, opt-in neural mechanism,
+but these results do not establish an overall benefit over standard behavior
+or a reliable advantage over global recency. Keep it experimental. Before any
+default change, run frozen trace and readout lesions and a larger independent
+replication; report early acquisition, toxic sampling and stationary utility
+together. The harness chooses no safe action and sees no hidden seasonal state.
+
+### Decay-timescale follow-up
+
+We next compared local trace decays of 0.5, 0.7, 0.9 and 0.97, with gain
+held at 1.25, on the same six-seed tuning cohort. Longer persistence at 0.97
+reduced toxic sampling relative to the shorter traces and global recency:
+
+| Local trace decay | Net utility | Non-greedy fraction | First safe meal after switch | Cost before meal | Safe / toxic meals after switch |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5 | 0.67 | 0.136 | 9.00 | -2.83 | 8.83 / 12.17 |
+| 0.7 | -2.50 | 0.160 | 18.50 | -5.17 | 8.67 / 15.33 |
+| 0.9 | -2.00 | 0.166 | 16.33 | -3.83 | 10.33 / 11.83 |
+| 0.97 | 2.17 | 0.135 | 25.17 | -4.00 | 8.83 / 8.00 |
+
+The longer trace had lower exploration than the matched-noise controls, so
+the utility result could reflect a more conservative policy rather than more
+effective sampling. Gain 1.75 at decays 0.5 and 0.97 brought exploration near
+0.16, but net utility fell to -5.83 and -3.33 respectively. Gain 0.75 at
+decay 0.97 scored -1.83 with 0.113 exploration. These comparisons do not
+support a simple monotonic gain or persistence rule.
+
+The 0.97/gain-1.25 setting was then run on six held-out seeds in two groups.
+On seeds 71, 73 and 79 it scored 0.00, versus -4.67 standard, -11.00 global
+recency and -17.67 broad noise. On fresh seeds 83, 89 and 97 it scored 3.33,
+slightly below standard at 4.00 and above global at 1.33 and broad at -6.33.
+Across those six seeds, the local condition averaged 1.67 utility, but its
+non-greedy fraction was 0.135 versus 0.081 standard and 0.143 global. This
+combined mean is descriptive because the first group had appeared in the
+earlier gain follow-up; the fresh three-seed group alone did not beat standard
+utility. First-safe-meal time also varied: 51.00 on the first group and 28.33
+on the fresh group. This does not establish reliable faster acquisition.
+
+In the six-seed stationary control, long decay scored 6.83 with 0.189
+non-greedy choices, versus 8.00/0.194 standard, 7.17/0.200 global and
+5.17/0.239 broad. On seeds 71, 73 and 79 it matched standard at 6.33 and
+exceeded global at 5.00 and broad at 3.67, with slightly less exploration
+than standard. No stationary run was made on seeds 83, 89 and 97.
+
+**Updated decision.** A longer local trace is a plausible way to reduce toxic
+resampling compared with global recency, but fresh-seed utility did not exceed
+standard and faster discovery did not replicate. Keep the 0.97 setting
+experimental. The frozen trace/readout lesions remain necessary to show which
+part of the behavior depends causally on local traces.
+
+## Pre-registered action-recency replication and switch branch
+
+Before running the next cohort, fix these conditions and seeds. The replication
+uses fresh seeds 163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223 and
+227; six 60-day cycling seasons; and the `full-fast10` system budget. Compare
+standard noise, broad noise, global action recency, sensory-local recency at
+gain 1.25/decay 0.97, and sensory-local recency at gain 1.75/decay 0.97. Do
+not tune parameters on this cohort. The primary outcome is mean total net
+utility across all 12 seeds. Secondary outcomes are non-greedy decision
+fraction, first safe meal and pre-meal cost after the first switch, safe and
+toxic meals after that switch, early first-exposure and return utility, and
+stationary utility from a separate one-season run.
+
+For the matched switch intervention, use the same 12 seeds. Train one
+standard `full-fast10` brain through season 0. At the unannounced switch,
+deep-copy its complete state into control and treatment branches and clone the
+environment RNG state. Both branches therefore start with the same learned
+weights, transient neural state, decision RNG and future observation stream.
+Only the treatment receives the research intervention enabling local
+recency at gain 1.25/decay 0.97. Continue both branches for seasons 1-5. The
+primary branch outcome is paired post-switch net-utility difference
+(treatment minus control); also report first-switch cost, safe/toxic meals,
+first-safe-meal day, and return utility. Report per-seed paired differences,
+the mean and standard error. This intervention is a training-time scientific
+control; it is not part of ordinary environment interaction.
+
+**Replication results.** The 12-seed cycling cohort matched local gain 1.25 to
+the measured exploration fraction of the broad and global controls. The
+pre-registered primary outcome favored the local trace:
+
+| Condition | Total net utility | Non-greedy fraction | First safe meal after switch | Safe / toxic meals after switch |
+| --- | ---: | ---: | ---: | ---: |
+| Standard noise | -0.58 ± 2.73 | 0.10 ± 0.01 | 22.58 ± 5.92 | 9.75 / 11.00 |
+| Broad noise | -7.83 ± 3.23 | 0.16 ± 0.01 | 14.67 ± 4.29 | 10.92 / 11.92 |
+| Global action recency | -2.50 ± 3.35 | 0.16 ± 0.00 | 11.50 ± 2.70 | 13.33 / 13.42 |
+| Local recency, gain 1.25 / decay 0.97 | **6.92 ± 3.74** | 0.16 ± 0.01 | 9.75 ± 2.36 | 15.00 / 11.92 |
+| Local recency, gain 1.75 / decay 0.97 | 2.92 ± 4.05 | 0.16 ± 0.01 | 12.33 ± 3.04 | 13.25 / 12.00 |
+
+Values are mean ± standard error across seeds where shown. Paired total-utility
+differences for local gain 1.25 were +7.50 ± 2.16 versus standard (positive
+on 10/12 seeds), +14.75 ± 2.88 versus broad noise (11/12), and +9.42 ± 2.21
+versus global recency (10/12). The higher gain did not improve the result.
+Local recency also had higher safe-meal counts than the other conditions, but
+toxic meals remained close to the global trace. Early return utility was
+-7.33 for local gain 1.25, compared with -6.33 standard, -7.42 broad and
+-8.67 global; the primary gain did not coincide with improved early return.
+
+The stationary cohort showed no large penalty but no advantage over standard:
+net utility was 4.25 ± 1.93 for local gain 1.25, 4.50 ± 1.76 for gain 1.75,
+5.00 ± 1.73 standard, 4.17 ± 2.18 global and 3.08 ± 1.88 broad.
+
+**Matched switch branch.** The branches began with identical neural snapshots,
+decision RNGs and environment RNGs on all 12 seeds, and the local-trace
+treatment had active trace contacts on all 12.
+The paired post-switch net difference was +1.50 ± 3.91 in favor of local
+recency (7 positive, 4 negative, 1 tie), so the total-utility effect was
+uncertain. Local recency found the first safe meal 7.92 ± 4.12 days earlier
+and reduced pre-meal cost by 0.75 ± 0.43, while eating 2.50 ± 1.56 more safe
+meals and 0.75 ± 0.22 more toxic meals in season 1. Its early return utility
+was +2.25 ± 2.19 higher. This branch intervention supports a causal effect on
+adaptation speed, with a toxic-sampling cost and no clear net-utility effect.
+
+**Decision.** This replication supports the local trace as a useful
+exploration mechanism at the tested foraging task and settings: it matched
+exploration volume while improving total utility over standard, broad and
+global recency on this fixed 12-seed cohort. The branch experiment specifically
+supports faster adaptation after a switch, but total paired utility remains
+uncertain and toxic sampling increases slightly. This is not evidence of
+general learning or transfer. Keep the mechanism opt-in; next test the same
+fixed settings on an independent environment and inspect whether the local
+trace benefit survives a targeted training-time lesion of trace input or
+readout contacts.
+
+## Pre-registered cross-environment action-recency transfer
+
+Use the existing signaling game with fresh seeds 229, 233, 239, 241, 251,
+257, 263, 269, 271, 277, 281 and 283. It presents two visible lights, three
+available chirps, and scalar food/no-food outcomes; the arbitrary mapping
+reverses after 144 trials. Compare standard noise, broad noise, global action
+recency, and sensory-local recency at the fixed foraging settings gain
+1.25/decay 0.97 and gain 1.75/decay 0.97. Do not tune on this cohort. Use 144
+trials per mapping and disable the runner's periodic external sleep in every
+condition. The same seed gives each condition the same light, clutter, noise
+and convention stream.
+
+Primary outcome: total net utility across both 144-trial phases. Secondary
+outcomes: per-phase wins and non-greedy fraction; frozen 128-case accuracy
+before learning, after the first mapping, immediately after reversal, and
+after adaptation; and retention of the first mapping after reversal. This is
+an independent environment test of state-local action resampling, not a
+benchmark-specific solution or a test of symbolic convention inference.
+
+**Results.** Each entry is mean ± standard error over 12 seeds. The local
+trace settings did not transfer a reliable advantage to signaling. Global
+recency had the highest total utility; its exploration fraction was close to
+the local conditions.
+
+| Condition | Total net utility | Non-greedy fraction | Phase 1 net | Phase 2 net | Frozen after adaptation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard noise | 132.33 ± 10.69 | 0.124 ± 0.006 | 85.50 | 46.83 | 113.7/128 |
+| Broad noise | 40.83 ± 5.86 | 0.317 ± 0.010 | 29.33 | 11.50 | 116.2/128 |
+| Global action recency | **162.83 ± 4.24** | 0.168 ± 0.006 | 93.83 | 69.00 | 112.1/128 |
+| Local recency, gain 1.25 / decay 0.97 | 135.67 ± 5.62 | 0.175 ± 0.006 | 80.33 | 55.33 | 110.1/128 |
+| Local recency, gain 1.75 / decay 0.97 | 135.83 ± 8.02 | 0.178 ± 0.007 | 75.00 | 60.83 | 125.5/128 |
+
+Paired total utility for local gain 1.25 was +3.33 ± 8.95 versus standard
+(6 seeds higher, 6 lower) and -27.17 ± 5.39 versus global recency (1 higher,
+11 lower). It also had fewer wins in the second mapping phase than global
+recency (55.33 versus 69.00). The high-gain local setting scored about the
+same overall, with more variable results. Its higher adapted frozen score
+came with only 2.5/128 retention on the original mapping, indicating
+near-complete reversal rather than retaining both conventions.
+
+Broad noise used a much higher exploration fraction (0.317) than the other
+conditions (0.124–0.178), so its low utility is not an exploration-matched
+comparison. The clearest transfer comparison is local versus global recency:
+their exploration rates were similar, while global recency performed better.
+Periodic external sleep was disabled in every condition; the brain's internal
+learning and regulation processes remained active.
+
+**Decision.** Sensory-state-local action recency did not transfer its
+seasonal-foraging advantage to this signaling game. The mechanism remains
+opt-in and task-limited. Global action recency is a stronger comparator here,
+so future work should explain when action history benefits from context-local
+storage before proposing a general exploration improvement.
+
+## Pre-registered sensory-context-overlap follow-up
+
+To test whether varying incidental scene features diluted local action traces,
+repeat signaling with fresh seeds 373, 379, 383, 389, 397, 401, 409, 419,
+421, 431, 433 and 439. Compare standard noise, global recency and fixed local
+recency (gain 1.25/decay 0.97) under two presentation schedules. In the
+`varied` schedule, clutter and room-noise tokens vary on every trial as in the
+previous transfer test. In the `repeated` schedule, a single clutter/noise
+pair is shared by both lights and repeated on every trial; only the visible
+light changes between contexts. The mapping, light schedule, number of trials,
+feedback and action choices remain unchanged. The environment still exposes
+only the raw cues and scalar outcomes. Periodic sleep remains disabled.
+
+The primary statistic is the paired local-minus-global total-utility
+difference in each schedule and their interaction (repeated minus varied).
+Secondary measures are per-phase utility, exploration fraction, frozen
+adaptation under the same held-out variable-clutter probes, and original-map
+retention. No gain or decay tuning is allowed on these seeds. If local
+recency helps only under repeated scenes, report that as a narrow context
+reuse condition rather than general transfer.
+
+**Results.** On the fresh 12-seed cohort, local recency did not catch global
+recency in either scene schedule. The interaction was small relative to its
+uncertainty, so repeating the same sensory scene did not explain the earlier
+foraging benefit.
+
+| Scene schedule | Condition | Total net utility | Non-greedy fraction | Phase 1 / phase 2 net |
+| --- | --- | ---: | ---: | ---: |
+| Varied nuisance cues | Standard | 117.67 ± 13.52 | 0.138 ± 0.006 | 81.67 / 36.00 |
+| Varied nuisance cues | Global recency | 160.83 ± 4.54 | 0.166 ± 0.005 | 93.67 / 67.17 |
+| Varied nuisance cues | Local recency | 128.83 ± 5.03 | 0.185 ± 0.005 | 77.67 / 51.17 |
+| Repeated scene per light | Standard | 61.33 ± 12.64 | 0.109 ± 0.008 | 43.83 / 17.50 |
+| Repeated scene per light | Global recency | 114.33 ± 8.66 | 0.168 ± 0.009 | 69.50 / 44.83 |
+| Repeated scene per light | Local recency | 90.83 ± 7.39 | 0.209 ± 0.007 | 50.50 / 40.33 |
+
+Local-minus-global paired utility was -32.00 ± 4.83 in varied scenes (1/12
+seeds higher) and -23.50 ± 10.03 in repeated scenes (3/12 higher, 1 tie).
+The schedule interaction was +8.50 ± 12.27, with no stable evidence that
+repetition narrows the gap. Local recency exceeded standard utility in the
+repeated condition, but also made many more non-greedy choices (0.209 versus
+0.109), and still lost to global recency. It was not a matched exploration
+comparison against standard.
+
+The local treatment reached 124.1/128 frozen accuracy after reversal in the
+varied schedule and 125.5/128 in repeated scenes, but retained only 3.9/128
+and 2.5/128, respectively, on the original mapping. Global recency reached
+125.0/128 and 123.1/128 after reversal, while retaining 3.0/128 and 4.9/128.
+Thus these high adapted scores mostly reflect replacing the first mapping,
+not retaining both. Standard retained more of the original convention
+(20.1/128 varied; 33.0/128 repeated) at somewhat lower adapted accuracy.
+
+**Updated decision.** Sensory-state-local recency is useful in the tested
+seasonal-foraging protocol but has not transferred to signaling, even when
+the same scene repeats. In signaling, global recency is more effective at a
+similar exploration rate. Keep local recency opt-in and describe its benefit
+as task-specific. No further tuning on signaling is justified without a new
+hypothesis; the next useful comparison would change the action-space structure
+under a matched task, not continue searching gains on this mapping game.
+
+## Pre-registered action-space control
+
+To test whether local traces fail in signaling because it offers three rather
+than two choices, use fresh seeds 457, 461, 463, 467, 479, 487, 491, 499,
+503, 509, 521 and 523. Run the signaling protocol with either its existing
+three-chirp menu or a two-chirp menu containing the same two light-mapped
+actions and omitting the no-food action. Keep the two visible lights, sampled
+convention, varied nuisance cues, reversal, scalar feedback, 144 trials per
+mapping and no-sleep schedule. Split the rule and observation RNG streams so
+the light/clutter/noise sequence is paired across action counts within seed.
+Compare standard, global recency and fixed local gain 1.25/decay 0.97. Do not
+tune on this cohort.
+
+The primary statistic is the local-minus-global paired utility difference
+within each action count and its two-minus-three-action interaction.
+Secondary measures are exploration rate, phase utilities, frozen adapted
+accuracy and retention on the original convention. This control tests menu
+size, not transfer to a separate environment.
+
+**Results.** On the 12 fresh seeds, global recency had the highest mean total
+utility in both action-space conditions. Local recency did not improve over
+standard noise with either menu and remained below global recency.
+
+| Actions | Condition | Total net utility | Non-greedy fraction | Phase 1 / phase 2 net | Frozen adapted / retained |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 2 | Standard | 174.00 ± 11.43 | 0.091 ± 0.006 | 107.67 / 66.33 | 115.6 / 12.4 |
+| 2 | Global recency | **198.17 ± 4.22** | 0.099 ± 0.002 | 108.67 / 89.50 | 123.5 / 4.5 |
+| 2 | Local recency | 175.17 ± 6.46 | 0.107 ± 0.005 | 103.50 / 71.67 | 124.1 / 3.9 |
+| 3 | Standard | 124.83 ± 7.06 | 0.137 ± 0.008 | 82.33 / 42.50 | 112.2 / 15.8 |
+| 3 | Global recency | **143.17 ± 4.74** | 0.167 ± 0.005 | 89.67 / 53.50 | 116.3 / 11.7 |
+| 3 | Local recency | 112.00 ± 6.40 | 0.187 ± 0.007 | 74.67 / 37.33 | 116.1 / 11.9 |
+
+Local-minus-global paired utility was -23.00 ± 5.54 for two actions (0/12
+seeds higher) and -31.17 ± 7.58 for three actions (1/12 higher). The
+two-minus-three-action interaction was +8.17 ± 9.91 and does not indicate a
+reliable binary-menu rescue. The local treatment also explored slightly more
+than global recency in each menu size. As in the original transfer, adapted
+accuracy was high while retention of the old mapping was low; this reflects
+reversal rather than preserving both mappings.
+
+**Final assessment.** The sensory-local trace improved seasonal-foraging
+utility in its fixed 12-seed replication and accelerated first-safe-meal
+acquisition in a matched switch branch. It did not transfer to signaling
+under varied or repeated scenes, and changing the menu from three actions to
+two did not make it outperform global recency. The supported conclusion is
+task-specific usefulness in seasonal foraging, not a general exploration
+advantage. Keep it opt-in; further work would need a new mechanistic hypothesis
+and a different task before more parameter search is justified.
