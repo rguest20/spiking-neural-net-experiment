@@ -158,7 +158,6 @@ def pilot(name, seed, budget, treatment):
 
 
 BENCHMARKS = {
-    "association": (partial(pilot, "association"), 128),
     "delayed-report": (partial(pilot, "delayed-report"), 512),
     "delayed-matching": (partial(pilot, "delayed-matching"), 2048),
     "temporal-context": (context, 1024),

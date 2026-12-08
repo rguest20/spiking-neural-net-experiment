@@ -143,7 +143,7 @@ class CooperativeBrain:
             for position in motors:
                 self.lattice.nodes[position] = SpikingNode((), threshold=0.02, fixed_infrastructure=True)
                 self.motor_bias[position] = 0.0
-            self.controllers[menu] = MotorController(self.lattice, motors, self.rng, exploration=0)
+            self.controllers[menu] = MotorController(self.lattice, motors)
         self.eligibility: dict[tuple[Position, Position], float] = {}
         self.dirty: set[tuple[Position, Position]] = set()
         self.decisions = self.sleeps = self.consolidations = 0

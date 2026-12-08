@@ -222,13 +222,12 @@ mechanisms, **not a demonstrated world model or planner**. See
 
 ## Recall an association through shared connections
 
-```sh
-python3 -m experiments.associative_lattice
-python3 -m experiments.associative_lattice --repeats 8 --trace association-trace.json
-python3 -m experiments.retention_benchmark
-```
+> **Historical, removed experiments:** `experiments.associative_lattice` and
+> `experiments.retention_benchmark` used a separate hand-wired `4 × 12` lattice
+> and were removed with the Rust migration. The description and results below
+> are archived, not reproducible commands or shared-brain results.
 
-These are small, generic spiking-connection mechanism demonstrations, not
+These were small, generic spiking-connection mechanism demonstrations, not
 evidence of general reasoning. The former supervised picture-word and
 association-stress experiments used separate task-specific wiring and have
 been removed. Their measurements are archived in

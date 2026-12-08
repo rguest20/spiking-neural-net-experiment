@@ -1,10 +1,9 @@
 import unittest
-from random import Random
 from unittest.mock import patch
 
-from brain import MotorController, SpikingBrain, SpikingLattice, SpikingNode
+from brain import SpikingBrain, SpikingLattice, SpikingNode
 from brain.intrinsic import IntrinsicLattice
-from experiments.intrinsic_plasticity import MeasuredLattice, delayed_matching, delayed_report
+from experiments.intrinsic_plasticity import delayed_matching, delayed_report
 from experiments.relational_games import delayed_pools, shared_delayed_action
 
 
@@ -107,22 +106,3 @@ class IntrinsicPlasticityTests(unittest.TestCase):
         self.assertEqual(lattice.nodes[sensor].threshold, 1.0)
         self.assertAlmostEqual(lattice.nodes[relay].threshold, 1.0025)
 
-    def test_motor_output_keeps_floor_weight_eligible_to_spike(self):
-        source, motor = (2, 0), (3, 0)
-        for treatment in ("greater", "adaptive"):
-            with self.subTest(treatment=treatment):
-                relay = SpikingNode((motor,))
-                relay.forge_link(motor, 0.2)
-                base = SpikingLattice(nodes={source: relay,
-                                              motor: SpikingNode((), threshold=0.04, fixed_infrastructure=True)})
-                controller = MotorController(base, (motor,), Random(22))
-                lattice = controller.lattice = MeasuredLattice(controller.lattice, 22, treatment)
-                link = lattice.nodes[source].links[motor]
-                controller.eligibility[source, motor] = 3.0
-                controller.feedback(-1)
-                self.assertEqual(link.weight, 0.04)
-                with lattice.training_phase():
-                    for _ in range(8):
-                        lattice.reset_activity()
-                        self.assertEqual(lattice.tick(currents={motor: link.weight}), {motor})
-                self.assertEqual(lattice.nodes[motor].threshold, 0.04)

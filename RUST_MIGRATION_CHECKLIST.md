@@ -120,13 +120,16 @@ Switch-over gate: default delegation only after B1-B4 and P1 hold.
 - [x] Sleep, consolidation, compact sensory retirement and regrowth.
       Persistence: in-process `deepcopy` only; pickling/serialisation is not
       implemented (the Python reference has no persistence format either).
-- [ ] Port remaining experimental brain variants that are still in use. Not
-      ported: `ReadTraceLattice`, `PlasticDecayLattice`, `RewardTraceLattice`,
-      `TemporalLattice`, the dense 4x12 `SpikingLattice` grid, standalone
-      `MotorController.act`, `InhibitoryFanout` and `IntrinsicLattice` with fixed
-      infrastructure. They are used only by isolated mechanism studies
-      (`retention_benchmark`, `simple_learning` lattice probes,
-      `intrinsic_plasticity`) and their unit tests, not by `SpikingBrain`.
+- [x] Port remaining experimental brain variants that are still in use. Variants
+      used only by isolated mechanism studies and their unit tests were removed
+      instead of ported: `ReadTraceLattice`, `PlasticDecayLattice`,
+      `RewardTraceLattice`, `TemporalLattice`, the dense 4x12 `SpikingLattice` grid
+      (with `experiments.associative_lattice`, `experiments.retention_benchmark`
+      and the `association` intrinsic-plasticity benchmark), retention floors,
+      protection and global decay, `InhibitoryFanout`, and standalone
+      `MotorController.act`/`feedback`. Their results are archived in the docs.
+      `IntrinsicLattice` with fixed infrastructure remains in the Python reference
+      for `intrinsic_plasticity`/`intrinsic_suite`.
 
 ### 7. Add diagnostics and research controls
 
@@ -170,8 +173,11 @@ Switch-over gate: default delegation only after B1-B4 and P1 hold.
 - **B2/B3** `python -m experiments.engine_parity --steps 3000 --seeds 17 29 47`:
   15 configurations x 3 seeds x 3,000 decisions (each with intermittent
   outcomes, unobserved time, extra observations, a new action group and sleep).
-  Zero action or spike divergences; structure, eligibility keys and counters
-  identical; maximum synaptic difference 4.2e-16. The configurations exercise TD
+  Zero action or spike divergences; structure and eligibility keys identical;
+  maximum synaptic difference 4.2e-16. Counters were identical in these runs,
+  but a 400-step `full` run shows `reward_updates` 73,271 (Python) vs 73,270
+  (Rust): one reward-system change differed only in the last bit, so it counted
+  as a change on one engine and not the other (see below). The configurations exercise TD
   bootstrapping, frustration suppression and growth, conjunction growth, local
   gumbel memory gates, context modes, covariance, value and competitive credit,
   curiosity and every exploration mode. Interventions (ablations, episode
@@ -253,9 +259,8 @@ migration start: about 505 `brain.lattice` references in `experiments/` and
    that patch `create_brain` instead of `SpikingBrain`.
 2. Decide how explicit fixed-budget controls (`_add_receptor` preallocation,
    hashed channels) should be expressed without breaking architectural privacy.
-3. Port or retire the isolated mechanism-study lattices listed in section 6.
-4. Verify builds on Linux and x86-64; consider a serialisation format.
-5. Once all studies run on the engine, make Rust the reference and archive the
+3. Verify builds on Linux and x86-64; consider a serialisation format.
+4. Once all studies run on the engine, make Rust the reference and archive the
    Python implementation.
 
 ## Building

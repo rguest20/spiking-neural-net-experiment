@@ -6,7 +6,6 @@ from math import isfinite
 
 
 Position = tuple[int, int]
-ROWS, COLUMNS = 4, 12
 CONTEXT_MODES = ("off", "tags", "transmission", "plasticity", "combined",
                  "tags-transmission", "tags-plasticity", "full")
 CONTEXT_TAG_MODES = frozenset(("tags", "tags-transmission", "tags-plasticity", "full"))
@@ -30,34 +29,18 @@ class Synapse:
     weight: float
     plastic: bool = True
     reinforcements: int = 0
-    protection: float = 0.0
     context: SynapticContext | None = None
-
-
-@dataclass(frozen=True)
-class InhibitoryFanout:
-    """Shared representation of equal fixed connections to all but one target."""
-
-    targets: tuple[Position, ...]
-    exempt: Position
-    weight: float
 
 
 @dataclass
 class SpikingNode:
     neighbours: tuple[Position, ...]
     inhibitory: bool = False
-    retention_floor: float = 0.0
-    protect_used: bool = False
-    protection_rate: float = 0.01
-    protection_decay: float | None = None
-    global_decay: bool = False
     links: dict[Position, Synapse] = field(default_factory=dict)
     potential: float = 0.0
     refractory: int = 0
     threshold: float = 1.0
     refractory_ticks: int = 2
-    fanout: InhibitoryFanout | None = None
     adaptation_rate: float = 0.0
     adaptation_decay: float = 0.8
     adaptation: float = field(default=0.0, init=False)
@@ -106,17 +89,10 @@ class SpikingNode:
     def learn(self, spikes: set[Position], excitatory_spikes: set[Position], fired: bool, trace: float,
               *, modulation: Mapping[Position, float] | None = None):
         for target, synapse in list(self.links.items()):
-            if synapse.plastic and (self.global_decay or fired) and target not in spikes:
-                decay = self.synaptic_retention
-                if self.protect_used:
-                    protection = synapse.reinforcements
-                    if self.protection_decay is not None:
-                        synapse.protection *= self.protection_decay
-                        protection = synapse.protection
-                    decay = min(1.0, decay + min(0.049, protection * self.protection_rate))
+            if synapse.plastic and fired and target not in spikes:
                 factor = modulation.get(target, 1.0) if modulation is not None else 1.0
-                synapse.weight = max(self.retention_floor, synapse.weight * (1 - (1 - decay) * factor))
-                if self.retention_floor == 0 and synapse.weight < 0.05:
+                synapse.weight = max(0.0, synapse.weight * (1 - (1 - self.synaptic_retention) * factor))
+                if synapse.weight < 0.05:
                     del self.links[target]
         if self.inhibitory or (not fired and trace < 0.25):
             return
@@ -136,19 +112,10 @@ class SpikingNode:
         if synapse.plastic:
             synapse.weight = min(0.65, synapse.weight + amount)
             synapse.reinforcements += 1
-            if self.protect_used and self.protection_decay is not None and self.protection_rate > 0:
-                synapse.protection = min(0.049 / self.protection_rate, synapse.protection + 1.0)
 
 
 class SpikingLattice:
-    def __init__(
-        self, retention_floor: float = 0.0, protect_used: bool = False,
-        protection_rate: float = 0.01, global_decay: bool = False,
-        *, nodes: dict[Position, SpikingNode] | None = None, sparse: bool = False,
-        context_mode: str = "off",
-    ):
-        if not 0 <= retention_floor < 0.65:
-            raise ValueError("retention floor must be between 0 and 0.65")
+    def __init__(self, *, nodes: dict[Position, SpikingNode], sparse: bool = False, context_mode: str = "off"):
         if context_mode not in CONTEXT_MODES:
             raise ValueError(f"unknown context mode {context_mode!r}")
         self.context_mode = context_mode
@@ -159,47 +126,17 @@ class SpikingLattice:
         self.last_drive: dict[Position, float] = {}
         self.eligibility: dict[Position, float] = {}
         self.pending: set[Position] | None = set() if sparse else None
-        self.global_learners: set[Position] = set()
-        if nodes is not None:
-            self.nodes = nodes
-            if self.pending is not None:
-                self.pending.update(position for position, node in nodes.items()
-                                    if node.potential or node.refractory or node.adaptation)
-                self.global_learners.update(position for position, node in nodes.items() if node.global_decay)
-            return
-        self.nodes: dict[Position, SpikingNode] = {}
-        for row in range(ROWS):
-            for col in range(COLUMNS):
-                neighbours = tuple(
-                    (r, c)
-                    for r in range(max(0, row - 1), min(ROWS, row + 2))
-                    for c in range(max(0, col - 1), min(COLUMNS, col + 2))
-                    if (r, c) != (row, col)
-                )
-                self.nodes[row, col] = SpikingNode(
-                    neighbours, inhibitory=row == 0, retention_floor=retention_floor,
-                    protect_used=protect_used, protection_rate=protection_rate,
-                    global_decay=global_decay,
-                )
-        if sparse and global_decay:
-            self.global_learners.update(self.nodes)
-
-        for position, node in self.nodes.items():
-            if node.inhibitory:
-                for target in node.neighbours:
-                    if not self.nodes[target].inhibitory:
-                        node.forge_link(target, -0.35, plastic=False)
-                        self.nodes[target].forge_link(position, 0.55, plastic=False)
+        self.nodes = nodes
+        if self.pending is not None:
+            self.pending.update(position for position, node in nodes.items()
+                                if node.potential or node.refractory or node.adaptation)
 
     def add_node(self, position: Position, node: SpikingNode):
         if position in self.nodes:
             raise ValueError(f"lattice position {position} is already occupied")
         self.nodes[position] = node
-        if self.pending is not None:
-            if node.potential or node.refractory or node.adaptation:
-                self.pending.add(position)
-            if node.global_decay:
-                self.global_learners.add(position)
+        if self.pending is not None and (node.potential or node.refractory or node.adaptation):
+            self.pending.add(position)
 
     def reset_activity(self, *, preserve: frozenset[Position] = frozenset()):
         self.spikes.intersection_update(preserve)
@@ -315,11 +252,6 @@ class SpikingLattice:
                 drive[target] = drive.get(target, 0.0) + weight
                 if self.context_mode != "off" and synapse.plastic:
                     participating.append((source, target, synapse, self._context_sample(source, target)))
-            fanout = node.fanout
-            if fanout is not None:
-                for target in fanout.targets:
-                    if target != fanout.exempt:
-                        drive[target] = drive.get(target, 0.0) + fanout.weight
         if currents:
             for target, current in currents.items():
                 drive[target] = drive.get(target, 0.0) + current
@@ -362,7 +294,7 @@ class SpikingLattice:
             self.pending = next_pending
         if learning:
             excitatory_spikes = {position for position in self.spikes if not self.nodes[position].inhibitory}
-            learners = self.nodes if self.pending is None else self.spikes | self.eligibility.keys() | self.global_learners
+            learners = self.nodes if self.pending is None else self.spikes | self.eligibility.keys()
             for position in learners:
                 node = self.nodes[position]
                 modulation = None
@@ -380,7 +312,3 @@ class SpikingLattice:
         for position in self.spikes:
             self.eligibility[position] = 1.0
         return self.spikes.copy()
-
-    def probe(self, stimulus: set[Position], ticks: int = 6) -> list[set[Position]]:
-        self.reset_activity()
-        return [self.tick(stimulus)] + [self.tick() for _ in range(ticks - 1)]

@@ -295,7 +295,7 @@ class SpikingBrain(CooperativeBrain):
         for position in motors:
             self.lattice.add_node(position, SpikingNode((), threshold=0.02, fixed_infrastructure=True))
             self.motor_bias[position] = 0.0
-        self.controllers[menu] = MotorController(self.lattice, motors, self.rng, exploration=0)
+        self.controllers[menu] = MotorController(self.lattice, motors)
         self._configure_controller(self.controllers[menu])
         for key, receptor in self._shared_receptors.items():
             for copy in self._receptor_copies[receptor]:
@@ -478,10 +478,7 @@ class SpikingBrain(CooperativeBrain):
             motors = {motor for controller in self.controllers.values() for motor in controller.motors}
             incoming = {}
             for source, node in self.lattice.nodes.items():
-                targets = set(node.neighbours) | node.links.keys()
-                if node.fanout is not None:
-                    targets.update(node.fanout.targets)
-                for target in targets:
+                for target in set(node.neighbours) | node.links.keys():
                     incoming.setdefault(target, set()).add(source)
             for key, receptor in tuple(self._shared_receptors.items()):
                 if retired >= max_channels:
@@ -493,12 +490,11 @@ class SpikingBrain(CooperativeBrain):
                 if any(incoming.get(position, set()) - positions for position in positions):
                     continue
                 if any(self.lattice.nodes[copy].neighbours != ((-1, copy[1]),)
-                       or set(self.lattice.nodes[copy].links) != {(-1, copy[1])}
-                       or self.lattice.nodes[copy].fanout is not None for copy in copies):
+                       or set(self.lattice.nodes[copy].links) != {(-1, copy[1])} for copy in copies):
                     continue
                 relays = [self.lattice.nodes[-1, copy[1]] for copy in copies]
                 if any(
-                    not isinstance(node, ActivityRelay) or node.fixed_infrastructure or node.fanout is not None
+                    not isinstance(node, ActivityRelay) or node.fixed_infrastructure
                     or self.lattice.context_clock - node.last_spike_tick < min_idle_ticks
                     or any(target not in motors and target != node.self_recurrence
                            for target in set(node.neighbours) | node.links.keys())
@@ -518,7 +514,6 @@ class SpikingBrain(CooperativeBrain):
             for position in removed:
                 del self.lattice.nodes[position]
             self.lattice.spikes.difference_update(removed)
-            self.lattice.global_learners.difference_update(removed)
             if self.lattice.pending is not None:
                 self.lattice.pending.difference_update(removed)
             for state in (self.lattice.last_drive, self.lattice.eligibility):
@@ -790,8 +785,4 @@ class SpikingBrain(CooperativeBrain):
             for target, link in node.links.items():
                 if target in currents:
                     currents[target] -= max(0.0, link.weight)
-            if node.fanout is not None:
-                for target in node.fanout.targets:
-                    if target in currents and target != node.fanout.exempt:
-                        currents[target] -= max(0.0, node.fanout.weight)
         return currents

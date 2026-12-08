@@ -32,15 +32,12 @@ def structure(brain):
     motors = {position for controller in brain.controllers.values() for position in controller.motors}
     referenced = {target for node in lattice.nodes.values()
                   for target in (*node.neighbours, *node.links)}
-    for node in lattice.nodes.values():
-        if node.fanout is not None:
-            referenced.update(node.fanout.targets)
     relays = [node for node in lattice.nodes.values() if isinstance(node, CreditRelay)]
     # Even a disconnected cell may retain local knowledge; this is only an
     # upper bound on deletions, not a pruning authorization.
     isolated = sum(
         position not in sensory | motors | referenced
-        and not node.neighbours and not node.links and node.fanout is None
+        and not node.neighbours and not node.links
         for position, node in lattice.nodes.items()
     )
     return {

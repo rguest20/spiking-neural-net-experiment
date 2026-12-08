@@ -2869,14 +2869,15 @@ results as well as improvements.
 - An exploratory check with 40 presentations of each pair preserved `A → B → C` when the pairs were interleaved. When all `A+B` presentations came first, cueing `A` fired only `A` by the end. The existing plasticity rule weakens inactive links by multiplying their weight by `0.95` per training tick and deletes them below `0.05`.
 The former non-spiking writable-slot benchmark was removed with the routing
 experiment. Its measurements are historical and are not a current memory
-control. The generic spiking connection demos that remain are
-`experiments.associative_lattice` and `experiments.retention_benchmark`.
+control. The generic spiking connection demos `experiments.associative_lattice`
+and `experiments.retention_benchmark` were later removed with the Rust
+migration; the results in this section are historical.
 
-Reproduce the current spiking baseline with `python3 -m experiments.associative_lattice`. Its default probes cover untrained, unpaired, paired, unrelated-cue, and link-removal conditions.
+The spiking baseline's default probes covered untrained, unpaired, paired, unrelated-cue, and link-removal conditions.
 
 ### Initial retention run
 
-Run `python3 -m experiments.retention_benchmark` to compare blocked and interleaved presentations, then present `C+D` 80 times before probing `A` and giving one `A+B` refresher. In the current run, the pruning rule forgot the `A → B → C` chain after the gap. A `0.55` positive floor retained the chain, but also activated `D`.
+`experiments.retention_benchmark` (removed) compared blocked and interleaved presentations, then present `C+D` 80 times before probing `A` and giving one `A+B` refresher. In the current run, the pruning rule forgot the `A → B → C` chain after the gap. A `0.55` positive floor retained the chain, but also activated `D`.
 
 The active source rule preserved the chain just like the floor rules in this setup. Its key difference is that unrelated training does not decay links whose source stays inactive. This avoids global forgetting, though the cue still activates `D` through the layout’s learned chain. Use additional unrelated-pattern controls before treating preservation as selective retention.
 
@@ -3301,7 +3302,7 @@ The delayed-report treatment did less propagation as it lost the ability to repo
 
 Keep the construction-threshold defaults. These threshold treatments produced no reliable net benefit and substantially degraded an established capability. The combined treatment, learned membrane integration, and learned synaptic retention remain untested. Room acquisition and return, selective memory, isolated delayed credit, and cooperative communication were outside this threshold pilot. An independent membrane-retention treatment would test temporal integration without modifying firing thresholds, and a circuit sensitivity control could quantify how much propagation margin the delayed-report relays require.
 
-Run `python3 -m experiments.intrinsic_plasticity` with `--benchmark association`, `--benchmark delayed-report`, or `--benchmark delayed-matching`. Use budgets of 32 and 128, 128 and 512, or 512 and 2048 respectively. This command reproduces the longer delayed-report run on the second group of seeds.
+Run `python3 -m experiments.intrinsic_plasticity` with `--benchmark delayed-report` or `--benchmark delayed-matching`, using budgets of 128 and 512 or 512 and 2048 respectively. The `association` benchmark used the removed `4 × 12` lattice; its results above are historical. This command reproduces the longer delayed-report run on the second group of seeds.
 
 ```sh
 python3 -m experiments.intrinsic_plasticity --benchmark delayed-report \

@@ -120,8 +120,6 @@ pub struct Synapse {
     pub kind: SynKind,
     pub weight: f64,
     pub plastic: bool,
-    pub reinforcements: i64,
-    pub protection: f64,
     pub context: Option<Box<SynapticContext>>,
     pub labile: f64,
     pub stable: f64,
@@ -138,8 +136,6 @@ impl Synapse {
             kind: SynKind::Plain,
             weight,
             plastic,
-            reinforcements: 0,
-            protection: 0.0,
             context: None,
             labile: 0.0,
             stable: 0.0,
@@ -184,11 +180,6 @@ pub struct Node {
     pub neighbours: Vec<Id>,
     pub links: Vec<Synapse>,
     pub inhibitory: bool,
-    pub retention_floor: f64,
-    pub protect_used: bool,
-    pub protection_rate: f64,
-    pub protection_decay: Option<f64>,
-    pub global_decay: bool,
     pub potential: f64,
     pub refractory: i64,
     pub threshold: f64,
@@ -299,11 +290,6 @@ impl Node {
             neighbours,
             links: Vec::new(),
             inhibitory: false,
-            retention_floor: 0.0,
-            protect_used: false,
-            protection_rate: 0.01,
-            protection_decay: None,
-            global_decay: false,
             potential: 0.0,
             refractory: 0,
             threshold: 1.0,
@@ -405,8 +391,6 @@ impl Node {
     pub fn potentiate(&mut self, target: Id, amount: f64) -> Result<()> {
         self.forge_link(target, 0.0, true)?;
         let kind = self.kind;
-        let protect = self.protect_used && self.protection_decay.is_some() && self.protection_rate > 0.0;
-        let protection_rate = self.protection_rate;
         let link = self.link_mut(target).unwrap();
         if kind.is_credit() {
             if link.is_replay() {
@@ -418,10 +402,6 @@ impl Node {
             }
         } else if link.plastic {
             link.weight = pmin(0.65, link.weight + amount);
-            link.reinforcements += 1;
-            if protect {
-                link.protection = pmin(0.049 / protection_rate, link.protection + 1.0);
-            }
         }
         Ok(())
     }
@@ -486,20 +466,11 @@ impl Node {
         let mut i = 0;
         while i < self.links.len() {
             let target = self.links[i].target;
-            if self.links[i].plastic && (self.global_decay || fired) && !input.spiked[target] {
-                let mut decay = self.synaptic_retention;
-                if self.protect_used {
-                    let mut protection = self.links[i].reinforcements as f64;
-                    if let Some(protection_decay) = self.protection_decay {
-                        self.links[i].protection *= protection_decay;
-                        protection = self.links[i].protection;
-                    }
-                    decay = pmin(1.0, decay + pmin(0.049, protection * self.protection_rate));
-                }
+            if self.links[i].plastic && fired && !input.spiked[target] {
                 let factor = modulation_factor(modulation, target);
                 let link = &mut self.links[i];
-                link.weight = pmax(self.retention_floor, link.weight * (1.0 - (1.0 - decay) * factor));
-                if self.retention_floor == 0.0 && link.weight < 0.05 {
+                link.weight = pmax(0.0, link.weight * (1.0 - (1.0 - self.synaptic_retention) * factor));
+                if link.weight < 0.05 {
                     self.links.remove(i);
                     continue;
                 }

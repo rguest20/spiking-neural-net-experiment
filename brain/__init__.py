@@ -10,7 +10,7 @@ class, kept for parity checks and for studies that inspect reference internals.
 import os
 
 from .engine import RustSpikingBrain, available as rust_available
-from .lattice import COLUMNS, ROWS, SpikingLattice, SpikingNode, Synapse
+from .lattice import SpikingLattice, SpikingNode, Synapse
 from .motor import MotorController
 from .spiking_brain import SpikingBrain
 
@@ -37,6 +37,6 @@ def create_brain(menus, seed, *, engine: str | None = None, **options):
 
 
 __all__ = [
-    "COLUMNS", "ROWS", "SpikingLattice", "SpikingNode", "Synapse", "MotorController", "SpikingBrain",
+    "SpikingLattice", "SpikingNode", "Synapse", "MotorController", "SpikingBrain",
     "RustSpikingBrain", "create_brain", "default_engine", "rust_available",
 ]

@@ -165,7 +165,6 @@ pub struct Lattice {
     eligibility_list: Vec<Id>,
     pending: Vec<bool>,
     pending_list: Vec<Id>,
-    global_learners: Vec<Id>,
     // IntrinsicLattice (enabled by the associative lattice)
     pub associative: bool,
     pub intrinsic_learning: bool,
@@ -225,7 +224,6 @@ impl Lattice {
             eligibility_list: Vec::new(),
             pending: Vec::new(),
             pending_list: Vec::new(),
-            global_learners: Vec::new(),
             associative,
             intrinsic_learning: associative,
             reference_thresholds: Vec::new(),
@@ -300,7 +298,6 @@ impl Lattice {
         let id = self.nodes.len();
         self.index.insert(node.pos, id);
         let pending = node.has_pending_state();
-        let global = node.global_decay;
         let intrinsic = self.associative && !node.fixed_infrastructure;
         let threshold = node.threshold;
         self.nodes.push(node);
@@ -317,9 +314,6 @@ impl Lattice {
         if pending {
             self.pending[id] = true;
             self.pending_list.push(id);
-        }
-        if global {
-            self.global_learners.push(id);
         }
         Ok(id)
     }
@@ -340,7 +334,6 @@ impl Lattice {
         }
         self.spikes.retain(|id| !removed.contains(id));
         self.pending_list.retain(|id| !removed.contains(id));
-        self.global_learners.retain(|id| !removed.contains(id));
         self.eligibility_list.retain(|id| !removed.contains(id));
         self.drive_list.retain(|id| !removed.contains(id));
     }
@@ -724,11 +717,6 @@ impl Lattice {
             }
             let mut learners: Vec<Id> = self.spikes.clone();
             learners.extend(self.eligibility_list.iter().copied().filter(|&id| !self.spiked[id]));
-            for &id in &self.global_learners {
-                if !self.spiked[id] && self.eligibility[id] == 0.0 {
-                    learners.push(id);
-                }
-            }
             for id in learners {
                 if !self.nodes[id].alive {
                     continue;

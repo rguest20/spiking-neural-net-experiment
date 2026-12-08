@@ -107,8 +107,6 @@ class SleepRetirementTests(unittest.TestCase):
             controller.eligibility[source, controller.motors[0]] = 1.0
         survivor = (-1, brain._shared_receptors["c",][1])
         brain.controllers[ACTIONS].eligibility[survivor, motor] = 0.5
-        brain.lattice.global_learners.add(source)
-        brain.lattice.global_learners.add(survivor)
         clock = brain.lattice.context_clock
         bias = brain.motor_bias.copy()
         result = brain.sleep(compact=True, min_idle_ticks=10, max_channels=1)
@@ -120,8 +118,6 @@ class SleepRetirementTests(unittest.TestCase):
         for menu in brain.controllers:
             self.assertNotIn((menu, ("a",)), brain.receptors)
         self.assertFalse(brain.eligibility or brain.dirty)
-        self.assertNotIn(source, brain.lattice.global_learners)
-        self.assertIn(survivor, brain.lattice.global_learners)
         self.assertEqual(brain.lattice.context_clock, clock)
         self.assertEqual(brain.motor_bias, bias)
         self.assertFalse(removed & (brain.lattice.spikes | brain.lattice.pending

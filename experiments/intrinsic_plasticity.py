@@ -17,7 +17,6 @@ from brain.intrinsic import IntrinsicLattice
 from brain.spiking_brain import ActivityRelay
 from rule_crossing.simulator import GATES
 
-from . import associative_lattice as associations
 from .games import delayed_report as report
 from .relational_games import delayed_pools, shared_delayed_action
 
@@ -89,13 +88,6 @@ class MeasuredLattice(IntrinsicLattice):
                 self.work["synaptic_transmissions"] += len(node.links)
                 if self.track_paths:
                     self.propagated_links.update((source, target) for target in node.links)
-                if node.fanout is not None:
-                    self.work["synaptic_transmissions"] += len(node.fanout.targets) - (
-                        node.fanout.exempt in node.fanout.targets
-                    )
-                    if self.track_paths:
-                        self.propagated_links.update((source, target) for target in node.fanout.targets
-                                                     if target != node.fanout.exempt)
         spikes = super().tick(stimulus, learning=learning, competition=competition, currents=currents)
         if self.training:
             self.spike_counts.update(spikes)
@@ -174,40 +166,6 @@ class MeasuredLattice(IntrinsicLattice):
                 for position in self.original
             ],
         }
-
-
-def recall(seed, budget, treatment, *, regulate=True, include_fixed_infrastructure=False):
-    lattice = MeasuredLattice(
-        SpikingLattice(), seed, treatment, include_fixed_infrastructure=include_fixed_infrastructure,
-    )
-    stimuli = associations.STIMULI
-
-    def probe():
-        return {
-            cue: ["".join(name for name, cells in stimuli.items() if cells <= spikes)
-                  for spikes in lattice.probe(stimuli[cue])]
-            for cue in ("A", "C", "D")
-        }
-
-    scores = {"untrained": lattice.evaluate(probe)}
-    lattice.train(partial(associations.train, lattice, ("AB", "BC"), budget), regulate=regulate)
-    scores["paired"] = lattice.evaluate(probe)
-    links = [(source, target) for source in sorted(stimuli["B"]) for target in sorted(stimuli["C"])]
-    cut = {(source, target): lattice.nodes[source].links.pop(target) for source, target in links
-           if target in lattice.nodes[source].links}
-    scores["paired_without_B_to_C"] = lattice.evaluate(probe)
-    for (source, target), synapse in cut.items():
-        lattice.nodes[source].links[target] = synapse
-    factors = lattice.thresholds()
-    scores["paired_B_to_C_link_count"] = len(cut)
-    scores["paired_B_to_C_relative_threshold_gaps"] = [
-        abs(factors[source] - factors[target]) for source, target in cut
-    ]
-    lattice.train(partial(associations.train, lattice, ("CD",), budget), regulate=regulate)
-    scores["after_CD"] = lattice.evaluate(probe)
-    if treatment in DIVERSITY or (treatment == "adaptive" and regulate):
-        scores["controls"] = lattice.controls(probe, seed + 500)
-    return scores, lattice
 
 
 def make_delayed_report(seed, treatment, *, lattice_type=MeasuredLattice, include_fixed_infrastructure=False):
@@ -302,7 +260,7 @@ def delayed_matching(seed, budget, treatment, *, regulate=True, include_fixed_in
     return scores, lattice
 
 
-BENCHMARKS = {"association": recall, "delayed-report": delayed_report, "delayed-matching": delayed_matching}
+BENCHMARKS = {"delayed-report": delayed_report, "delayed-matching": delayed_matching}
 
 
 def run(benchmark, seed, budget, treatment, *, measure_memory, include_fixed_infrastructure=False):
