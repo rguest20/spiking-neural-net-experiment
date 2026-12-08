@@ -1512,7 +1512,7 @@ python3 -m experiments.learner_curriculum --seeds 17 29 47 --trials 512 --rest-t
 These options earned their place in matched experiments: inhibitory readout,
 conjunction cells, reliability-weighted credit, fast memory (gain 10) with
 consolidation in conjunction cells, and sensory memory (τ = 12) with action
-reset. Together they are `INTEGRATED_OPTIONS` in `brain/developing.py`, and
+reset. Together they are `INTEGRATED_OPTIONS` in [`brain/options.py`](brain/options.py), and
 they are now the `SpikingBrain` defaults whenever `"reward"` is enabled.
 Explicit values still override them, and brains without neural reward are
 unchanged.
@@ -2865,7 +2865,7 @@ results as well as improvements.
 
 ## Starting point
 
-- [`brain/lattice.py`](brain/lattice.py) uses local co-firing to form links. After separate `A+B` and `B+C` training, cueing `A` triggers `A → B → C`. Removing the learned `B→C` links stops `C` from firing. The hand-placed stimuli give the network a geometry in which those links can form.
+- The then-current `brain/lattice.py` (since ported to [`engine/src/lattice.rs`](engine/src/lattice.rs)) used local co-firing to form links. After separate `A+B` and `B+C` training, cueing `A` triggers `A → B → C`. Removing the learned `B→C` links stops `C` from firing. The hand-placed stimuli give the network a geometry in which those links can form.
 - An exploratory check with 40 presentations of each pair preserved `A → B → C` when the pairs were interleaved. When all `A+B` presentations came first, cueing `A` fired only `A` by the end. The existing plasticity rule weakens inactive links by multiplying their weight by `0.95` per training tick and deletes them below `0.05`.
 The former non-spiking writable-slot benchmark was removed with the routing
 experiment. Its measurements are historical and are not a current memory

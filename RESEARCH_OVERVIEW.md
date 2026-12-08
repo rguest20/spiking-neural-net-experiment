@@ -448,6 +448,6 @@ python3 -m unittest discover -s tests
 
 The detailed protocols, seed-by-seed outcomes, negative results and architectural
 caveats are in [GAMES.md](GAMES.md). The core implementation is
-[CooperativeBrain](brain/cooperative.py), with the
+shared brain in [engine/src/brain.rs](engine/src/brain.rs), with the
 [playground environment](experiments/games/playground.py) and
 [frozen reporting controls](experiments/games/playground_report.py).

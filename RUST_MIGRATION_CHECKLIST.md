@@ -13,16 +13,19 @@ internal neural state.
 
 ## Status summary
 
-Branch: `rust-brain-migration`. The Rust engine (`engine/`, Python module
-`spikebrain_engine`) implements the complete shared `SpikingBrain`, including
-every `CooperativeBrain` plasticity, credit, curiosity, exploration and context
-mode, and every developing-lattice system and option. In lockstep runs it
-reproduces the Python reference's actions and spike trains exactly. Learned
-weights agree to within 4.2e-16. Learning runs 14-42x faster.
+**Complete.** Branch: `rust-brain-migration`. The Rust engine (`engine/`, Python
+module `spikebrain_engine`) is the only brain implementation. It is a bit-exact
+port of the former Python `SpikingBrain`: every plasticity, credit, curiosity,
+exploration and context mode, and every developing-lattice system and option.
+Learning runs 14-42x faster.
 
-`brain.create_brain(...)` now builds a Rust brain by default; the Python
-reference `SpikingBrain` remains available and is still used by experiments and
-tests that inspect or modify reference internals (see "Remaining work").
+The Python implementation has been deleted. `brain/` now contains only the
+wrapper (`engine.py`, `RustSpikingBrain`, `create_brain`), the research
+interface (`research.py`), read-only diagnostics (`diagnostics.py`) and option
+names (`options.py`). Every experiment and test uses that interface. Before
+deletion, seeded Python-reference traces were stored in
+`tests/data/reference_traces.json.gz`. Small runs of 46 experiment commands, and
+11 longer runs, reproduce the Python reference byte for byte.
 
 ## Acceptance criteria (defined before implementation)
 
@@ -53,10 +56,12 @@ Switch-over gate: default delegation only after B1-B4 and P1 hold.
 ### 1. Capture the Python reference
 
 - [x] Record seeded spike and learning traces for representative configurations.
-      `python -m experiments.engine_parity --record traces.json` writes per-decision
-      actions and spikes plus final network size, weight sum and counters for the 15
-      configurations in `experiments/engine_parity.py`. Lockstep comparison against
-      the live reference (below) supersedes stored traces while the reference exists.
+      Stored from the Python reference in `tests/data/reference_traces.json.gz`:
+      19 scenarios (15 configurations, two intervention sequences, compact sleep
+      retirement and a deep-copied, reseeded frozen probe) with actions, a spike-set
+      digest after every operation and the complete final neural state.
+      `python -m experiments.engine_parity` checks the engine against them;
+      `tests/test_rust_engine.py` runs the same check.
 - [x] Record benchmark throughput, neuron counts, synapse counts, and memory use
       (`experiments/neural_scaling.py`, results below).
 - [x] Inventory Python experiments and tests that inspect or mutate
@@ -128,8 +133,8 @@ Switch-over gate: default delegation only after B1-B4 and P1 hold.
       and the `association` intrinsic-plasticity benchmark), retention floors,
       protection and global decay, `InhibitoryFanout`, and standalone
       `MotorController.act`/`feedback`. Their results are archived in the docs.
-      `IntrinsicLattice` with fixed infrastructure remains in the Python reference
-      for `intrinsic_plasticity`/`intrinsic_suite`.
+      The intrinsic-plasticity studies' instrumented lattice (`MeasuredLattice`)
+      became the threshold-treatment research control (section 7).
 
 ### 7. Add diagnostics and research controls
 
@@ -138,10 +143,33 @@ Switch-over gate: default delegation only after B1-B4 and P1 hold.
 - [x] Explicit, isolated controls for ablations and other scientific
       interventions (listed in section 2; the ordinary interface cannot reach them
       implicitly, and `brain.lattice` raises on the Rust engine).
-- [ ] Update Python experiments and tests to use these interfaces instead of
-      reaching into mutable state. Done for 13 experiment modules (below) and for
-      `neural_scaling`. The remaining modules stay on the Python reference; see
-      "Remaining work".
+- [x] Update Python experiments and tests to use these interfaces instead of
+      reaching into mutable state. All experiment modules and tests use
+      `create_brain`, `brain.research` and `brain.diagnostics`. Mechanism tests
+      that built hand-made Python cells and lattices are now Rust integration tests
+      in `engine/tests/` (61 tests).
+
+`brain.research` (instrumentation is read-only; interventions are named and
+explicit; environments never call it):
+
+- Views: immutable snapshots of cells, contacts, sensory channels, motors,
+  lattice state (traces, drive, gates, dynamics, evidence), reward and
+  prediction systems, and brain-level credit state. Assigning to a view raises.
+- `record_ticks()`: per-tick propagation records (prior and fired spikes,
+  contacts that carried drive with raw and effective weight, cell state and
+  drive), used by `simple_learning`.
+- Interventions: raw `tick`/`present`, `reset_activity`/`reset_context`/
+  `reset_tags`, `set_context_mode`, `set_continuous`, `set_node`/`set_link`/
+  `add_link`/`remove_link`, `clear_dynamics`, `set_lattice`, `set_eligibility`,
+  `set_motor_bias`, `mark_dirty`, `reward_credit`, `set_counters`;
+  `preallocate` (declared fixed-budget vocabulary control); `assign_gate`
+  (frozen memory-gate assignment control); `install_treatment`/
+  `treatment_phase` (threshold diversity, sleep-time regulation and work
+  measurement for the intrinsic-plasticity studies); decision noise
+  `rng.seed`/`getstate`/`setstate`/`choice`/`to_random`/`from_random`.
+- Fixed sensory encoders: a `RustSpikingBrain` subclass overriding
+  `_channel_keys` presents only preallocated channels (the hashed
+  `FixedSensoryBrain` control). Such brains refuse compact retirement.
 
 ### 8. Compare behavior and performance
 
@@ -155,14 +183,19 @@ Switch-over gate: default delegation only after B1-B4 and P1 hold.
 
 ### 9. Switch over
 
-- [x] Make the Python brain API delegate to the Rust engine by default:
-      `brain.create_brain()` returns `RustSpikingBrain` when the extension is
-      built; `engine="python"` or `SPIKEBRAIN_ENGINE=python` selects the reference.
-      The 13 migrated experiment modules use it.
+- [x] Make the Python brain API delegate to the Rust engine: `brain.create_brain()`
+      builds a `RustSpikingBrain`.
 - [x] Keep the Python reference available until parity and performance criteria
-      are met. It stays; it is still required by the unmigrated studies.
-- [ ] Remove or archive superseded Python brain implementation only after the
-      Rust implementation is established as the reference. Not started.
+      are met. It was kept until every experiment and test had moved and its
+      traces were recorded.
+- [x] Remove the superseded Python brain implementation. Removed: all Python
+      brain modules, plus the isolated mechanism studies that only existed for
+      them (`read_traces`, `plastic_decay`, `reward_plasticity`,
+      `temporal_plasticity`, the dense 4x12 grid, `associative_lattice`,
+      `retention_benchmark`, the intrinsic `association` benchmark) and the
+      options `SpikingBrain` never enabled (retention floors, protection, global
+      decay, inhibitory fanout, standalone motor exploration). Their results are
+      archived in the docs.
 
 ## Results
 
@@ -170,8 +203,8 @@ Switch-over gate: default delegation only after B1-B4 and P1 hold.
 
 - **B1** Exact. `tests/test_rust_engine.py` checks streams for seeds including
   negative, large and derived seeds, and both `sample` algorithms.
-- **B2/B3** `python -m experiments.engine_parity --steps 3000 --seeds 17 29 47`:
-  15 configurations x 3 seeds x 3,000 decisions (each with intermittent
+- **B2/B3** Live lockstep comparison before the Python implementation was
+  removed: 15 configurations x 3 seeds x 3,000 decisions (each with intermittent
   outcomes, unobserved time, extra observations, a new action group and sleep).
   Zero action or spike divergences; structure and eligibility keys identical;
   maximum synaptic difference 4.2e-16. Counters were identical in these runs,
@@ -190,6 +223,13 @@ Switch-over gate: default delegation only after B1-B4 and P1 hold.
   include frozen, transfer, retention and random-control scores, so the faster
   engine changes no reported results, including negative ones such as frozen
   dungeon 0/30.
+  Before deletion, small runs of every experiment that touched internals were
+  also recorded on the Python reference: 46 commands covering all 37 migrated
+  modules, including frozen probes, lesions, gate assignment, threshold
+  treatments and tick traces. After moving them to `create_brain` and
+  `brain.research` and deleting the Python implementation, all 46 (50 output
+  files) are byte-identical. The eleven longer commands above are also
+  still identical.
 
 Known floating point difference: a few reference reductions iterate Python
 `set`s (reward-system presynaptic order, `value_of`, covariance tagging and the
@@ -197,7 +237,8 @@ fixed motor suppression sums). Rust iterates in position order, so these sums
 can differ in the last bit (observed maximum 4.2e-16). CPython's compensated
 `sum()`, `pow`, `min`/`max` tie semantics and dict insertion order are
 reproduced exactly. In principle an ulp difference could flip a threshold
-comparison in a very long run; none occurred in any comparison above.
+comparison in a very long run. Apart from the `reward_updates` count above, none
+occurred in any comparison.
 
 ### Performance (P1 met, P2 reported)
 
@@ -219,58 +260,58 @@ faster. Idle full-system ticks remain slower than learning ticks on both
 engines; the per-tick temporal-association pass over every sequence contact is
 the main remaining cost.
 
-## Internals inventory
+## Internals inventory (resolved)
 
-Experiments and tests that depend on Python reference internals (counts at
-migration start: about 505 `brain.lattice` references in `experiments/` and
-`tests/`):
+At migration start, experiments and tests held about 505 `brain.lattice`
+references. Each kind of access now has an explicit replacement:
 
-- Network size (`len(brain.lattice.nodes)`): replaced by `diagnostics.size`.
-- Frozen probes: `deepcopy(brain)` plus `brain.rng.seed(n)`: supported.
-- Motor drive readouts (`lattice.last_drive`): `diagnostics.last_motor_drive`.
-- Synapse weights by receptor (`brain.receptors`, `controllers[..].motors`,
-  `lattice.nodes[..].links`): available through `snapshot()`, but the call sites
-  still use reference objects.
-- RNG state save/restore (`brain.rng.getstate/setstate`): not exposed.
-- Vocabulary preallocation through `_add_receptor` (the declared fixed-budget
-  control in `context_fixed_budget`) and `FixedSensoryBrain` hashed channels:
-  reference only. These privileged controls conflict with architectural privacy
-  and should stay explicit if ported.
-- Lattice replacement with instrumented subclasses (`intrinsic_plasticity`) and
-  direct state edits in tests: reference only.
-- Tests that patch `module.SpikingBrain` or subclass it to observe construction.
+- Network size: `diagnostics.size`. Motor drive: `diagnostics.last_motor_drive`.
+- Cell, contact, channel and motor readouts: `brain.research` views.
+- Frozen probes: `deepcopy(brain)` with `brain.rng.seed/getstate/setstate`.
+- Vocabulary preallocation and hashed fixed channels: `research.preallocate`
+  and `_channel_keys`, declared fixed-budget controls.
+- Instrumented lattice replacement (`MeasuredLattice`): `install_treatment`.
+- Monkeypatched gate competition: `research.assign_gate`.
+- Patched tick/weight hooks for traces: `research.record_ticks`.
+- Direct state edits in tests: named `research.set_*` interventions, or Rust
+  integration tests for hand-built mechanisms.
+- Tests that patched `module.SpikingBrain` now patch `module.create_brain`.
+
+Test changes that do not check exactly the same thing (from the migration
+reports) include:
+- Python-only argument-validation tests dropped from ported mechanism tests.
+- The per-controller eligibility dict, which no longer exists, is no longer
+  checked.
+- Patches that asserted internal reset calls were not made became checks on
+  the observable state instead.
+- Object-identity ("same lattice") checks became checks that cells persist.
+- Dense-lattice cases became sparse-only, because the engine is always sparse.
+- `reset_activity(preserve=...)` checks were dropped; the engine has no
+  partial reset.
+- Two test conveniences were added: reward-homeostasis tests restore the
+  tested contacts after each outcome, and an accumulation test asserts that
+  the single action fires.
 
 ## Remaining work
 
-1. Migrate the modules still constructing the reference directly:
-   `associative_memory`, `context_fixed_budget` (and `context_autapse`,
-   `context_crosslink`, `context_recurrent`, `context_door_recurrence`,
-   `fixed_lifetime`, `fixed_sensory_budget`, `shared_scale_associations`,
-   `shared_sleep`, which build on it), `dungeon_frustration`, `games/curiosity`,
-   `games/delayed_report`, `games/demonstrations`, `games/inspection_transfer`,
-   `games/playground`/`playground_report`, `games/temporal_order`,
-   `intrinsic_plasticity`, `intrinsic_suite`, `learner_curriculum`,
-   `memory_gate`, `memory_gate_followup`, `observed_lifetime`,
-   `organic_sleep_audit`, `seasonal_foraging`, `selective_memory_gate`,
-   `sensorimotor_corridor`, `shared_detour`, `shared_integrated_brain`,
-   `shared_memory_overwrite`, `shared_selective_memory`, `simple_learning`,
-   `unified_brain`, `unified_lifetime`, `rule_crossing`. Most need receptor-level
-   weight readouts from `snapshot()`, RNG state save/restore, or test updates
-   that patch `create_brain` instead of `SpikingBrain`.
-2. Decide how explicit fixed-budget controls (`_add_receptor` preallocation,
-   hashed channels) should be expressed without breaking architectural privacy.
-3. Verify builds on Linux and x86-64; consider a serialisation format.
-4. Once all studies run on the engine, make Rust the reference and archive the
-   Python implementation.
+1. Verify builds on Linux and x86-64 (only macOS arm64 with CPython 3.14.7 is
+   verified) and consider a serialisation format; `deepcopy` is the only
+   persistence.
+2. Re-record `tests/data/reference_traces.json.gz` with `--record` only after a
+   deliberate, documented behaviour change.
+3. Optional performance work that preserves behaviour exactly, for example
+   lazily decayed state to skip quiet ticks; see POTENTIAL_EXPERIMENTS.md
+   item 16 for the separate event-driven architecture proposal.
 
 ## Building
 
 ```sh
 python -m pip install maturin
-cd engine && maturin develop --release   # installs spikebrain_engine into the active venv
-python -m unittest tests.test_rust_engine
-python -m experiments.engine_parity --steps 600
-python -m experiments.neural_scaling --features 512 --ticks 1024 --engine rust
+(cd engine && maturin develop --release)        # installs spikebrain_engine into the active venv
+python -m unittest discover -s tests            # Python tests (265)
+(cd engine && cargo test --no-default-features) # Rust mechanism tests (61)
+python -m experiments.engine_parity             # check against recorded Python-reference traces
+python -m experiments.neural_scaling --features 512 --ticks 1024
 ```
 
 ## Resume notes
@@ -280,4 +321,6 @@ python -m experiments.neural_scaling --features 512 --ticks 1024 --engine rust
 - Keep the Python environments and games in Python.
 - Preserve experimental integrity: Rust must implement neural mechanisms, not
   task-specific answers or external cognitive shortcuts. The port adds no new
-  mechanism; it reproduces the reference's existing mechanisms and scaffolding.
+  neural mechanism; it reproduces the reference's existing mechanisms and
+  scaffolding. Privileged access exists only as named `brain.research`
+  controls used by experiment harnesses and tests.

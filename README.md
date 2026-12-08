@@ -16,18 +16,32 @@ shared-brain learning.
 
 ## Rust engine
 
-The shared brain also runs in a Rust engine (`engine/`), which reproduces the
-Python reference exactly and runs 14-42x faster. `brain.create_brain(menus,
-seed, **options)` uses it when the extension is built; `engine="python"` or
-`SPIKEBRAIN_ENGINE=python` selects the Python reference. Studies that inspect
-reference internals still build `SpikingBrain` directly. Build, parity results
-and remaining work are in the [migration checklist](RUST_MIGRATION_CHECKLIST.md).
+The brain runs in a Rust engine (`engine/`, Python module `spikebrain_engine`).
+Environments, games and experiment runners stay in Python and build brains with
+`brain.create_brain(menus, seed, **options)`, which returns a `RustSpikingBrain`.
+They interact with it only through observations, action groups, elapsed time and
+outcomes. The engine is a bit-exact port of the former Python implementation and
+runs 14-42x faster. Historical write-ups call the shared brain `SpikingBrain`,
+the name of that implementation.
+
+`brain.research` holds read-only instrumentation (views of cells, contacts,
+channels, gates, reward and prediction state; a per-tick propagation recorder)
+and named scientific interventions (raw ticks, context resets, contact and
+threshold edits, frozen gate assignment, channel preallocation, threshold
+treatments). Environments never use it. Results that depend on an intervention
+are controls, not evidence of an emergent capability. `brain.diagnostics`
+holds snapshot and size helpers; `brain.options` holds option names.
 
 ```sh
 python -m pip install maturin
-(cd engine && maturin develop --release)
-python -m experiments.engine_parity --steps 600
+(cd engine && maturin develop --release)       # build and install the engine
+python -m unittest discover -s tests           # Python tests
+(cd engine && cargo test --no-default-features) # Rust mechanism tests
+python -m experiments.engine_parity            # check against recorded Python-reference traces
 ```
+
+See the [migration checklist](RUST_MIGRATION_CHECKLIST.md) for parity and
+performance results.
 
 ## Shared-brain experiment
 
@@ -98,7 +112,7 @@ and [failure modes](FAILURE_MODES.md).
 
 ### Experimental associative recurrence
 
-`SpikingBrain(menus, seed, associative=True)` enables generic learned
+`create_brain(menus, seed, associative=True)` enables generic learned
 cross-relay connections, local inhibitory plasticity, recurrent synaptic
 scaling and internally scheduled intrinsic regulation and consolidation. Receptors and
 connectivity grow inside the brain when it receives raw observations through
@@ -126,7 +140,7 @@ unchanged in other modes. See [mechanisms and limitations](EXPERIMENTS.md#experi
 The remaining proposed mechanisms are available together or separately:
 
 ```python
-brain = SpikingBrain(
+brain = create_brain(
     menus, seed, systems=("short-term", "reward", "replay", "prediction"),
 )
 ```
@@ -135,7 +149,7 @@ These options enable associative mode internally. With `"reward"`, the
 integrated mechanisms (`INTEGRATED_OPTIONS`) are also on by default:
 inhibitory readout, error-driven conjunction cells, reliability-weighted
 credit, fast synaptic memory with consolidation, and sensory working memory
-cleared by action. Pass `PREVIOUS_DEFAULTS` from `brain.developing` to
+cleared by action. Pass `PREVIOUS_DEFAULTS` from `brain.options` to
 reproduce the pre-integration brain; see
 [integrated default](EXPERIMENTS.md#integrated-default) and
 [selective working memory](EXPERIMENTS.md#selective-working-memory).
@@ -299,9 +313,9 @@ python3 -m experiments.games.neural_sleep
 
 The sleep generalization and relearning studies are explicit fixed-hashed
 controls; they do not define the default brain's sensory budget.
-`SpikingBrain` sleep still uses the shared `ReplayNode`/`ReplaySynapse`
+Sleep still uses the shared labile/stable synapse consolidation
 mechanism. The separate specialized `SleepLattice` circuit was removed.
-`SpikingBrain.sleep()` does not compact by default; opt-in lossy channel
+`brain.sleep()` does not compact by default; opt-in lossy channel
 retirement is experimental and has no established memory-saving or retention
 benefit.
 [Sleep protocols](EXPERIMENTS.md#consolidate-repeated-experiences-during-sleep)
