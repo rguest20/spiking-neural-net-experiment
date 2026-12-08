@@ -8,6 +8,7 @@ use crate::prediction::PredictionCircuit;
 use crate::pymath::{pmax, pmin, ppow, psum};
 use crate::reward::RewardSystem;
 use crate::rng::PyRandom;
+use crate::temporal_context::TemporalContext;
 use crate::treatment::{Treatment, SLEEP_INTERVAL};
 
 pub type Edge = (Id, Id);
@@ -198,6 +199,7 @@ pub struct Lattice {
     pub dynamics: HashMap<Edge, Dynamics>,
     pub transmission_gains: HashMap<Edge, f64>,
     pub reward_dirty: HashSet<Edge>,
+    pub temporal_context: Option<TemporalContext>,
     pub reward: Option<RewardSystem>,
     pub prediction: Option<PredictionCircuit>,
     pub motors: HashSet<Id>,
@@ -283,6 +285,7 @@ impl Lattice {
             dynamics: HashMap::new(),
             transmission_gains: HashMap::new(),
             reward_dirty: HashSet::new(),
+            temporal_context: None,
             reward: None,
             prediction: None,
             motors: HashSet::new(),
@@ -622,6 +625,9 @@ impl Lattice {
     }
 
     pub fn reset_context(&mut self) {
+        if let Some(context) = &mut self.temporal_context {
+            *context = TemporalContext::default();
+        }
         self.context_generation += 1;
     }
 
@@ -723,15 +729,53 @@ impl Lattice {
         state.contradiction_evidence *= 0.5;
     }
 
+    /// Attenuate only the stable contribution when the current context differs.
+    pub fn temporal_gain(&self, link: &crate::node::Synapse) -> f64 {
+        match (&self.temporal_context, &link.temporal_anchor) {
+            (Some(context), Some(anchor)) => context.gain(anchor),
+            _ => 1.0,
+        }
+    }
+
+    pub fn consolidate_reward_contact(&mut self, source: Id, target: Id) -> bool {
+        if self.reward.as_ref().is_some_and(|reward| reward.stable_writes_paused) {
+            self.reward_dirty.insert((source, target));
+            return false;
+        }
+        let link = self.nodes[source].link(target).expect("dirty contact");
+        if !link.metaplastic && link.labile <= link.stable {
+            return false;
+        }
+        let context = self.temporal_context.as_ref()
+            .filter(|context| self.motors.contains(&target) && !context.pattern.is_empty());
+        let gain = self.temporal_gain(link);
+        let link = self.nodes[source].link_mut(target).unwrap();
+        if let Some(context) = context {
+            let increase = 0.45 * gain * (link.labile - link.stable).max(0.0);
+            if increase > 0.0 {
+                link.temporal_anchor.get_or_insert_with(|| context.pattern.clone());
+                link.stable += increase;
+                link.refresh_weight();
+            }
+        } else {
+            link.resolve_labile();
+        }
+        true
+    }
+
     // ----- transmission ----------------------------------------------------
 
     pub fn effective_weight_at(&self, source: Id, index: usize) -> f64 {
         let link = &self.nodes[source].links[index];
-        let mut weight = if self.context_mode.transmission && link.plastic {
-            link.weight * self.context_factor_at(source, index, false)
-        } else {
-            link.weight
-        };
+        let gain = self.temporal_gain(link);
+        let mut weight = link.weight;
+        if gain < 1.0 {
+            let magnitude = (weight.abs() - (1.0 - gain) * link.stable).max(0.0);
+            weight = magnitude.copysign(weight);
+        }
+        if self.context_mode.transmission && link.plastic {
+            weight *= self.context_factor_at(source, index, false);
+        }
         if !self.developing {
             return weight;
         }
@@ -1387,9 +1431,11 @@ impl Lattice {
                 if node.kind == Kind::Associative && node.association_targets.contains(&target) {
                     continue;
                 }
-                let link = node.link_mut(target).unwrap();
-                if link.is_replay() && link.labile > link.stable {
-                    link.consolidate();
+                if node.link(target).unwrap().is_replay() && self.consolidate_reward_contact(source, target) {
+                    let link = self.nodes[source].link(target).unwrap();
+                    if link.soft_capture.is_some() && (link.labile - link.stable).abs() > 1e-6 {
+                        self.reward_dirty.insert((source, target));
+                    }
                 }
             }
         }

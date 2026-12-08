@@ -3565,3 +3565,252 @@ In the historical sweep, the selective-memory, delayed-credit detour, and corrid
 Each regression rerun used the same six seeds and training budgets. All six eligible evidence neurons in integrated navigation retained their seeded threshold variation. Sleep-time adaptation changed two evidence thresholds per seed, matching baseline on both navigation probes.
 
 The full verification repeated 248 matched runs across 11 benchmarks and four extended room runs. The earlier outcome totals for recall, delayed matching, temporal context, reversal, and cooperative communication were reproduced. At 16,384 cells, adaptive recall again matched baseline at 5,045/12,288. Fixed ±2% and ±8% remained slightly lower at 5,041/12,288 and 5,020/12,288. All 167 software regression tests passed.
+
+### #18: sequential knowledge stability
+
+The question was whether the learner can preserve an acquired skill while
+remaining able to learn several later skills. A/B use the same two stimuli and
+actions but opposite mappings; each has a distinct, visible sensory context.
+C and D introduce new stimulus sets and contexts. Background features vary.
+The environment provides observations, actions and ordinary scalar reward; it
+does not supply task labels beyond the context cue. Frozen probes run on
+clones and never train the learner. Blockwise probes distinguish non-acquisition
+from a skill that was learned and then lost.
+
+Each main condition used six seeds (17, 29, 47, 59, 61, 67), both A→B and
+B→A orders, 4,096 or 8,192 examples per skill, and checkpoints at 64 through
+the full budget. Independent A/B training verified learnability. An
+externally interleaved A/B condition was a positive rehearsal control. Each
+frozen panel contains 256 cases per skill.
+
+The integrated baseline independently acquired A and B at 1.0 accuracy in
+all six seeds. After A→B training, B reached 1.0 while A fell to 0.0 after
+4,096 B examples; after B→A, the original B skill averaged 0.094. After
+training C and D, those forgotten skills remained near zero while the newer
+skills reached 1.0. The interleaved positive control retained mean accuracies
+of 0.945 on A and 0.971 on B. This is direct evidence of learned-then-lost
+knowledge in the sequential condition, rather than failure to learn A or B.
+
+The existing reward synapse already has decaying edge-level eligibility,
+labile and stable components, reward-dependent tag capture, and periodic
+consolidation. I added `synaptic_inertia`, which scales updates according to
+the existing stable component. A symmetric sweep from 1 to 512 showed a clear
+retention–plasticity range. Weak settings delayed loss but did not prevent it.
+At 512, after 4,096 examples each of B, C and D, A averaged 0.919 in A→B and
+0.958 in B→A; all later skills reached 1.0. A 256-case probe follow-up then
+extended each skill to 8,192 examples. A remained at 0.918 in A→B and 0.839
+in B→A, while B/C/D each scored 1.0 in both orders. Thus this local mechanism
+substantially reduces forgetting while preserving later acquisition on this
+task sequence; it does not eliminate all forgetting, particularly in the
+reverse order.
+
+I also tested the proposed STC-style asymmetry: stable contacts receive a
+1.1 potentiation multiplier; depression is damped by inertia; positive
+eligibility×reward above 0.5 captures labile strength into stable strength;
+otherwise labile strength relaxes toward the stable baseline by 10% at a
+consolidation boundary. A prediction error with eligibility above 0.5
+temporarily reduces inertia to 10% and can reconsolidate a contradicted
+contact. With this release active, A retention fell to about 0.51 in both
+orders after 8,192 examples per skill, although B/C/D stayed near ceiling.
+Disabling error-triggered release raised A retention to 0.815 in A→B, but
+later skill scores declined; in B→A, the old B skill averaged 0.858 and A
+0.605. The asymmetric variant did not beat symmetric inertia. Its sensitivity
+to surprising outcomes is a useful failure result: opening protected contacts
+too readily can recreate interference.
+
+This mechanism is a functional neural approximation. It uses the brain's
+eligibility and reward pathways, but it does not model protein synthesis or
+physical spine remodeling. The coefficient is an experimental parameter, not
+a biological timescale. The task set is small and context cues make tasks
+distinguishable; broader game transfer and noisy-rule correction remain
+untested.
+
+### Self-initiated replay and interleaving
+
+The current engine already starts a brief replay internally after at least 16
+quiet ticks, on a periodic schedule, using recent replay activity and noise.
+Observed input cancels that replay. This can produce activity between
+observations without an environment naming a memory. It does not yet select
+an old situation because the active situation is similar: its trigger is
+quiet-time scheduling, not cue overlap or prediction error. The long A/B
+training blocks provide observations every few ticks, so the sequential
+stability results above do not test the quiet-time replay pathway. In the
+earlier #17 screens, replay omission had no consistent effect, which also
+does not establish that this replay mechanism protects knowledge.
+
+A useful next test is endogenous, context-sensitive pattern completion. A
+partial familiar cue or the brain's own prediction error could activate a
+related recurrent pattern; subsequent rehearsal should remain internal and
+should not emit actions or invent reward outcomes. Compare it with quiet-time
+replay, replay ablation and externally interleaved A/B examples. The brain
+must choose which pattern to reactivate and when using neural activity and
+local history alone. Measure reactivation content, old-skill retention and
+continued learning on novel contexts.
+
+Reproduce the long sequential sweep with:
+
+```sh
+python3 -m experiments.knowledge_stability --max-trials 4096 --seeds 17 29 47 59 61 67 \
+  --conditions full full-no-reconsolidation full-synaptic-inertia-1 full-synaptic-inertia-4 \
+  full-synaptic-inertia-16 full-synaptic-inertia-32 full-synaptic-inertia-64 \
+  full-synaptic-inertia-128 full-synaptic-inertia-256 full-synaptic-inertia-512 \
+  full-synaptic-asymmetry-512 full-synaptic-asymmetry-no-release-512
+python3 -m experiments.knowledge_stability --max-trials 8192 --seeds 17 29 47 59 61 67 \
+  --conditions full-synaptic-inertia-512 full-synaptic-asymmetry-512 \
+  --protocols sequential-AB sequential-BA
+```
+
+### #18 follow-up on soft bounds and context gated release
+
+Two opt-in reward rules use the same inertia coefficient of 512. Both damp
+depression by the existing stable strength and scale potentiation by the
+remaining headroom below 0.65. Positive eligibility × outcome above 0.5 can
+capture 45% of the positive gap between labile and stable strength at a
+consolidation boundary. Uncaptured labile strength moves 10% toward the stable
+baseline at each boundary until the gap is negligible. The labile and stable
+values represent absolute magnitudes, with inhibitory polarity applied
+separately. The expressed magnitude includes the fast component and is also
+capped at 0.65 on contacts governed by the soft rule.
+
+The release condition keeps a synapse's first captured sensory pattern as a
+reference. It compares this reference to the encoded sensory population at the
+current observation. For a weakening update with eligibility × absolute
+prediction error above 0.5 and cosine similarity above 0.85, the update uses
+10% of the usual inertia and can depress the stable component by the resulting
+bounded step. The engine uses sensory cell positions, without a task identifier
+or a cue selected by the harness. The binary cosine can also reject a familiar
+context presented against a different background.
+
+The symmetric control reproduced the pre-asymmetry actions, spikes, network
+topology and weight bits in a fixed-seed, 192-trial Rust regression. The 408
+symmetric checkpoint records at the 8,192 budget also matched all previously
+logged fields. Rust tests covered soft potentiation, capture and relaxation,
+release under matched and mismatched patterns, and finite weights at extreme
+prediction errors.
+
+Mean final frozen accuracy after learning A/B in the indicated order, then C
+and D. Each result averages six seeds and 256 probe examples per skill and seed.
+
+| Trials per skill | Order | Condition | A | B | C | D |
+| ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 4,096 | A→B | Symmetric | .920 | .999 | 1.000 | 1.000 |
+| 4,096 | A→B | Soft | .999 | .018 | .999 | .999 |
+| 4,096 | A→B | Soft with context release | .993 | .031 | 1.000 | .998 |
+| 4,096 | B→A | Symmetric | 1.000 | .961 | 1.000 | 1.000 |
+| 4,096 | B→A | Soft | .011 | .999 | .999 | 1.000 |
+| 4,096 | B→A | Soft with context release | .027 | .999 | .999 | 1.000 |
+| 8,192 | A→B | Symmetric | .918 | 1.000 | 1.000 | 1.000 |
+| 8,192 | A→B | Soft | .997 | .042 | .995 | .999 |
+| 8,192 | A→B | Soft with context release | .997 | .035 | .998 | .999 |
+| 8,192 | B→A | Symmetric | 1.000 | .839 | 1.000 | 1.000 |
+| 8,192 | B→A | Soft | .025 | .997 | .995 | 1.000 |
+| 8,192 | B→A | Soft with context release | .024 | .999 | .996 | .998 |
+
+Neither soft condition rose above chance on the conflicting second skill at
+any frozen acquisition checkpoint in either order or budget. At the end of
+the second phase of the 8,192-trial runs, the new skill scored .379/.434
+without release and .483/.407 with release (A→B/B→A). By the final probe,
+the network generally expressed the first mapping even under the second
+cue. C and D use new stimulus channels and still acquired well. The
+context gate permitted about 2% of qualifying depression events during the
+second training phase. These runs establish a tradeoff for the combined
+rules. They do not identify whether headroom, capture, relaxation, or the
+consolidation context accounts for the second skill's failure. Symmetric
+inertia remains the better condition for combining retention and acquisition
+in this task pair. The experiment does not measure self-initiated replay.
+
+```sh
+python3 -m experiments.knowledge_stability --max-trials 4096 --seeds 17 29 47 59 61 67 \
+  --conditions full-synaptic-inertia-512 full-synaptic-soft-asymmetry-512 \
+  full-synaptic-soft-asymmetry-context-release-512
+python3 -m experiments.knowledge_stability --max-trials 8192 --seeds 17 29 47 59 61 67 \
+  --conditions full-synaptic-inertia-512 full-synaptic-soft-asymmetry-512 \
+  full-synaptic-soft-asymmetry-context-release-512 --protocols sequential-AB sequential-BA
+```
+
+### #18 follow-up on temporal context and the uncertainty pause
+
+The experiment crosses two opt-in options with symmetric inertia 512 as the
+shared control. `temporal_context` gives each active sensory channel a
+self-recurrent trace with a 256 tick time constant. Each observation delivers
+one fixed pulse per active input. The normalized trace is mixed with a
+normalized current observation at a nominal 60:40 ratio. The always-on bias
+channel is excluded. A motor contact records the current pattern on its first
+stable consolidation. Lower similarity to that pattern attenuates stable
+readout, stable depression and subsequent consolidation, with a gain floor of
+0.35. The trace uses the existing sensory encoder and simulation time. Task
+names, block boundaries and reset signals are absent from the experience
+interface. This first implementation uses leaky activity per channel and does
+not add connections between the trace units.
+
+`uncertainty_pause` uses the existing fast and slow averages of absolute
+reward prediction error. It pauses stable reward updates when their difference
+exceeds 0.15 and resumes when the difference reaches 0.05 or below. The pause
+holds pending consolidation until the gate clears and leaves labile and fast
+reward updates active. Recurrent associative plasticity and motor competition
+retain their usual rules.
+
+The six paired seeds ran A→B→A and B→A→B at maximum budgets of 4,096 and
+8,192. The first two block lengths were drawn between 75% and 100% of the
+maximum and kept identical across conditions for each seed and order.
+Before the return, each of the 16 balanced cue/background cases was presented
+to its own frozen clone for one choice, once immediately and once after 256
+unrewarded idle ticks. The original brain then received another 256
+opportunities on the returning skill. The longer frozen panel uses a single
+clone per skill and measures the effect of repeated unrewarded cues.
+
+```sh
+python3 -m experiments.knowledge_stability --max-trials 8192 \
+  --seeds 17 29 47 59 61 67 --protocols return-AB return-BA \
+  --conditions full-synaptic-inertia-512 full-temporal-context-512 \
+  full-uncertainty-pause-512 full-context-and-pause-512
+```
+
+Run the same command with `--max-trials 4096` for the shorter sweep.
+
+Mean across the six original seeds and both orders, one case per cue and
+background for the first choice and 256 cases per skill for the frozen panel.
+
+| Maximum block | Condition | Second skill at trial 256 | Second skill before return | First choice on return | First choice after idle | First skill, full panel |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 4,096 | Symmetric 512 | .938 | 1.000 | .948 | .943 | .935 |
+| 4,096 | Context | .938 | 1.000 | .927 | .927 | .961 |
+| 4,096 | Pause | .900 | 1.000 | .948 | .948 | .946 |
+| 4,096 | Both | .980 | 1.000 | .969 | .974 | .986 |
+| 8,192 | Symmetric 512 | .914 | 1.000 | .906 | .911 | .904 |
+| 8,192 | Context | .972 | 1.000 | .938 | .938 | .946 |
+| 8,192 | Pause | .969 | 1.000 | 1.000 | 1.000 | .993 |
+| 8,192 | Both | .990 | 1.000 | .964 | .969 | .982 |
+
+The combined condition led acquisition at trial 256 in both sweeps. With
+the longer blocks, pause alone recovered all 192 first-choice probes in
+both the immediate and idle panels. The pause was active for a mean of
+103 of the first 256 conflicting experiences and 1,177 of 7,252
+experiences across the second phase. Its action is therefore intermittent
+throughout training and extends beyond the initial switch.
+
+The 8,192 maximum comparison was repeated on seeds 71, 79, 83, 89, 97 and
+101. In that cohort, immediate return scores were .901 for symmetric 512,
+.854 for context alone, .984 for pause alone and .995 for both. The full
+panel on the first skill was .890, .931, .977 and .999, respectively.
+All four acquired the second skill at 1.000 in both cohorts. Use the same
+command with the replication seed list to reproduce the second cohort.
+
+| Condition | Second skill at trial 256 | Immediate first choice | First choice after idle | First skill, full panel |
+| --- | ---: | ---: | ---: | ---: |
+| Symmetric 512 | .910 | .904 | .906 | .897 |
+| Context | .980 | .896 | .898 | .938 |
+| Pause | .968 | .992 | .992 | .985 |
+| Both | .984 | .979 | .984 | .990 |
+
+The table pools the 12 seeds and both orders at the longer budget.
+The pause accounted for most of the improvement on first-choice recall.
+Adding context improved early acquisition and the full return panel relative
+to pause alone. The first-choice rank switched between seed cohorts. These
+results apply to two conflicting mappings with visible cues and leave
+generalization to uncued switches and other tasks open.
+
+The Rust suite passed with 74 tests. The added checks exercise stable
+write protection and resumed consolidation, as well as the context
+dependence of an anchored readout. The symmetric 512 control still matches
+the pre-asymmetry trajectory bit for bit.

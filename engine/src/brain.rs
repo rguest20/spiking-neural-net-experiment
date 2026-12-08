@@ -30,6 +30,12 @@ pub struct Config {
     pub reward_pairing_decay: Option<f64>,
     pub reward_tag_capture: f64,
     pub reward_reconsolidation: bool,
+    pub synaptic_inertia: f64,
+    pub synaptic_asymmetry: bool,
+    pub synaptic_soft_bounds: bool,
+    pub synaptic_error_release: bool,
+    pub temporal_context: bool,
+    pub uncertainty_pause: bool,
     pub readout_decay: Option<f64>,
     pub predictive_associations: bool,
     pub inhibitory_readout: bool,
@@ -107,6 +113,21 @@ impl Config {
             seen.push(system.clone());
         }
         let reward = self.systems.iter().any(|s| s == "reward");
+        if self.synaptic_inertia != 0.0 && !reward {
+            return err("synaptic inertia requires the neural reward system");
+        }
+        if self.synaptic_asymmetry && (self.synaptic_inertia == 0.0 || !reward) {
+            return err("synaptic asymmetry requires positive inertia and the neural reward system");
+        }
+        if self.synaptic_soft_bounds && !self.synaptic_asymmetry {
+            return err("soft synaptic bounds require asymmetric synaptic inertia");
+        }
+        if (self.temporal_context || self.uncertainty_pause) && (!reward || self.synaptic_asymmetry) {
+            return err("temporal context and uncertainty pause require symmetric neural reward learning");
+        }
+        if self.synaptic_error_release && !self.synaptic_asymmetry {
+            return err("synaptic error release requires asymmetric synaptic inertia");
+        }
         if !self.systems.is_empty() && !self.associative {
             return err("developing systems require associative recurrence");
         }
@@ -134,6 +155,7 @@ impl Config {
             }
         }
         nonnegative("reward_alarm_gain", self.reward_alarm_gain)?;
+        nonnegative("synaptic_inertia", self.synaptic_inertia)?;
         nonnegative("surprise_exploration", self.surprise_exploration)?;
         nonnegative("reward_fast_gain", self.reward_fast_gain)?;
         unit("conjunction_fast_consolidation", self.conjunction_fast_consolidation)?;
@@ -309,6 +331,9 @@ impl Brain {
 
         let context_mode = ContextMode::parse(&config.context_mode)?;
         let mut lattice = Lattice::new(context_mode, associative);
+        if config.temporal_context {
+            lattice.temporal_context = Some(Default::default());
+        }
         if !config.systems.is_empty() {
             let reward = if reward_system {
                 Some(RewardSystem::new(RewardOptions {
@@ -317,6 +342,11 @@ impl Brain {
                     pairing_decay: config.reward_pairing_decay,
                     tag_capture: config.reward_tag_capture,
                     reconsolidate: config.reward_reconsolidation,
+                    synaptic_inertia: config.synaptic_inertia,
+                    synaptic_asymmetry: config.synaptic_asymmetry,
+                    synaptic_soft_bounds: config.synaptic_soft_bounds,
+                    synaptic_error_release: config.synaptic_error_release,
+                    uncertainty_pause: config.uncertainty_pause,
                     alarm_gain: config.reward_alarm_gain,
                     fast_gain: config.reward_fast_gain,
                     fast_volatility: config.reward_fast_volatility,
@@ -828,6 +858,17 @@ impl Brain {
         let continuous = self.continuous_override.get(&menu).copied().unwrap_or(sensory);
         if !continuous {
             self.lattice.reset_activity();
+        }
+        if self.lattice.reward.as_ref().is_some_and(|reward| reward.tracks_consolidation_context()) {
+            let pattern = stimulus.iter().map(|&id| self.lattice.pos(id)).collect();
+            self.lattice.reward.as_mut().unwrap().observe_sensory_pattern(pattern);
+        }
+        if self.lattice.temporal_context.is_some() {
+            let bias = self.shared_index.get(&[][..]).map(|id| &self.receptor_copies[id]);
+            let pattern = stimulus.iter().filter(|id| !bias.is_some_and(|copies| copies.contains(id)))
+                .map(|&id| self.lattice.pos(id)).collect();
+            let tick = self.lattice.context_clock;
+            self.lattice.temporal_context.as_mut().unwrap().observe(pattern, tick);
         }
         for stimulus in [stimulus, Vec::new()] {
             let currents = if sensory { self.sensory_motor_gate() } else { Currents::new() };
@@ -1622,11 +1663,7 @@ impl Brain {
         let mut dirty = self.take_dirty();
         dirty.sort_by_key(|&(s, t)| (self.lattice.pos(s), self.lattice.pos(t)));
         for (source, target) in dirty {
-            let link = self.lattice.nodes[source].link_mut(target).expect("dirty contact");
-            if link.labile > link.stable {
-                link.consolidate();
-                self.consolidations += 1;
-            }
+            self.consolidations += self.lattice.consolidate_reward_contact(source, target) as i64;
         }
         self.lattice.reset_activity();
         if self.associative {

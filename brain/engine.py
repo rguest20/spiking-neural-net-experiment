@@ -39,6 +39,8 @@ def _real(value) -> bool:
 
 def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, associative=False, systems=(),
                     reward_pairing_decay=0.5, reward_tag_capture=1.0, reward_reconsolidation=True,
+                    synaptic_inertia=0.0, synaptic_asymmetry=False, synaptic_soft_bounds=False,
+                    synaptic_error_release=False, temporal_context=False, uncertainty_pause=False,
                     readout_decay=None, predictive_associations=True, inhibitory_readout=None,
                     bias_credit=True, reward_alarm_gain=0.0, surprise_exploration=0.0,
                     surprise_mode="volatility", reward_fast_gain=None, reward_fast_volatility=False,
@@ -101,6 +103,27 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("reward_tag_capture must be finite and in [0, 1]")
     if not isinstance(reward_reconsolidation, bool):
         raise ValueError("reward_reconsolidation must be a boolean")
+    if not _real(synaptic_inertia) or synaptic_inertia < 0:
+        raise ValueError("synaptic_inertia must be finite and nonnegative")
+    if synaptic_inertia and "reward" not in systems:
+        raise ValueError("synaptic inertia requires the neural reward system")
+    if not isinstance(synaptic_asymmetry, bool):
+        raise ValueError("synaptic_asymmetry must be a boolean")
+    if synaptic_asymmetry and (not synaptic_inertia or "reward" not in systems):
+        raise ValueError("synaptic asymmetry requires positive inertia and the neural reward system")
+    if not isinstance(synaptic_soft_bounds, bool):
+        raise ValueError("synaptic_soft_bounds must be a boolean")
+    if synaptic_soft_bounds and not synaptic_asymmetry:
+        raise ValueError("synaptic_soft_bounds requires synaptic_asymmetry")
+    if not isinstance(synaptic_error_release, bool):
+        raise ValueError("synaptic_error_release must be a boolean")
+    if synaptic_error_release and not synaptic_asymmetry:
+        raise ValueError("synaptic_error_release requires synaptic_asymmetry")
+    for name, enabled in (("temporal_context", temporal_context), ("uncertainty_pause", uncertainty_pause)):
+        if not isinstance(enabled, bool):
+            raise ValueError(f"{name} must be a boolean")
+        if enabled and ("reward" not in systems or synaptic_asymmetry):
+            raise ValueError(f"{name} requires symmetric neural reward learning")
     if readout_decay is not None and (not _real(readout_decay) or not 0 < readout_decay < 1):
         raise ValueError("readout_decay must be None or finite and in (0, 1)")
     if readout_decay is not None and not (associative or systems):
@@ -193,6 +216,11 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "recurrent_context": recurrent_context, "associative": associative, "systems": list(systems),
         "reward_pairing_decay": None if reward_pairing_decay is None else float(reward_pairing_decay),
         "reward_tag_capture": float(reward_tag_capture), "reward_reconsolidation": reward_reconsolidation,
+        "synaptic_inertia": float(synaptic_inertia),
+        "synaptic_asymmetry": synaptic_asymmetry,
+        "synaptic_soft_bounds": synaptic_soft_bounds,
+        "synaptic_error_release": synaptic_error_release,
+        "temporal_context": temporal_context, "uncertainty_pause": uncertainty_pause,
         "readout_decay": None if readout_decay is None else float(readout_decay),
         "predictive_associations": predictive_associations, "inhibitory_readout": inhibitory_readout,
         "bias_credit": bias_credit, "reward_alarm_gain": float(reward_alarm_gain),
