@@ -200,6 +200,95 @@ class DevelopingBrainTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SpikingBrain((MENU,), 17, systems=("replay",), sensory_memory=4)
 
+    def test_learned_release_competes_during_decision_and_receives_reward_credit(self):
+        brain = SpikingBrain((MENU,), 17, systems=("reward",), learned_memory_release=True)
+        keep, release = brain.lattice.memory_gate
+        brain.sense(frozenset({"light"}), MENU, learn=True)
+        column = brain.receptors[MENU, ("light",)][1]
+        memory = {(-9, column), (-10, column)}
+        self.assertTrue(memory <= brain.lattice.spikes)
+        self.assertFalse({keep, release} & brain.lattice.spikes)
+
+        relay = (-1, column)
+        synapse = brain.lattice.nodes[relay].links[release]
+        synapse.labile = 0.65
+        synapse.refresh_weight()
+        brain.motor_step(MENU, learn=True)
+        self.assertEqual(brain.lattice.spikes & {keep, release}, {release})
+        self.assertIn((relay, release), brain.lattice.reward_system.eligibility)
+        brain.feedback(-1.0, terminal=True)
+        self.assertLess(synapse.weight, 0.65)
+
+        brain.advance(MENU, 1, learn=False)
+        self.assertFalse(memory & brain.lattice.spikes)
+        self.assertFalse({keep, release} & brain.lattice.spikes)
+        self.assertTrue(all(brain.lattice.nodes[position].remaining == 0 for position in memory))
+        self.assertTrue(all(brain.lattice.nodes[release].links[position].weight == -2.0 for position in memory))
+        self.assertTrue(all(release not in brain.lattice.nodes[motor].links
+                            for motor in brain.controllers[MENU].motors))
+
+    def test_frozen_keep_gate_preserves_memory_without_learning(self):
+        brain = SpikingBrain((MENU,), 17, systems=("reward",), learned_memory_release=True)
+        brain.sense(frozenset({"light"}), MENU, learn=True)
+        keep, release = brain.lattice.memory_gate
+        column = brain.receptors[MENU, ("light",)][1]
+        link = brain.lattice.nodes[(-1, column)].links[keep]
+        brain.motor_step(MENU, learn=False)
+        self.assertEqual(brain.lattice.spikes & {keep, release}, {keep})
+        brain.advance(MENU, 1, learn=False)
+        self.assertIn((-9, column), brain.lattice.spikes)
+        self.assertEqual(link.weight, 0.12)
+
+    def test_keep_refresh_extends_active_memory_and_expires_during_quiet_time(self):
+        for refresh in (False, True):
+            with self.subTest(refresh=refresh):
+                brain = SpikingBrain((MENU,), 17, systems=("reward",), sensory_memory=4,
+                                     learned_memory_release=True, memory_keep_refresh=refresh)
+                brain.sense(frozenset({"other"}), MENU, learn=True)
+                brain.ablate_context()
+                brain.sense(frozenset({"light"}), MENU, learn=True)
+                active = (-9, brain.receptors[MENU, ("light",)][1])
+                inactive = (-9, brain.receptors[MENU, ("other",)][1])
+                for _ in range(4):
+                    brain.choose(frozenset(), MENU, learn=False)
+                    self.assertNotIn(inactive, brain.lattice.spikes)
+                self.assertEqual(active in brain.lattice.spikes, refresh)
+                brain.advance(MENU, 8, learn=False)
+                self.assertNotIn(active, brain.lattice.spikes)
+
+        with self.assertRaises(ValueError):
+            SpikingBrain((MENU,), 17, systems=("reward",), memory_keep_refresh=True)
+
+    def test_local_gates_can_release_one_memory_and_keep_another(self):
+        brain = SpikingBrain((MENU,), 17, systems=("reward",), learned_memory_release=True,
+                             memory_release_scope="local")
+        cards = frozenset({"first", "second"})
+        brain.sense(cards, MENU, learn=True)
+        brain.choose(frozenset({"context"}), MENU, learn=True)
+        lattice = brain.lattice
+        first, second = (brain.receptors[MENU, (card,)][1] for card in ("first", "second"))
+        context = (-1, brain.receptors[MENU, ("context",)][1])
+        first_keep, first_release = lattice.local_memory_gates[-9, first]
+        second_keep, second_release = lattice.local_memory_gates[-9, second]
+        self.assertFalse(lattice.memory_gate)
+        winning_gates = lattice.spikes & {first_keep, first_release, second_keep, second_release}
+        self.assertEqual(len(winning_gates), 2)
+        self.assertTrue({(context, position) for position in winning_gates} <= lattice.reward_system.eligibility.keys())
+        self.assertEqual(set(lattice.nodes[second_release].links), {(-9, second), (-10, second)})
+
+        for position in (first_keep, second_release):
+            link = lattice.nodes[context].links[position]
+            link.labile = 0.65
+            link.refresh_weight()
+        brain.ablate_context()
+        brain.sense(cards, MENU, learn=False)
+        brain.choose(frozenset({"context"}), MENU, learn=False)
+        self.assertEqual(lattice.spikes & {first_keep, first_release, second_keep, second_release},
+                         {first_keep, second_release})
+        brain.advance(MENU, 1, learn=False)
+        self.assertTrue({(-9, first), (-10, first)} <= lattice.spikes)
+        self.assertFalse(lattice.spikes & {(-9, second), (-10, second)})
+
     def test_novelty_habituates_and_enters_the_td_error(self):
         brain = SpikingBrain((MENU,), 17, systems=("reward",), reward_td=True, novelty_gain=1.0)
         reward = brain.lattice.reward_system

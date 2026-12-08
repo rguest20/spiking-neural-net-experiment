@@ -1,5 +1,6 @@
 """Composition of general neural mechanisms on the shared associative lattice."""
 
+from math import log
 from random import Random
 
 from .associative import AssociativeLattice, AssociativeRelay
@@ -8,6 +9,7 @@ from .neuromodulation import NeuralRewardSystem
 from .prediction import PredictionCircuit, SequenceNode
 from .sleep_replay import ReplaySynapse
 from .synaptic_dynamics import SynapticDynamics
+from .working_memory import MemoryGateCell
 
 
 SYSTEMS = ("short-term", "reward", "replay", "prediction")
@@ -42,7 +44,8 @@ class DevelopingLattice(AssociativeLattice):
                  reward_attention: bool = False, reward_fast_consolidation: float = 0.0,
                  reward_td: bool = False, reward_td_discount: float = 1.0,
                  reward_frustration_gain: float = 0.0, reward_frustration_decay: float = 0.95,
-                 reward_frustration_suppression: bool = True):
+                 reward_frustration_suppression: bool = True, learned_memory_release: bool = False,
+                 local_gate_noise: str = "bounded"):
         super().__init__(nodes=nodes, context_mode=context_mode)
         self.systems = systems
         self.rng = Random(seed)
@@ -65,6 +68,48 @@ class DevelopingLattice(AssociativeLattice):
                                             efference="prediction" in systems)
                            if "replay" in systems or "prediction" in systems else None)
         self.motors: set[Position] = set()
+        self.memory_gate = ((-11, 0), (-11, 1)) if learned_memory_release else ()
+        self._gate_rng = Random(seed ^ 0xBA7E)
+        self._local_gate_noise = local_gate_noise
+        for position in self.memory_gate:
+            self.add_node(position, MemoryGateCell((), refractory_ticks=0, membrane_retention=0.0))
+        self.local_memory_gates: dict[Position, tuple[Position, Position]] = {}
+        self._local_gate_inputs: dict[Position, set[Position]] = {}
+        self._local_gate_nodes: set[Position] = set()
+        self._active_local_gates: tuple[tuple[Position, Position], ...] = ()
+
+    def register_local_memory_gate(self, memory: Position) -> tuple[Position, Position]:
+        column = memory[1]
+        gate = ((-12, column), (-13, column))
+        for position in gate:
+            self.add_node(position, MemoryGateCell((), refractory_ticks=0, membrane_retention=0.0))
+        self.local_memory_gates[memory] = gate
+        self._local_gate_inputs[gate[0]] = set()
+        self._local_gate_nodes.update(gate)
+        return gate
+
+    def _recruit_gate_inputs(self, gate: tuple[Position, Position], nearby: list[Position]):
+        recruited = self._local_gate_inputs[gate[0]]
+        for source in nearby:
+            if len(recruited) >= 12:
+                break
+            if source in recruited:
+                continue
+            recruited.add(source)
+            relay = self.nodes[source]
+            relay.neighbours += gate
+            for target in gate:
+                relay.forge_link(target, 0.12)
+
+    def _local_gate_currents(self, *, learning: bool) -> tuple[float, float]:
+        if not learning:
+            return 1.5, 1.5
+        if self._local_gate_noise == "gumbel":
+            first, second = (-0.2 * log(-log(max(1e-15, self._gate_rng.random()))) for _ in range(2))
+            # A common offset preserves the competition while keeping both drives above threshold.
+            base = 1.5 - min(0.0, first, second)
+            return base + first, base + second
+        return 1.5 + self._gate_rng.uniform(-0.2, 0.2), 1.5 + self._gate_rng.uniform(-0.2, 0.2)
 
     def _attach_dynamics(self, edges):
         if "short-term" not in self.systems:
@@ -130,6 +175,21 @@ class DevelopingLattice(AssociativeLattice):
         if self.reward_system is not None:
             self.reward_system.reset_activity()
 
+    def _competition_losers(self, competition, drive):
+        losers = super()._competition_losers(competition, drive)
+        if self.memory_gate:
+            if competition and not (self.prediction is not None and self.prediction.replay_active):
+                losers.update(super()._competition_losers(self.memory_gate, drive))
+            else:
+                losers.update(self.memory_gate)
+        if self._local_gate_nodes:
+            local_losers = self._local_gate_nodes.intersection(drive)
+            for gate in self._active_local_gates:
+                local_losers.difference_update(gate)
+                local_losers.update(super()._competition_losers(gate, drive))
+            losers.update(local_losers)
+        return losers
+
     def tick(self, stimulus=None, *, learning=False, competition=(), currents=None):
         tick = self.context_clock + 1
         previous = self.spikes.copy()
@@ -149,8 +209,24 @@ class DevelopingLattice(AssociativeLattice):
                     tick, observed=bool(stimulus), learning=learning).items():
                 combined[target] = combined.get(target, 0.0) + current
         inactive = self.motors - set(competition)
-        if self.prediction is not None and self.prediction.replay_active:
+        replaying = self.prediction is not None and self.prediction.replay_active
+        if replaying:
             inactive = self.motors
+        if competition and self.memory_gate:
+            for position in self.memory_gate:
+                noise = self._gate_rng.uniform(-0.2, 0.2) if learning else 0.0
+                combined[position] = 1.5 + noise
+        self._active_local_gates = ()
+        if competition and not replaying and self.local_memory_gates:
+            active_holds = sorted(previous & self.local_memory_gates.keys())
+            self._active_local_gates = tuple(self.local_memory_gates[position] for position in active_holds)
+            if learning and self._active_local_gates:
+                # Actively firing sensory relays can form a bounded set of contextual contacts.
+                nearby = sorted(source for source in previous if isinstance(self.nodes[source], AssociativeRelay))
+                for gate in self._active_local_gates:
+                    self._recruit_gate_inputs(gate, nearby)
+            for keep, release in self._active_local_gates:
+                combined[keep], combined[release] = self._local_gate_currents(learning=learning)
         for motor in inactive:
             incoming = sum(max(0.0, self.effective_weight(source, motor)) for source in previous
                            if motor in self.nodes[source].links)

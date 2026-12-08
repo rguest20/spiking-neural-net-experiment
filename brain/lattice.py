@@ -289,6 +289,16 @@ class SpikingLattice:
         state.observations = min(255, state.observations + 1)
         state.contradiction_evidence *= 0.5
 
+    def _competition_losers(self, competition: tuple[Position, ...], drive: Mapping[Position, float]) -> set[Position]:
+        available = (position for position in competition if not self.nodes[position].refractory)
+        winner = max(
+            available, key=lambda position: (
+                self.nodes[position].potential * self.nodes[position].membrane_retention + drive.get(position, 0.0)
+            ),
+            default=None,
+        )
+        return set(competition) - {winner} if winner is not None else set()
+
     def tick(
         self, stimulus: set[Position] | None = None, *, learning: bool = False,
         competition: tuple[Position, ...] = (),
@@ -313,14 +323,7 @@ class SpikingLattice:
             for target, current in currents.items():
                 drive[target] = drive.get(target, 0.0) + current
         self.last_drive = drive
-        available = (position for position in competition if not self.nodes[position].refractory)
-        winner = max(
-            available, key=lambda position: (
-                self.nodes[position].potential * self.nodes[position].membrane_retention + drive.get(position, 0.0)
-            ),
-            default=None,
-        )
-        losers = set(competition) - {winner} if winner is not None else set()
+        losers = self._competition_losers(competition, drive)
         positions = self.nodes if self.pending is None else (self.pending | drive.keys()) & self.nodes.keys()
         next_spikes: set[Position] = set()
         next_pending: set[Position] = set()

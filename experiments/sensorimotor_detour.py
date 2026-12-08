@@ -25,6 +25,7 @@ class Detour:
     goal: int
     position: Position = START
     steps: int = 0
+    max_steps: int = 5
 
     def exit_sensor(self) -> Position:
         exits = sum(1 << action for action in range(len(MOVES)) if move(self.position, action) in OPEN)
@@ -36,7 +37,7 @@ class Detour:
         self.steps += 1
         if self.position == GOALS[self.goal]:
             return 1
-        return -0.03 if self.steps == 5 else 0
+        return -0.03 if self.steps == self.max_steps else 0
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

@@ -9,11 +9,26 @@ earlier controls are identified where they inform an open failure.
 
 - **Delayed navigation and memory across actions.** The integrated
   curriculum scored zero frozen detour wins. Sensory memory has a fixed
-  12-tick hold window by default and motor spikes clear it. This helps
-  delayed report of familiar cues, while learned selection, revision and
-  retention of cues across several actions remain open.
+  12-tick hold window by default and motor spikes clear it. That mechanism
+  helps delayed report of familiar cues.
+  In focused paired-report probes, opt-in learned release survived six
+  intermediate moves on three of six seeds after one-move training. An
+  opt-in keep pulse carried active memory through twelve moves, with an
+  elapsed-time-matched quiet probe and a refresh lesion verifying the
+  contribution of that pulse. With longer detour practice, four of six
+  learned-release brains reached both goals with continuously visible cues.
+  Opt-in local gates learned to release one of two competing cues and preserve
+  the other in focused discard and replacement probes. One detour seed used
+  this mechanism on both goals after visible-cue practice in matched frozen
+  probes. No fresh seed replicated the brief-cue result, and direct brief-cue
+  practice still produced single-route policies. Reliable generalization to
+  unfamiliar cue combinations and continuous navigation remain open.
   [Integrated curriculum](EXPERIMENTS.md#integrated-default) ·
-  [Working memory](EXPERIMENTS.md#selective-working-memory)
+  [Working memory](EXPERIMENTS.md#selective-working-memory) ·
+  [Learned release](EXPERIMENTS.md#learned-working-memory-release) ·
+  [Decision-driven refresh](EXPERIMENTS.md#working-memory-refresh-during-decisions) ·
+  [Detour controls](EXPERIMENTS.md#detour-with-matched-credit-and-cue-visibility) ·
+  [Independent release](EXPERIMENTS.md#independent-release-of-active-working-memories)
 - **Reporting overlapping patterns.** Integrated readout reached 29.5/32
   when familiar masks were visible at the decision. At 512 trials per
   curriculum stage, it reported only 2 of 4 trained masks immediately and

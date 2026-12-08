@@ -16,7 +16,7 @@ from time import perf_counter
 from brain import SpikingBrain
 from brain.developing import INTEGRATED_OPTIONS, PREVIOUS_DEFAULTS
 from experiments.games import dungeon, foraging
-from experiments.sensorimotor_detour import Detour
+from experiments.sensorimotor_detour import START, Detour
 
 
 SIMPLE_MENU = ("press:left", "press:right")
@@ -294,18 +294,24 @@ def _forage_panel(brain, seed):
     }
 
 
-def _detour_episode(brain, goal, *, learn, delay):
-    world = Detour(goal=goal)
+def _detour_episode(brain, goal, *, learn, delay, cue_visible=False, start=START, max_steps=5, path=None):
+    world = Detour(goal=goal, position=start, max_steps=max_steps)
     decisions = actions = 0
     reward = 0.0
-    brain.sense(frozenset({f"detour:light:{goal}"}), DETOUR_MENU, learn=learn)
+    light = frozenset({f"detour:light:{goal}"})
+    brain.sense(light, DETOUR_MENU, learn=learn)
     brain.advance(DETOUR_MENU, delay, learn=learn)
-    for _ in range(5):
+    for _ in range(max_steps):
         _, exits = world.exit_sensor()
-        action = brain.choose(frozenset({f"open_exits:{exits:04b}"}), DETOUR_MENU, learn=learn)
+        observation = frozenset({f"open_exits:{exits:04b}"})
+        if cue_visible:
+            observation |= light
+        action = brain.choose(observation, DETOUR_MENU, learn=learn)
         decisions += 1
         actions += action is not None
         reward = world.step(None if action is None else DETOUR_MENU.index(action))
+        if path is not None:
+            path.append(world.position)
         if reward:
             break
     if learn:
@@ -313,12 +319,12 @@ def _detour_episode(brain, goal, *, learn, delay):
     return reward > 0, decisions, actions
 
 
-def _detour_panel(brain, seed):
+def _detour_panel(brain, seed, *, cue_visible=False):
     probe = deepcopy(brain)
     probe.rng.seed(seed + 41)
     wins = decisions = actions = 0
     for index in range(12):
-        won, count, moved = _detour_episode(probe, index % 2, learn=False, delay=5)
+        won, count, moved = _detour_episode(probe, index % 2, learn=False, delay=5, cue_visible=cue_visible)
         wins += won
         decisions += count
         actions += moved
@@ -444,11 +450,14 @@ def _train_foraging(brain, seed, trials):
     return {"trials": trials, "decisions": decisions, "actions": actions, "events": events}
 
 
-def _train_detour(brain, seed, trials):
+def _train_detour(brain, seed, trials, *, cue_visible=False, start_positions=None, max_steps=5):
     rng = Random(seed + 109)
+    start_rng = Random(seed + 121) if start_positions else None
     wins = decisions = actions = 0
     for _ in range(trials):
-        won, count, moved = _detour_episode(brain, rng.randrange(2), learn=True, delay=2)
+        start = START if start_rng is None else start_rng.choice(start_positions)
+        won, count, moved = _detour_episode(brain, rng.randrange(2), learn=True, delay=2, cue_visible=cue_visible,
+                                            start=start, max_steps=max_steps)
         wins += won
         decisions += count
         actions += moved

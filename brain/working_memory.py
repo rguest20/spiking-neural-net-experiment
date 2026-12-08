@@ -50,3 +50,11 @@ class MemoryCell(_Holding, CreditRelay):
 class InhibitoryMemoryCell(_Holding, ReadoutInterneuron):
     hold_ticks: int = 12
     remaining: int = 0
+
+
+class MemoryGateCell(CreditRelay):
+    """Compete via reward-plastic inputs and preserve the fixed release output."""
+
+    def learn(self, spikes: set[Position], excitatory_spikes: set[Position], fired: bool, trace: float,
+              *, modulation: Mapping[Position, float] | None = None):
+        return

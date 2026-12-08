@@ -1551,6 +1551,153 @@ curriculum.
 
 The scaling table and other earlier CPU measurements predate integration.
 
+### Learned working-memory release
+
+The opt-in `learned_memory_release=True` condition replaces direct motor-to-memory inhibition with a pair of spiking cells that compete alongside the physical motors. Active sensory relays and held evidence project to both gate cells. The existing reward eligibility rule trains the inputs to the gate that fires. A release spike inhibits all active sensory hold cells on the next tick. The gate receives the same generic decision pulse at every motor opportunity, can fire while the physical motor is silent and stays quiet between decisions. The hold window, the global release output and training exploration are supplied circuit properties. Observations and scalar outcomes use the usual brain interface.
+
+```sh
+python3 -m experiments.memory_gate --seeds 17 29 47 59 61 67 --trials 512
+```
+
+Each condition received 512 trials per stage on the same brain. In the first stage the learner saw a card, made a move, reported the first card after a delay, then saw and reported a second card. The environment gave one scalar outcome after both reports. Training used delays of 1–4 ticks. Frozen probes used all four card pairs at delays 2, 4 and the untrained delay 6, for 48 probes per seed. Completing a trial requires the move and both correct reports. A policy that always moves and guesses both cards independently would average 12/48 completions. The remaining stages were the curriculum's delayed mask report and detour. The visible-cue detour control repeated the initial light at each step and used the integrated default brain.
+
+| Condition | Paired reports /288 | Different cards /144 | Paired reports after all stages /288 | Familiar delayed masks /120 | Frozen detour /72 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Integrated default, 12-tick hold | 108 | 48 | 145 | 64 | 0 |
+| Fixed clear, 32-tick hold | 108 | 36 | 145 | 62 | 0 |
+| Fixed hold without clearing, 32 ticks | 57 | 6 | 85 | 31 | 0 |
+| Learned release, 32-tick hold | 120 | 48 | 217 | 51 | 0 |
+| Integrated default with visible-cue detour | 108 | 48 | 144 | 64 | 0 |
+
+Every untrained brain completed zero paired trials. The learned condition scored **48, 12, 48, 12, 0 and 0 out of 48** immediately after paired practice. On the two perfect seeds, the gate kept memory during every intermediate move and released it after every first report, including at delay 6. Silencing the release output on frozen copies reduced their different-card completions from 24/24 each to 3/24 and 5/24. Across all six lesioned copies, different-card completions dropped from 48/144 to 8/144. This isolates a causal contribution from gating to the focused task. The two high-performing seeds retained 47/48 and 48/48 after subsequent tasks. The other seeds improved to 18/48, 32/48, 24/48 and 48/48. The later probes combine any changes to the gate with changes to the motor readouts.
+
+The learned condition's familiar-mask score fell relative to the default, and every condition scored 0/180 on unseen masks. All conditions failed frozen detour, including with the cue visible throughout. This leaves the route-acquisition and terminal-credit problem open at this budget. The experiment tests one global release decision. Learning to select individual contents, revise them and carry them through longer action sequences remains open. See the [working-memory experiment backlog](POTENTIAL_EXPERIMENTS.md#working-memory).
+
+#### Release across unfamiliar numbers of moves
+
+```sh
+python3 -m experiments.memory_gate_followup reports --trials 512
+python3 -m experiments.memory_gate_followup reports --trials 1536 --conditions fixed-clear fixed-hold learned
+python3 -m experiments.memory_gate_followup reports --trials 512 --conditions learned --readout-control
+python3 -m experiments.memory_gate_followup reports --trials 1536 --report-warmup 512 --conditions learned --readout-control
+```
+
+The paired-card experiment now repeats the ordinary move opportunity before the first query. Every move and both reports must succeed to complete a trial. A one-move schedule and a balanced one-to-three-move schedule train separate brains. The frozen move counts are 1, 2, 4, 6 and 10. Each cell below pools 48 probes per seed over the six original seeds. All conditions in the 1,536-trial comparisons use a 32-tick hold window. Frozen copies also record first-card memory-cell firing before each query.
+
+| 1,536-trial condition | 1 move /288 | 2 moves /288 | 4 moves /288 | 6 moves /288 | 10 moves /288 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed clear, one move | 144 | 144 | 144 | 144 | 144 |
+| Fixed hold, one move | 99 | 111 | 116 | 183 | 120 |
+| Learned release, one move | 200 | 202 | 205 | 221 | 132 |
+| Fixed clear, varied moves | 131 | 129 | 132 | 132 | 132 |
+| Fixed hold, varied moves | 81 | 89 | 91 | 142 | 96 |
+| Learned release, varied moves | 176 | 213 | 210 | 256 | 154 |
+
+Two of six learned brains completed all 48 six-move probes after 512 one-move trials. At 1,536 trials, three of six did so after training with either schedule. The varied schedule performed best at six moves. Expiration of older holds helped the fixed-hold control at longer intervals. On the learned varied schedule, silencing release reduced different-card completions at four moves from 88/144 to 37/144, and at six moves from 121/144 to 102/144. The smaller effect at six moves is consistent with natural expiration helping erase the first card before the second query.
+
+The assigned-gate control imposes keep for moves and release for reports on frozen copies only. After 512 one-move trials it left completions identical at every tested move count, including the failing seeds. On the varied schedule it raised six-move completions from 100/288 to 169/288, with the remaining failures attributable to the rest of the learned policy under that intervention. Replacing 512 of 1,536 paired trials with rewarded visible-card reports lowered six-move completions from 221 to 117 on the one-move schedule and from 256 to 182 on the varied schedule. This matched the number of rewarded episodes. The tasks differ in their sensory timing and reward timing, so the comparison measures the curriculum as a whole.
+
+#### Working-memory refresh during decisions
+
+`memory_keep_refresh=True` adds a fixed subthreshold output from the keep cell to every sensory hold cell. The keep spike and an active hold cell's self-contact together cross its reload threshold. A keep spike alone cannot start a hold, and the usual window still expires in quiet time. Release still inhibits all hold cells. Only the inputs that select keep or release are learned. This is an opt-in circuit variant.
+
+```sh
+python3 -m experiments.memory_gate_followup reports --seeds 17 29 47 59 61 67 71 83 89 --trials 1536 --conditions learned-long learned-refresh
+```
+
+The comparison used a 32-tick window with refresh and a 64-tick fixed window, both with the learned release gate. Six previous seeds and three fresh seeds trained for 1,536 episodes. The table uses the one-move training schedule. Each frozen copy saw either 12 move opportunities or one move and 33 added quiet ticks, giving the same elapsed time between the first cue and its query. One frozen control silenced the keep output to memory while leaving keep and release competition intact.
+
+| Frozen condition | First cue cell still firing /432 | Complete paired reports /432 |
+| --- | ---: | ---: |
+| 64-tick fixed window, 12 moves | 397 | 330 |
+| 64-tick fixed window, elapsed-time-matched quiet | 397 | 330 |
+| 32-tick window with refresh, 12 moves | 397 | 317 |
+| 32-tick window with refresh, elapsed-time-matched quiet | 0 | 189 |
+| Refresh output silenced, 12 moves | 0 | 180 |
+
+The fresh refresh seeds scored 48/48, 5/48 and 48/48 at 12 moves, falling to 24/48, 0/48 and 24/48 after the refresh lesion. This isolates decision-driven renewal of the hold beyond its configured lifetime. The 64-tick control gave equal first-cue persistence and slightly better behavioral scores after one-move practice. The varied one-to-three-move schedule gave less consistent results with either retention mechanism. Report accuracy remained seed-dependent even when the cue was still firing.
+
+#### Detour with matched credit and cue visibility
+
+```sh
+python3 -m experiments.memory_gate_followup detour --seeds 17 29 47 --starts standard mixed --trials 2048
+python3 -m experiments.memory_gate_followup detour --seeds 17 29 47 --trials 2048 --training-steps 10 --conditions terminal td learned
+```
+
+Fresh brains trained for 2,048 detour episodes per condition. The brief cue appeared before the first move, and the visible cue repeated at each decision. The five-move training comparison used the standard start or a uniformly sampled open starting cell, excluding goal cells. Goals were drawn from the same separate random stream in both cases. All frozen probes used the original start and five-move budget. Alongside the natural 12-episode panel, the paired probe started each goal from the same frozen neural state and random stream. This separates a single rewarded route from cue-dependent success on both routes.
+
+| Five-move training condition | Standard starts, brief /36 | Standard starts, visible /36 | Mixed starts, brief /36 | Mixed starts, visible /36 |
+| --- | ---: | ---: | ---: | ---: |
+| Terminal reward and fixed clear | 0 | 5 | 0 | 0 |
+| TD and fixed clear | 6 | 6 | 0 | 0 |
+| TD and fixed hold | 0 | 0 | 0 | 0 |
+| TD and learned release | 12 | 2 | 3 | 0 |
+
+No five-move training condition won for both goals from a matched frozen state. Mixed starts gave 287–756 successful exploratory training episodes per run, compared with 0–160 from the standard start. The extra successes mainly taught behavior that failed to transfer to the five-move probe. In the brief-cue learned-release arm, two seeds scored 6/12 from the ordinary start, and the paired probe showed each was following a route to one goal.
+
+With ten moves allowed during standard-start practice, TD plus learned release scored **24/36** on the ordinary visible-cue five-move frozen panels and **7/36** with a brief cue. The corresponding terminal-reward scores were 1/36 and 0/36, and fixed-clear TD scored 0/36 in both. Seeds 17 and 29 with learned release and visible cues completed both goals from each of the 12 matched frozen states. The brief-cue runs completed zero matched pairs. On seed 17, the ordinary visible panel scored 7/12 despite perfect paired probes, indicating sensitivity to the difference between continuous play and probes that start from the same snapshot.
+
+```sh
+python3 -m experiments.memory_gate_followup detour --seeds 17 29 59 61 67 --trials 2048 --training-steps 10 --conditions td learned
+python3 -m experiments.memory_gate_followup detour --seeds 17 29 --trials 2048 --training-steps 10 --conditions learned --cues visible
+python3 -m experiments.memory_gate_followup transfer --seeds 17 29 47 --trials 2048
+```
+
+The replicated visible-cue route result held on two of three fresh seeds, 61 and 67. Across all six, four learned-release brains completed both goals from every matched frozen state under visible cues, compared with zero fixed-clear TD brains. Silencing the release output dropped paired success from 12/12 to 0/12 on seeds 17, 29 and 61, while seed 67 remained at 12/12. The brief-cue condition yielded zero both-goal successes on the three fresh seeds too.
+
+The transfer study split each 2,048-episode visible-trained brain into matched copies with another 2,048 episodes of either visible-cue or brief-cue practice. It compared fixed-clear TD, learned release, and learned release with refresh on seeds 17, 29 and 47. None of the nine original brains or 18 continued-practice copies completed both goals with a brief cue. Seed 29's learned-release brain held both visible routes through either continuation. Seed 17 lost that behavior in both continuations. The refresh variant on seed 29 acquired both visible routes after its brief-cue continuation and still needed visible cues in the probes.
+
+In representative brief-cue traces from seeds 17 and 29, the visible-trained gate fired release on the first or second movement and the initial cue cell was silent by the next decision. Silencing release under brief cues did not recover both routes on either seed. Global release can help navigation with current observations and can also clear a cue the learner still needs. These experiments establish learned keep and release in paired report, action-driven refresh, and a causal benefit for some visible-cue routes. The general ability to retain a goal while replacing other held observations is still open.
+
+#### Independent release of active working memories
+
+`memory_release_scope="local"` with learned release creates a separate keep/release competition for each sensory hold pair as it grows. A hold cell must be firing for its gate to compete alongside the motors. At most 12 coactive sensory relays can form input contacts to each pair during learning. The usual reward eligibility rule teaches these contacts. The release branch inhibits only its own excitatory and inhibitory hold cells. Optional keep refresh also acts on that pair. The circuit receives spikes and reward feedback without slot names, task rules or a command to erase internal state. `local_gate_noise="gumbel"` gives the local competition an exploration distribution without the bounded noise cutoff. Frozen evaluation disables exploration and contact growth.
+
+```sh
+python3 -m experiments.selective_memory_gate --trials 1536 --revision-trials 1024
+python3 -m experiments.selective_memory_gate --trials 1536 --warmup-trials 512 --revision-trials 1024
+python3 -m experiments.selective_memory_gate --seeds 71 73 79 83 89 97 --trials 1536 --conditions global local-gumbel
+python3 -m experiments.selective_memory_gate --seeds 71 73 79 83 89 97 --trials 1536 --warmup-trials 512 --conditions global local-gumbel
+python3 -m experiments.selective_memory_gate --trials 1536 --hold-out-pair --conditions global local-gumbel
+```
+
+The environment presents one card in each of two slots and a sensory signal indicating which slot is being emptied. After making a move, the learner reports the color of the card that remains. Trials balance both slot instructions and the four color pairs. All conditions use the same 16-tick hold window. Ordinary quiet time separates trials. Frozen probes use delays 2, 4 and 7, while training uses 1–3. A selective trial starts with both cues firing, then the emptied slot's cue falls silent while the other stays active. The paired probe changes only the empty-slot signal on matching copies. A pair counts only if the learner moves, clears the requested cue, keeps the other, and gives the correct report under both signals.
+
+| Original six seeds | Reports /144 | Selective trials /144 | Correct and selective under both signals /72 |
+| --- | ---: | ---: | ---: |
+| Fixed hold | 111 | 0 | 0 |
+| Global learned release | 105 | 0 | 0 |
+| Local release, bounded noise | 107 | 63 | 9 |
+| Local release, Gumbel noise | 98 | 93 | 27 |
+| Fixed hold, single-card warm-up | 84 | 0 | 0 |
+| Global release, single-card warm-up | 105 | 0 | 0 |
+| Local release, bounded noise, warm-up | 112 | 105 | 27 |
+| Local release, Gumbel noise, warm-up | 116 | 126 | 41 |
+
+Warm-up replaces 512 of the 1,536 discard trials with delayed single-card reports. All warmed brains reached 12/12 frozen single-card reports before discard practice. With Gumbel noise and no warm-up, original seeds 59 and 61 passed all 12 paired probes. None of the six fresh seeds passed every probe without warm-up, and they produced only 3/72 joint successes. Warm-up raised fresh joint successes to 18/72, including 12/12 on seed 79. Silencing the local release output dropped those 18 to zero. Fresh report-only totals were 105/144 for warmed local release and 95/144 for warmed global release. The no-warm-up totals were 71/144 and 108/144 respectively. The strongest result depends on the training schedule and remains seed-dependent.
+
+Holding out one opposite-color pair during discard practice left both individual card channels familiar. Neither the global control nor the Gumbel local condition passed a held-out probe with correct selective behavior under both signals across the six tested seeds. This experiment therefore establishes flexible gating for some trained combinations, with compositional generalization still open.
+
+**Replacement.** After discard practice without warm-up, a 1,024-trial phase places a new card in the emptied slot. In the paired probe the replacement always differs from the previous card, and matching frozen copies are asked to report each slot. Gumbel local release answered both queries correctly in 63/144 paired probes, compared with 51/144 for fixed hold and 57/144 for global release. The expected memory state, with the retained and new cards firing and the superseded card silent, occurred in 60/144 Gumbel probes. In 30/144, both that state and both correct answers occurred. Neither control produced the expected hold state. Silencing local release reduced the 30 joint successes to zero and report-only success from 63 to 51. This verifies revision in a subset of trials and leaves reliable revision across cues and seeds open.
+
+**Detour.** The matched comparison used TD, a 32-tick hold and 2,048 episodes at ten moves per training episode. Frozen episodes still allow five moves. Training sets were either always visible or always brief. The paired visible column counts a seed only when it reached both goals from every matched frozen start. Direct brief-cue practice yielded no both-goal successes under any condition, despite several single-route policies.
+
+```sh
+python3 -m experiments.memory_gate_followup detour --seeds 17 29 47 --trials 2048 --training-steps 10 --conditions learned local local-gumbel local-gumbel-refresh
+python3 -m experiments.memory_gate_followup detour --seeds 17 59 61 67 --trials 2048 --training-steps 10 --conditions local-gumbel --cues visible
+```
+
+| TD condition | Ordinary visible-cue wins /36 | Ordinary brief-cue wins /36 | Both routes after visible-cue practice /3 |
+| --- | ---: | ---: | ---: |
+| Global release | 24 | 7 | 2 |
+| Local release, bounded noise | 6 | 18 | 1 |
+| Local release, Gumbel noise | 12 | 17 | 1 |
+| Local release, Gumbel noise and refresh | 23 | 11 | 2 |
+
+After visible-cue practice, the Gumbel local brain on seed 17 also reached both goals in **12/12 matched frozen pairs with brief cues**. In its left-goal trace, it kept the goal hold active on all five moves and fired other release branches during the first four. In the right-goal trace the goal hold cleared after the first move and the brain still completed the route. Silencing the initial goal's hold-cell outputs made both cues lead right. Silencing all local release outputs made both routes fail. These controls show that the learned circuit used retained goal activity for the left route and depended on local release to complete the paired probe.
+
+None of the three fresh seeds replicated both brief-cue routes. Seeds 59 and 61 acquired both routes with the cue visible and failed the matched brief-cue probe. On the positive seed, ordinary brief-cue evaluation scored 6/12, all on the left. Adding 4, 16 or 36 quiet ticks between episodes gave 7/12 each time, with one left win and six right wins. Every condition used the same five-move budget and advanced time through the ordinary interface. The matched result supports cue-dependent behavior in the training snapshot and leaves reliable continuous navigation open.
+
 ### Dungeon: temporal-difference learning and novelty
 
 **Question.** Can the brain find the torch and win the dungeon? Winning from

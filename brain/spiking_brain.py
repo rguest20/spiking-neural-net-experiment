@@ -51,7 +51,9 @@ class SpikingBrain(CooperativeBrain):
                  memory_action_reset: bool | None = None, reward_td: bool = False,
                  td_discount: float = 1.0, novelty_gain: float = 0.0, novelty_value: bool = True,
                  frustration_gain: float = 0.0, frustration_decay: float = 0.95,
-                 frustration_mode: str = "suppress", **options):
+                 frustration_mode: str = "suppress", learned_memory_release: bool = False,
+                 memory_keep_refresh: bool = False, memory_release_scope: str = "global",
+                 local_gate_noise: str = "bounded", **options):
         if not menus or any(not menu or len(set(menu)) != len(menu) for menu in menus):
             raise ValueError("menus must be nonempty and contain distinct actions")
         if len(set(menus)) != len(menus):
@@ -65,6 +67,22 @@ class SpikingBrain(CooperativeBrain):
         if (not isinstance(systems, tuple) or any(system not in SYSTEMS for system in systems)
                 or len(set(systems)) != len(systems)):
             raise ValueError(f"systems must be a tuple of distinct names from {SYSTEMS}")
+        if not isinstance(learned_memory_release, bool):
+            raise ValueError("learned_memory_release must be a boolean")
+        if memory_release_scope not in ("global", "local"):
+            raise ValueError("memory_release_scope must be 'global' or 'local'")
+        if memory_release_scope == "local" and not learned_memory_release:
+            raise ValueError("local release requires a learned release gate")
+        if local_gate_noise not in ("bounded", "gumbel"):
+            raise ValueError("local_gate_noise must be 'bounded' or 'gumbel'")
+        if local_gate_noise != "bounded" and memory_release_scope != "local":
+            raise ValueError("local_gate_noise requires local release")
+        if not isinstance(memory_keep_refresh, bool) or (memory_keep_refresh and not learned_memory_release):
+            raise ValueError("memory_keep_refresh requires a learned release gate")
+        if learned_memory_release:
+            if memory_action_reset is not None and memory_action_reset is not False:
+                raise ValueError("learned release replaces fixed memory action reset")
+            memory_action_reset = False
         # Options left as None take the integrated value when neural reward is
         # present and are off otherwise; explicit values always win.
         integrated = {"inhibitory_readout": inhibitory_readout, "conjunctions": conjunctions,
@@ -160,8 +178,14 @@ class SpikingBrain(CooperativeBrain):
             raise ValueError("memory_action_reset must be a boolean")
         if sensory_memory and "reward" not in systems:
             raise ValueError("sensory memory readout learns through the neural reward system")
+        if learned_memory_release and not sensory_memory:
+            raise ValueError("learned release requires sensory memory")
         self.sensory_memory = sensory_memory
         self.memory_action_reset = memory_action_reset
+        self.learned_memory_release = learned_memory_release
+        self.memory_release_scope = memory_release_scope
+        self.local_gate_noise = local_gate_noise
+        self.memory_keep_refresh = memory_keep_refresh
         self._memory_cells: list[Position] = []
         if not isinstance(reward_td, bool):
             raise ValueError("reward_td must be a boolean")
@@ -246,7 +270,10 @@ class SpikingBrain(CooperativeBrain):
                                      reward_td=self.reward_td, reward_td_discount=self.td_discount,
                                      reward_frustration_gain=self.frustration_gain,
                                      reward_frustration_decay=self.frustration_decay,
-                                     reward_frustration_suppression=self.frustration_mode == "suppress")
+                                     reward_frustration_suppression=self.frustration_mode == "suppress",
+                                     learned_memory_release=(self.learned_memory_release
+                                                             and self.memory_release_scope == "global"),
+                                     local_gate_noise=self.local_gate_noise)
         if self.associative:
             return AssociativeLattice(nodes={}, context_mode=context_mode)
         return super()._make_lattice(context_mode)
@@ -553,6 +580,9 @@ class SpikingBrain(CooperativeBrain):
             if (not key and self.bias_credit and isinstance(self.lattice, DevelopingLattice)
                     and self.lattice.reward_system is not None):
                 self.lattice.reward_system.register_actor_source(relay_position)
+            if (isinstance(self.lattice, DevelopingLattice) and self.lattice.memory_gate
+                    and (key or self.bias_credit)):
+                self._connect_memory_gate_input(relay)
             if self.associative and key:
                 if isinstance(self.lattice, AssociativeLattice) and self.lattice.evidence is not None:
                     relay.evidence = self.lattice.evidence
@@ -610,7 +640,11 @@ class SpikingBrain(CooperativeBrain):
 
     def _grow_memory(self, sensor, column, motors):
         """Persistent cells loaded only by this channel's own sensor."""
-        cells = [((-9, column), MemoryCell((), refractory_ticks=0, hold_ticks=self.sensory_memory))]
+        memory = (-9, column)
+        gate = self.lattice.memory_gate
+        if self.memory_release_scope == "local":
+            gate = self.lattice.register_local_memory_gate(memory)
+        cells = [(memory, MemoryCell((), refractory_ticks=0, hold_ticks=self.sensory_memory))]
         if self.inhibitory_readout:
             cells.append(((-10, column), InhibitoryMemoryCell((), inhibitory=True, refractory_ticks=0,
                                                               hold_ticks=self.sensory_memory)))
@@ -625,7 +659,25 @@ class SpikingBrain(CooperativeBrain):
                 self.lattice.reward_system.register_actor_source(position)
             else:
                 self.lattice.reward_system.register_source(position)
+                if self.lattice.memory_gate:
+                    self._connect_memory_gate_input(cell)
+            if gate:
+                keep_position, release_position = gate
+                release = self.lattice.nodes[release_position]
+                release.neighbours += (position,)
+                # Net inhibition through the release pathway, on the same tick as fixed clearing.
+                release.forge_link(position, -2.0, plastic=False)
+                if self.memory_keep_refresh:
+                    keep = self.lattice.nodes[keep_position]
+                    keep.neighbours += (position,)
+                    # Refresh requires both the keep spike and the memory cell's own recurrence.
+                    keep.forge_link(position, 0.7, plastic=False)
             self._memory_cells.append(position)
+
+    def _connect_memory_gate_input(self, relay: CreditRelay):
+        for gate in self.lattice.memory_gate:
+            relay.neighbours += (gate,)
+            relay.forge_link(gate, 0.12)
 
     def _connect_memory_motors(self, position, motors):
         cell = self.lattice.nodes[position]
