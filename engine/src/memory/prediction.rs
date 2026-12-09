@@ -1,11 +1,147 @@
 //! Efference copy, temporal association and spontaneous replay (`PredictionCircuit`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::lattice::{Edge, Lattice};
 use crate::node::{Id, Kind, Node, Result};
-use crate::pymath::ppow;
-use crate::rng::PyRandom;
+use crate::math::pymath::ppow;
+use crate::math::rng::PyRandom;
+
+/// Starting squared-error estimate for a feature cell that has not yet been predicted.
+pub const INITIAL_ERROR_VAR: f64 = 0.1;
+/// EMA rate of each feature cell's squared prediction error.
+pub const ERROR_VAR_RATE: f64 = 0.05;
+/// Forward weights below this are pruned.
+const PRUNE: f64 = 1e-4;
+/// Targets predicted above this are corrected even when absent from the next observation.
+const PREDICTED_FLOOR: f64 = 0.01;
+/// Transitions at which a conjunction counts as half-experienced for reliability.
+const EXPERIENCE_HALF: f64 = 8.0;
+
+/// Non-transmitting, action-conditioned forward model. A motor's efference copy gates the
+/// active fast feature cells (coincidence of feature `i` and efference `m`), and each
+/// conjunction `(i, m)` learns which feature cells follow; their drives sum. When no active
+/// conjunction has been experienced, the efference copy's marginal prediction is used.
+/// Each feature cell also keeps a running estimate of its own squared prediction error,
+/// whose inverse sets its precision.
+/// Nothing here drives spikes during ordinary ticks; only the covert rollout reads it.
+#[derive(Clone, Default)]
+pub struct ForwardModel {
+    pub rate: f64,
+    /// (pre-action feature cell, efference cell) -> next feature cell -> weight.
+    pub conjunctive: BTreeMap<(Id, Id), BTreeMap<Id, f64>>,
+    /// Efference cell -> next feature cell -> weight, ignoring the current state.
+    pub marginal: BTreeMap<Id, BTreeMap<Id, f64>>,
+    /// Running mean squared prediction error per feature cell.
+    pub error_var: BTreeMap<Id, f64>,
+    /// Fast feature cells driven by the most recent observation.
+    pub current_features: Vec<Id>,
+    /// Pre-action features and efference cell of the last learning decision.
+    pub prev_features: Vec<Id>,
+    pub prev_efference: Option<Id>,
+    pub updates: i64,
+    /// Learned transitions per (pre-action feature cell, efference cell) conjunction.
+    pub visits: BTreeMap<(Id, Id), u32>,
+}
+
+impl ForwardModel {
+    /// Predictability of a feature cell, from its own prediction-error history.
+    pub fn precision(&self, feature: Id) -> f64 {
+        1.0 / (1.0 + 8.0 * self.error_var.get(&feature).copied().unwrap_or(INITIAL_ERROR_VAR))
+    }
+
+    /// Summed conjunctive drive onto each next feature cell, bounded to [0, 1]. When none
+    /// of the active (feature, efference) conjunctions has been experienced, the efference
+    /// copy's marginal prediction is used instead.
+    pub fn predict(&self, features: &[Id], efference: Id) -> BTreeMap<Id, f64> {
+        let known: Vec<&BTreeMap<Id, f64>> = features.iter()
+            .filter_map(|&feature| self.conjunctive.get(&(feature, efference)))
+            .collect();
+        if known.is_empty() {
+            return self.marginal.get(&efference).cloned().unwrap_or_default();
+        }
+        let mut drive: BTreeMap<Id, f64> = BTreeMap::new();
+        for weights in known {
+            for (&target, &weight) in weights {
+                *drive.entry(target).or_insert(0.0) += weight;
+            }
+        }
+        drive.values_mut().for_each(|value| *value = value.clamp(0.0, 1.0));
+        drive
+    }
+
+    fn adjust(weights: &mut BTreeMap<Id, f64>, target: Id, delta: f64) -> bool {
+        let before = weights.get(&target).copied().unwrap_or(0.0);
+        let after = (before + delta).clamp(0.0, 1.0);
+        if after < PRUNE {
+            weights.remove(&target);
+        } else {
+            weights.insert(target, after);
+        }
+        after != before
+    }
+
+    /// Local delta rule on the conjunctions active before the action and on the
+    /// efference copy's marginal prediction; updates each target's error variance.
+    fn learn(&mut self, features: &[Id], efference: Id, actual: &BTreeSet<Id>) {
+        let rate = self.rate;
+        let marginal = self.marginal.get(&efference).cloned().unwrap_or_default();
+        if !features.is_empty() {
+            let predicted = self.predict(features, efference);
+            let targets: BTreeSet<Id> = actual.iter().copied()
+                .chain(predicted.iter().filter(|(_, &y)| y > PREDICTED_FLOOR).map(|(&j, _)| j))
+                .collect();
+            for &feature in features {
+                self.conjunctive.entry((feature, efference)).or_default();
+                let visits = self.visits.entry((feature, efference)).or_insert(0);
+                *visits = visits.saturating_add(1);
+            }
+            for target in targets {
+                let error = actual.contains(&target) as i32 as f64 - predicted.get(&target).copied().unwrap_or(0.0);
+                let variance = self.error_var.entry(target).or_insert(INITIAL_ERROR_VAR);
+                *variance += ERROR_VAR_RATE * (error * error - *variance);
+                for &feature in features {
+                    let weights = self.conjunctive.get_mut(&(feature, efference)).unwrap();
+                    self.updates += Self::adjust(weights, target, rate * error) as i64;
+                }
+            }
+        }
+        let targets: BTreeSet<Id> = actual.iter().copied()
+            .chain(marginal.iter().filter(|(_, &y)| y > PREDICTED_FLOOR).map(|(&j, _)| j))
+            .collect();
+        let weights = self.marginal.entry(efference).or_default();
+        for target in targets {
+            let error = actual.contains(&target) as i32 as f64 - marginal.get(&target).copied().unwrap_or(0.0);
+            Self::adjust(weights, target, rate * error);
+        }
+    }
+
+    /// How far the conjunctive prediction for `efference` from `features` can be trusted:
+    /// the predicted-activation-weighted mean precision of the predicted features, scaled
+    /// by the mean experience n / (n + 8) of the active conjunctions. Zero when no active
+    /// conjunction has learned a transition; the motor-only marginal fallback never counts.
+    pub fn reliability(&self, features: &[Id], efference: Id) -> f64 {
+        if features.is_empty() {
+            return 0.0;
+        }
+        let experience = features.iter().map(|&feature| {
+            let visits = self.visits.get(&(feature, efference)).copied().unwrap_or(0) as f64;
+            visits / (visits + EXPERIENCE_HALF)
+        }).sum::<f64>() / features.len() as f64;
+        if experience == 0.0 {
+            return 0.0;
+        }
+        let (mass, weighted) = self.predict(features, efference).iter()
+            .fold((0.0, 0.0), |(mass, weighted), (&target, &y)| (mass + y, weighted + y * self.precision(target)));
+        if mass <= 0.0 { 0.0 } else { experience * weighted / mass }
+    }
+
+    /// Drop a pending transition so it is never paired with a later observation.
+    pub fn clear_pending(&mut self) {
+        self.prev_features.clear();
+        self.prev_efference = None;
+    }
+}
 
 #[derive(Clone)]
 pub struct PredictionCircuit {
@@ -27,6 +163,7 @@ pub struct PredictionCircuit {
     pub replay_ticks: i64,
     pub replayed_edges: i64,
     pub temporal_updates: i64,
+    pub forward: Option<ForwardModel>,
 }
 
 impl PredictionCircuit {
@@ -48,6 +185,56 @@ impl PredictionCircuit {
             replay_ticks: 0,
             replayed_edges: 0,
             temporal_updates: 0,
+            forward: None,
+        }
+    }
+
+    /// Enable action-conditioned forward synapses (requires efference copies).
+    pub fn enable_forward_model(&mut self, rate: f64) {
+        self.forward = Some(ForwardModel { rate, ..ForwardModel::default() });
+    }
+
+    /// Fast feature cells copying the given sensory relays.
+    pub fn features_for_relays(&self, relays: &[Id]) -> Vec<Id> {
+        let mut features: Vec<Id> = relays.iter().filter_map(|&r| self.feature_node(r)).collect();
+        features.sort_unstable();
+        features.dedup();
+        features
+    }
+
+    /// Predicted next activation of every feature cell (in `feature_nodes` order) if
+    /// `efference` fired with the given active features. Read-only.
+    pub fn predict_next_features(&self, features: &[Id], efference: Id) -> Vec<f64> {
+        let Some(model) = &self.forward else { return vec![0.0; self.feature_nodes.len()] };
+        let drive = model.predict(features, efference);
+        self.feature_nodes.iter().map(|(_, f)| drive.get(f).copied().unwrap_or(0.0)).collect()
+    }
+
+    /// Present the observed feature cells. When a learning decision is pending, apply the
+    /// local delta rule to the conjunctions of its pre-action features and efference cell.
+    pub fn observe_features(&mut self, features: Vec<Id>, learn: bool) {
+        let Some(model) = self.forward.as_mut() else { return };
+        if let (true, Some(efference)) = (learn, model.prev_efference) {
+            let actual: BTreeSet<Id> = features.iter().copied().collect();
+            let previous = std::mem::take(&mut model.prev_features);
+            model.learn(&previous, efference, &actual);
+        }
+        model.clear_pending();
+        model.current_features = features;
+    }
+
+    pub fn clear_forward_pending(&mut self) {
+        if let Some(model) = self.forward.as_mut() {
+            model.clear_pending();
+        }
+    }
+
+    /// Snapshot the pre-action state and efference cell of a learning decision.
+    pub fn record_decision(&mut self, motor: Option<Id>) {
+        let efference = motor.and_then(|m| self.motor_nodes.get(&m).copied());
+        if let Some(model) = self.forward.as_mut() {
+            model.prev_features = model.current_features.clone();
+            model.prev_efference = efference;
         }
     }
 

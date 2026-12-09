@@ -42,13 +42,14 @@ def structure(brain):
     state = research.state
     sensory = {position for copies in state.receptor_copies.values() for position in copies}
     motors = {position for menu in brain.menus for position in research.motors(menu)}
+    fixed_monitors = set(state.conflict_cells)
     referenced = {target for _, node in nodes
                   for target in (*node.neighbours, *node.links)}
     relays = [node for _, node in nodes if node.kind in RELAY_KINDS]
     # Even a disconnected cell may retain local knowledge; this is only an
     # upper bound on deletions, not a pruning authorization.
     isolated = sum(
-        position not in sensory | motors | referenced
+        position not in sensory | motors | fixed_monitors | referenced
         and not node.neighbours and not node.links
         for position, node in nodes
     )

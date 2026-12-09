@@ -1,0 +1,26 @@
+# Integrated default: winner of the 12-seed generalization tournament
+# (bio64_brake_jitter, EXPERIMENTS.md). biological_64 plus the synaptic
+# failed-action brake and failure jitter; identical to dungeon_brake_3_5.
+# The previous default is integrated_previous.
+associative = true
+systems = ["short-term", "reward", "replay", "prediction"]
+predictive_associations = true
+inhibitory_readout = true
+conjunctions = true
+reward_attention = true
+reward_fast_gain = 10.0
+conjunction_fast_consolidation = 0.1
+sensory_memory = 12
+memory_action_reset = true
+
+synaptic_inertia = 64.0
+synaptic_asymmetry = false
+competence_gated_inertia = true
+temporal_context = true
+uncertainty_pause = true
+context_gated_plasticity = true
+event_uncertainty = true
+
+failed_action_brake = 3.5
+failed_action_decay = 0.90
+failure_jitter_gain = 0.35

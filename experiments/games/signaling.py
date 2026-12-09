@@ -29,10 +29,12 @@ def frozen_shared(brain: RustSpikingBrain, mapping: dict[str, str], seed: int,
 
 
 def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None,
-                trials: int = 144) -> dict:
+                trials: int = 144, sleep_every: int = 12) -> dict:
     """Learn a partner convention from visible lights and observed food outcomes."""
     if trials < 1:
         raise ValueError("trials must be positive")
+    if isinstance(sleep_every, bool) or not isinstance(sleep_every, int) or sleep_every < 0:
+        raise ValueError("sleep_every must be a nonnegative integer")
     world = random.Random(seed)
     mapping = dict(zip(world.sample(CHIRPS, 3), (*LIGHTS, "none"), strict=True))
     first_mapping = mapping.copy()
@@ -59,7 +61,7 @@ def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None
             if trace and index < 6:
                 events.append(f"Phase {phase + 1}: {light} -> {chirp or 'quiet'} -> "
                               f"{'food' if success else 'nothing'}")
-            if (index + 1) % 12 == 0:
+            if sleep_every and (index + 1) % sleep_every == 0:
                 brain.sleep()
         training.append({"food": hits, "quiet": quiet, "trials": trials})
         reports.append(frozen_shared(brain, mapping, seed + 3000))

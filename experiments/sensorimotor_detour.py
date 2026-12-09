@@ -42,14 +42,26 @@ class Detour:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--episodes", type=int, default=6000, help="training episodes per seed")
+    parser.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
+
+    from brain.options import add_config_arguments, config_selections
+    from .game_retention import CONDITIONS
+    from .knowledge_stability import FULL
+    from .shared_detour import run
+
+    add_config_arguments(parser, CONDITIONS)
     args = parser.parse_args()
     if args.episodes < 1:
         parser.error("episodes must be positive")
+    # Without a selection, keep the legacy aversive baseline/recurrent comparison.
+    selections = None
+    if args.config or args.conditions or args.override:
+        selections = [(label, {"systems": FULL, **options}) for label, options in config_selections(
+            parser, args, CONDITIONS, (), {"full-biological-64": "biological_64",
+                                          "d2-nogo-brake-3.5": "dungeon_brake_3_5"})]
 
-    from .shared_detour import run
-
-    for seed in SEEDS:
-        print(json.dumps(run(seed, args.episodes)), flush=True)
+    for seed in args.seeds:
+        print(json.dumps(run(seed, args.episodes, selections)), flush=True)
 
 
 if __name__ == "__main__":

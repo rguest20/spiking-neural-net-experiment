@@ -58,7 +58,7 @@ class AssociativeMemoryControlTests(unittest.TestCase):
         initial = new_brain(17)
         initial_nodes = set(initial.research.nodes)
         initial_receptors = receptors(initial)
-        self.assertEqual(len(initial_nodes), 4)
+        self.assertEqual(len(initial_nodes), 5)  # includes one fixed conflict monitor
         self.assertEqual(initial_receptors, {(MENU, ())})
         self.assertEqual(channel_counts(initial), {"singletons": 0, "pairs": 0, "total": 1})
         familiarization = familiarize(initial)

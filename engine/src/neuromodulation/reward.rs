@@ -4,8 +4,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::lattice::{Edge, Lattice};
 use crate::node::{err, Id, Kind, Node, Result, SensoryPattern, SynKind, Synapse, LABILE_LIMIT};
-use crate::ordmap::OrdMap;
-use crate::pymath::{pmax, pmin, ppow, psum};
+use crate::math::ordmap::OrdMap;
+use crate::math::pymath::{pmax, pmin, ppow, psum};
+
+const FAILURE_BRAKE_LIMIT: f64 = 4.0;
 
 const SYNAPTIC_CAPTURE_THRESHOLD: f64 = 0.5;
 const SYNAPTIC_SURPRISE_THRESHOLD: f64 = 0.5;
@@ -29,11 +31,16 @@ pub struct RewardOptions {
     pub reconsolidate: bool,
     /// Scale reward updates down as a contact's slowly consolidated component grows.
     pub synaptic_inertia: f64,
+    pub competence_gated_inertia: bool,
     /// Use separate potentiation and depression dynamics with activity-dependent release.
     pub synaptic_asymmetry: bool,
     pub synaptic_soft_bounds: bool,
     pub synaptic_error_release: bool,
     pub uncertainty_pause: bool,
+    pub event_uncertainty: bool,
+    pub context_gated_plasticity: bool,
+    /// Keep established motor strength from being contradicted in a mismatched temporal context.
+    pub context_protected_contradiction: bool,
     pub alarm_gain: f64,
     pub fast_gain: f64,
     pub fast_volatility: bool,
@@ -59,10 +66,15 @@ pub struct RewardSystem {
     pub tag_capture: f64,
     pub reconsolidate: bool,
     pub synaptic_inertia: f64,
+    pub competence_gated_inertia: bool,
     pub synaptic_asymmetry: bool,
     pub synaptic_soft_bounds: bool,
     pub synaptic_error_release: bool,
     pub uncertainty_pause: bool,
+    pub event_uncertainty: bool,
+    pub context_gated_plasticity: bool,
+    pub context_protected_contradiction: bool,
+    pub global_competence: f64,
     pub stable_writes_paused: bool,
     pub paused_outcomes: u64,
     sensory_pattern: SensoryPattern,
@@ -72,6 +84,7 @@ pub struct RewardSystem {
     pub alarm: f64,
     pub fast_gain: f64,
     pub fast_decay: f64,
+    pub failure_fast_decay: Option<f64>,
     pub fast_volatility: bool,
     pub attention: bool,
     pub outcome_stats: HashMap<Edge, (f64, f64)>,
@@ -97,6 +110,7 @@ pub struct RewardSystem {
     pub frustration: HashMap<Edge, (f64, i64)>,
     pub last_shortfall: f64,
     pub fast_links: OrdMap<Edge, i64>,
+    pub braked_links: OrdMap<Edge, i64>,
     pub surprise_fast: f64,
     pub surprise_slow: f64,
     pub prediction_decay: f64,
@@ -128,10 +142,15 @@ impl RewardSystem {
             tag_capture: options.tag_capture,
             reconsolidate: options.reconsolidate,
             synaptic_inertia: options.synaptic_inertia,
+            competence_gated_inertia: options.competence_gated_inertia,
             synaptic_asymmetry: options.synaptic_asymmetry,
             synaptic_soft_bounds: options.synaptic_soft_bounds,
             synaptic_error_release: options.synaptic_error_release,
             uncertainty_pause: options.uncertainty_pause,
+            event_uncertainty: options.event_uncertainty,
+            context_gated_plasticity: options.context_gated_plasticity,
+            context_protected_contradiction: options.context_protected_contradiction,
+            global_competence: 0.0,
             stable_writes_paused: false,
             paused_outcomes: 0,
             sensory_pattern: SensoryPattern::default(),
@@ -141,6 +160,7 @@ impl RewardSystem {
             alarm: 0.0,
             fast_gain: options.fast_gain,
             fast_decay: 0.99,
+            failure_fast_decay: None,
             fast_volatility: options.fast_volatility,
             attention: options.attention,
             outcome_stats: HashMap::new(),
@@ -163,6 +183,7 @@ impl RewardSystem {
             frustration: HashMap::new(),
             last_shortfall: 0.0,
             fast_links: OrdMap::new(),
+            braked_links: OrdMap::new(),
             surprise_fast: 0.0,
             surprise_slow: 0.0,
             prediction_decay: 0.8,
@@ -249,6 +270,7 @@ impl RewardSystem {
             }
         }
         self.fast_links.clear();
+        self.clear_failure_brakes(lattice);
     }
 
     /// End the current decision chain without crediting it.
@@ -295,6 +317,7 @@ impl RewardSystem {
         }
         for &(source, target) in edges {
             self.eligibility.remove(&(source, target));
+            self.braked_links.remove(&(source, target));
             lattice.reward_dirty.remove(&(source, target));
             if lattice.alive(source) {
                 lattice.nodes[source].association_dirty.retain(|&t| t != target);
@@ -374,6 +397,9 @@ impl RewardSystem {
         }
         self.tick = tick;
         self.learning = learning;
+        if !self.braked_links.is_empty() {
+            self.decay_failure_brakes(lattice, tick);
+        }
         if !learning {
             return Ok(());
         }
@@ -440,6 +466,58 @@ impl RewardSystem {
             link.fast -= moved;
             link.refresh_weight();
             lattice.reward_dirty.insert((source, target));
+        }
+    }
+
+    /// Distribute depression across the plastic contacts active for the last motor.
+    pub fn update_failure_brake(&mut self, lattice: &mut Lattice, sources: &[Id],
+                                motor: Id, depression: Option<f64>) {
+        if !self.motors.contains(&motor) {
+            return;
+        }
+        let contacts: Vec<_> = sources.iter().copied()
+            .filter(|&source| lattice.alive(source) &&
+                lattice.nodes[source].link(motor).is_some_and(|link| link.plastic && link.is_replay()))
+            .collect();
+        let share = depression.map(|total| total / contacts.len().max(1) as f64);
+        for source in contacts {
+            let link = lattice.nodes[source].link_mut(motor).unwrap();
+            let edge = (source, motor);
+            if let Some(share) = share {
+                link.failure_brake = (link.failure_brake + share).min(FAILURE_BRAKE_LIMIT);
+                self.braked_links.insert(edge, self.tick);
+            } else {
+                link.failure_brake = 0.0;
+                self.braked_links.remove(&edge);
+            }
+        }
+    }
+
+    pub fn clear_failure_brakes(&mut self, lattice: &mut Lattice) {
+        for ((source, motor), _) in self.braked_links.iter() {
+            if let Some(link) = lattice.nodes[source].link_mut(motor) {
+                link.failure_brake = 0.0;
+            }
+        }
+        self.braked_links.clear();
+    }
+
+    fn decay_failure_brakes(&mut self, lattice: &mut Lattice, tick: i64) {
+        let decay = self.failure_fast_decay.unwrap_or(self.fast_decay);
+        for (edge, last) in self.braked_links.items() {
+            let (source, motor) = edge;
+            let link = if lattice.alive(source) { lattice.nodes[source].link_mut(motor) } else { None };
+            let Some(link) = link else {
+                self.braked_links.remove(&edge);
+                continue;
+            };
+            link.failure_brake *= ppow(decay, (tick - last) as f64);
+            if link.failure_brake < 1e-4 {
+                link.failure_brake = 0.0;
+                self.braked_links.remove(&edge);
+            } else {
+                self.braked_links.insert(edge, tick);
+            }
         }
     }
 
@@ -526,6 +604,9 @@ impl RewardSystem {
         let node = &mut lattice.nodes[source];
         let link = &mut node.links[index];
         let mut change = if link.kind == SynKind::Inhibitory { -change } else { change };
+        if self.context_gated_plasticity && self.motors.contains(&target) {
+            change *= stable_gain;
+        }
         if self.synaptic_soft_bounds {
             if !self.soft_update(link, change, eligibility, prediction_error, capture_reward, fast_gain) {
                 return false;
@@ -541,6 +622,9 @@ impl RewardSystem {
         }
         let before = (link.labile, link.stable, link.contradictions, link.weight);
         let stable = link.stable;
+        let protect_stable = self.context_protected_contradiction
+            && self.motors.contains(&target)
+            && stable_gain < CONSOLIDATION_CONTEXT_SIMILARITY;
         let surprising = self.synaptic_error_release
             && eligibility * prediction_error.abs() >= SYNAPTIC_SURPRISE_THRESHOLD;
         if self.synaptic_asymmetry {
@@ -556,7 +640,9 @@ impl RewardSystem {
                 change *= SYNAPTIC_LTP_GAIN;
             }
         } else {
-            change /= 1.0 + self.synaptic_inertia * stable;
+            let competence = self.global_competence.clamp(0.0, 1.0);
+            let evidence = if self.competence_gated_inertia { competence } else { 1.0 };
+            change /= 1.0 + self.synaptic_inertia * stable * evidence;
         }
         link.labile = pmin(LABILE_LIMIT, pmax(0.0, link.labile + change));
         if let Some(gain) = fast_gain {
@@ -566,10 +652,14 @@ impl RewardSystem {
         if self.synaptic_asymmetry && change < 0.0 && link.stable > link.labile {
             if surprising {
                 // A repeatedly surprising, actively tagged contact can reconsolidate.
-                link.contradict(0.15);
+                if !protect_stable {
+                    link.contradict(0.15);
+                }
             }
         } else if self.stable_writes_paused && change < 0.0 {
             // Keep transient learning active without modifying established strength.
+        } else if protect_stable && change < 0.0 && link.stable > link.labile {
+            // Mismatched context may update the labile trace but cannot erode stable motor strength.
         } else if !self.synaptic_asymmetry && change < 0.0 && link.stable > link.labile && self.reconsolidate {
             // A reactivated, contradicted memory becomes labile.
             link.stable = pmax(link.labile, link.stable + change * stable_gain);
@@ -650,7 +740,7 @@ impl RewardSystem {
             let change = gain * self.rate * error * polarity * value / pmax(1.0, totals[&target]);
             updates += self.change(lattice, source, target, change, value, error, reward) as i64;
         }
-        if self.attention && outcome.is_some() {
+        if outcome.is_some() {
             for &(edge, _) in &active {
                 if self.motors.contains(&edge.1) {
                     let (mean, square) = self.outcome_stats.get(&edge).copied().unwrap_or((0.0, 0.0));
@@ -721,6 +811,18 @@ impl RewardSystem {
         shortfall
     }
 
+    /// Advance the transient value comparison without synaptic reward updates.
+    pub fn observe_td_readonly(&mut self, lattice: &Lattice, sources: &[Id]) -> Option<f64> {
+        let (positive, negative) = self.value_of(lattice, sources);
+        let value = positive - negative;
+        let error = self.td_value.replace(value).map(|previous| self.td_discount * value - previous);
+        self.last_compared = error.is_some();
+        if let Some(error) = error {
+            self.last_td_error = error;
+        }
+        error
+    }
+
     pub fn bootstrap(&mut self, lattice: &mut Lattice, tick: i64, sources: &[Id], intrinsic: f64, intrinsic_value: bool, decision_edges: &[Edge]) -> Result<i64> {
         self.last_compared = false;
         if !self.td || !self.learning {
@@ -737,8 +839,9 @@ impl RewardSystem {
             let outcome = std::mem::take(&mut self.td_pending);
             self.last_td_error = intrinsic + outcome + target - previous;
             self.last_compared = true;
-            if self.uncertainty_pause {
+            if self.uncertainty_pause && !self.event_uncertainty {
                 self.observe_prediction_error(self.last_td_error);
+                self.update_pause();
             }
             updates += self.actor_error(lattice, self.last_td_error, tick, 1.0, None)?;
             let traces = self.td_traces.clone();
@@ -760,6 +863,9 @@ impl RewardSystem {
         let error = error.abs();
         self.surprise_fast += 0.2 * (error - self.surprise_fast);
         self.surprise_slow += 0.02 * (error - self.surprise_slow);
+    }
+
+    fn update_pause(&mut self) {
         if self.uncertainty_pause {
             let threshold = if self.stable_writes_paused { 0.05 } else { 0.15 };
             self.stable_writes_paused = self.volatility() > threshold;
@@ -806,6 +912,10 @@ impl RewardSystem {
             return Ok(0);
         }
         self.observe_prediction_error(self.last_prediction_error);
+        self.global_competence += 0.02 * (reward - self.global_competence);
+        if self.uncertainty_pause && self.event_uncertainty {
+            self.update_pause();
+        }
         let mut actor_gain = 1.0;
         if self.alarm_gain != 0.0 {
             self.alarm += 0.1 * (pmax(0.0, -self.last_prediction_error) - self.alarm);

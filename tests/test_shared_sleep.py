@@ -15,7 +15,7 @@ class SharedSleepTests(unittest.TestCase):
         self.assertEqual(result["before"]["examples"], 8)
         self.assertEqual(result["random"]["detail_queries"], 48)
         for condition in ("sleep", "wake_only", "shuffled_events"):
-            self.assertEqual(result["results"][condition]["nodes"], 407)
+            self.assertEqual(result["results"][condition]["nodes"], 409)  # two fixed monitors
             self.assertEqual(result["results"][condition]["after"]["examples"], 8)
             self.assertEqual(result["results"][condition]["after"]["detail_queries"], 48)
 
@@ -29,7 +29,7 @@ class SharedSleepTests(unittest.TestCase):
                 self.assertEqual(revised, "static" if event == "static"
                                  else shared_sleep.EVENTS[(index + 1) % len(shared_sleep.EVENTS)])
         for condition in result["results"].values():
-            self.assertEqual(condition["nodes"], 407)
+            self.assertEqual(condition["nodes"], 409)  # two fixed monitors
             self.assertEqual(condition["after_original"]["detail_correct"],
                              condition["after_reversal"]["detail_correct"])
 

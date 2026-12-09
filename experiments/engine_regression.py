@@ -27,13 +27,14 @@ from random import Random
 
 from brain import RustSpikingBrain
 from brain.diagnostics import snapshot
-from brain.options import SYSTEMS
+from brain.options import STABILITY_PREVIOUS, SYSTEMS
 
 MENUS = (("left", "right", "wait"), ("up", "down"))
 VOCABULARY = tuple(f"f{index}" for index in range(24))
 TRACES = Path(__file__).resolve().parent.parent / "tests" / "data" / "engine_traces.json.gz"
 
-# Representative configurations covering every ported subsystem.
+# Representative configurations covering every ported subsystem. The traces were recorded
+# before the stability stack became the reward-enabled default, so each config pins it off.
 CONFIGS = {
     "plain": {},
     "habituation-curiosity": {"plasticity": "combined", "curiosity": "progress", "exploration": "homeostatic"},
@@ -62,6 +63,7 @@ CONFIGS = {
     "reward-only": {"systems": ("reward",), "bias_credit": False, "inhibitory_readout": False,
                     "sensory_memory": 4, "memory_action_reset": False},
 }
+CONFIGS = {name: {**STABILITY_PREVIOUS, **options} for name, options in CONFIGS.items()}
 SEED, STEPS = 29, 160
 
 
@@ -189,6 +191,20 @@ def compare_state(reference: dict, candidate: dict, tolerance: float = 1e-12) ->
     on one platform the engine is deterministic.
     """
     problems = []
+    # Legacy non-VTE recordings predate the isolated conflict monitors. Permit
+    # only this explicit topology addition, and require each added cell to be
+    # silent and disconnected. Actions, spikes, RNG-derived behaviour and every
+    # pre-existing cell/contact still compare against the original recordings.
+    extra_monitors = legacy_conflict_monitors(reference, candidate)
+    for position, node in extra_monitors:
+        expected = {"kind": "conflict", "inhibitory": False, "threshold": 1.0,
+                    "potential": 0.0, "refractory": 0, "adaptation": 0.0, "action_recency": 0.0}
+        if node != expected or position[0] != -14:
+            problems.append(f"added conflict monitor {position} is not inert")
+        if any(position in link[:2] for link in candidate["links"]):
+            problems.append(f"added conflict monitor {position} has a synapse")
+    extra_positions = {tuple(p) for p, _ in extra_monitors}
+    candidate = {**candidate, "nodes": [(p, n) for p, n in candidate["nodes"] if tuple(p) not in extra_positions]}
     for key in ("clock", "spikes", "eligibility"):
         if reference[key] != candidate[key]:
             problems.append(f"{key} differs")
@@ -216,6 +232,12 @@ def compare_state(reference: dict, candidate: dict, tolerance: float = 1e-12) ->
     return problems[:20]
 
 
+def legacy_conflict_monitors(reference, candidate):
+    positions = {tuple(p) for p, _ in reference["nodes"]}
+    return [(p, node) for p, node in candidate["nodes"]
+            if tuple(p) not in positions and node["kind"] == "conflict"]
+
+
 def compare(reference: dict, candidate: dict) -> list[str]:
     problems = []
     if reference["actions"] != candidate["actions"]:
@@ -230,8 +252,12 @@ def compare(reference: dict, candidate: dict) -> list[str]:
         if key in reference:
             if key == "original":
                 problems += [f"original: {p}" for p in compare_state(reference[key], candidate[key])]
-            elif reference[key] != candidate[key]:
-                problems.append(f"{key} differs")
+            else:
+                expected = dict(reference[key])
+                if "remaining_nodes" in expected:
+                    expected["remaining_nodes"] += len(legacy_conflict_monitors(reference["state"], candidate["state"]))
+                if expected != candidate[key]:
+                    problems.append(f"{key} differs")
     return problems
 
 

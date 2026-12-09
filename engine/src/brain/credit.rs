@@ -1,0 +1,355 @@
+//! Reward credit: eligibility traces, outcome prediction state and feedback.
+
+use super::*;
+
+impl Brain {
+    pub(super) fn remember(&mut self, menu: usize, sources: &[Id], action: Option<Id>) -> Vec<(Edge, f64)> {
+        if self.reward_system {
+            return Vec::new();
+        }
+        let mut tagged = Vec::new();
+        if self.covariance {
+            if let Some(action) = action {
+                for &source in sources {
+                    for &target in &self.controllers[menu] {
+                        let Some(link) = self.lattice.nodes[source].link_mut(target) else { continue };
+                        let state = &mut link.prediction;
+                        let firing = (target == action) as i32 as f64;
+                        tagged.push(((source, target), firing - state.activity_average));
+                        state.activity_average += 0.02 * (firing - state.activity_average);
+                    }
+                }
+                return tagged;
+            }
+        }
+        // MotorController._remember_action on a cleared trace.
+        if let Some(action) = action {
+            for &source in sources {
+                if let Some(link) = self.lattice.nodes[source].link(action) {
+                    if link.plastic && link.weight > 0.0 {
+                        tagged.push(((source, action), 1.0));
+                    }
+                }
+            }
+        }
+        tagged
+    }
+
+    pub(super) fn accumulate_eligibility(&mut self, tagged: Vec<(Edge, f64)>) {
+        let mut next = OrdMap::new();
+        for (edge, value) in self.eligibility.iter() {
+            next.insert(edge, value * 0.82);
+        }
+        for (edge, value) in tagged {
+            let retained = if self.accumulation { next.get(&edge).unwrap_or(0.0) } else { 0.0 };
+            next.insert(edge, pmax(-1.5, pmin(1.5, retained + value)));
+        }
+        self.eligibility = next;
+    }
+
+    pub(super) fn read_state(&self, key: StateKey) -> OutcomeState {
+        match key {
+            StateKey::Relay(source) => {
+                let n = &self.lattice.nodes[source];
+                OutcomeState {
+                    intermediate_reward: n.intermediate_reward,
+                    terminal_reward: n.terminal_reward,
+                    curiosity_prediction: n.curiosity_prediction,
+                    fast_error: n.fast_error,
+                    slow_error: n.slow_error,
+                    curiosity_observations: n.curiosity_observations,
+                }
+            }
+            StateKey::Contact(source, target) => {
+                let p = &self.lattice.nodes[source].link(target).unwrap().prediction;
+                OutcomeState {
+                    intermediate_reward: p.intermediate_reward,
+                    terminal_reward: p.terminal_reward,
+                    curiosity_prediction: p.curiosity_prediction,
+                    fast_error: p.fast_error,
+                    slow_error: p.slow_error,
+                    curiosity_observations: p.curiosity_observations,
+                }
+            }
+        }
+    }
+
+    pub(super) fn write_state(&mut self, key: StateKey, s: OutcomeState) {
+        match key {
+            StateKey::Relay(source) => {
+                let n = &mut self.lattice.nodes[source];
+                n.intermediate_reward = s.intermediate_reward;
+                n.terminal_reward = s.terminal_reward;
+                n.curiosity_prediction = s.curiosity_prediction;
+                n.fast_error = s.fast_error;
+                n.slow_error = s.slow_error;
+                n.curiosity_observations = s.curiosity_observations;
+            }
+            StateKey::Contact(source, target) => {
+                let p = &mut self.lattice.nodes[source].link_mut(target).unwrap().prediction;
+                p.intermediate_reward = s.intermediate_reward;
+                p.terminal_reward = s.terminal_reward;
+                p.curiosity_prediction = s.curiosity_prediction;
+                p.fast_error = s.fast_error;
+                p.slow_error = s.slow_error;
+                p.curiosity_observations = s.curiosity_observations;
+            }
+        }
+    }
+
+    pub(super) fn alternatives(&self, source: Id, target: Id) -> Vec<Id> {
+        for controller in &self.controllers {
+            if controller.contains(&target) {
+                let node = &self.lattice.nodes[source];
+                return controller.iter().copied().filter(|&o| o != target && node.link_index(o).is_some()).collect();
+            }
+        }
+        Vec::new()
+    }
+
+    /// `CooperativeBrain._reward`: relay- or contact-centred reward credit.
+    pub fn reward(&mut self, trace: &[(Edge, f64)], reward: f64, terminal: bool, curiosity: bool) -> Result<bool> {
+        let use_curiosity = curiosity && terminal && self.curiosity != "none";
+        if trace.is_empty() || (reward == 0.0 && !self.prediction_error && !use_curiosity) {
+            return Ok(false);
+        }
+        let mut source_strengths: OrdMap<Id, f64> = OrdMap::new();
+        if self.habituation || self.prediction_error || use_curiosity {
+            for &((source, _), value) in trace {
+                source_strengths.insert(source, pmax(source_strengths.get(&source).unwrap_or(0.0), value.abs()));
+            }
+        }
+        let precision: HashMap<Id, f64> = if self.habituation {
+            source_strengths.keys().into_iter().map(|s| (s, 1.0 / (self.lattice.nodes[s].hits.max(1) as f64).sqrt())).collect()
+        } else {
+            HashMap::new()
+        };
+        let action_credit = self.action_credit;
+        let key_of = move |edge: Edge| if action_credit { StateKey::Contact(edge.0, edge.1) } else { StateKey::Relay(edge.0) };
+        let mut strengths: OrdMap<StateKey, f64> = OrdMap::new();
+        for &(edge, value) in trace {
+            let key = key_of(edge);
+            strengths.insert(key, pmax(strengths.get(&key).unwrap_or(0.0), value.abs()));
+        }
+        let keys = strengths.keys();
+        let horizon = |s: &OutcomeState| if terminal { s.terminal_reward } else { s.intermediate_reward };
+        let errors: Option<HashMap<StateKey, f64>> = if self.prediction_error {
+            Some(keys.iter().map(|&k| (k, reward - horizon(&self.read_state(k)))).collect())
+        } else {
+            None
+        };
+        let mut bonuses: HashMap<StateKey, f64> = HashMap::new();
+        if use_curiosity {
+            let mut total = Vec::new();
+            for &key in &keys {
+                let strength = strengths.get(&key).unwrap();
+                let mut s = self.read_state(key);
+                let error = pmin(1.0, (reward - s.curiosity_prediction).abs());
+                s.curiosity_prediction += 0.1 * pmin(1.0, strength) * (reward - s.curiosity_prediction);
+                if s.curiosity_observations == 0 {
+                    s.fast_error = error;
+                    s.slow_error = error;
+                } else {
+                    s.fast_error += 0.2 * (error - s.fast_error);
+                    s.slow_error += 0.02 * (error - s.slow_error);
+                }
+                s.curiosity_observations += 1;
+                let signal = if self.curiosity == "novelty" {
+                    1.0 / (s.curiosity_observations as f64).sqrt()
+                } else {
+                    pmax(0.0, s.slow_error - s.fast_error)
+                };
+                self.write_state(key, s);
+                bonuses.insert(key, 0.08 * signal);
+                total.push(0.08 * signal);
+            }
+            self.curiosity_total += psum(total.iter().copied()) / total.len() as f64;
+            self.curiosity_outcomes += 1;
+        }
+        let aversive_now = self.aversive && (reward < 0.0 || self.symmetric);
+        let mut totals: HashMap<Id, f64> = HashMap::new();
+        let mut aversive_totals: HashMap<Id, f64> = HashMap::new();
+        for &((source, target), value) in trace {
+            *totals.entry(target).or_insert(0.0) += precision.get(&source).copied().unwrap_or(1.0) * pmax(1.0, value.abs());
+            if aversive_now {
+                let weight = if self.precision_aversive { precision[&source] } else { 1.0 };
+                *aversive_totals.entry(target).or_insert(0.0) += weight * pmax(1.0, value);
+            }
+        }
+        if let Some(errors) = &errors {
+            for &key in &keys {
+                let delta = errors[&key];
+                let mut s = self.read_state(key);
+                let change = 0.1 * pmin(1.0, strengths.get(&key).unwrap()) * delta;
+                if terminal {
+                    s.terminal_reward += change;
+                } else {
+                    s.intermediate_reward += change;
+                }
+                self.write_state(key, s);
+            }
+        }
+        let mut updated = false;
+        for &((source, target), value) in trace {
+            let key = key_of((source, target));
+            let mut delta = errors.as_ref().map_or(reward, |e| e[&key]);
+            if self.aversive && reward < 0.0 {
+                delta = pmin(0.0, delta);
+            }
+            delta += bonuses.get(&key).copied().unwrap_or(0.0);
+            let mut change = 0.42 * delta * value * precision.get(&source).copied().unwrap_or(1.0) / pmax(1.0, totals[&target]);
+            if aversive_now {
+                let weight = if self.precision_aversive { precision[&source] } else { 1.0 };
+                change += 0.42 * reward * value * weight / pmax(1.0, aversive_totals[&target]);
+            }
+            if self.value_plasticity {
+                if !terminal {
+                    continue;
+                }
+                let prediction = self.read_state(key).terminal_reward;
+                let desired = pmax(0.012, pmin(LABILE_LIMIT, 0.12 + 0.12 * (prediction + bonuses.get(&key).copied().unwrap_or(0.0))));
+                change = desired - self.lattice.nodes[source].link(target).unwrap().labile;
+            }
+            let modulation = self.lattice.learning_factor(source, target) * self.lattice.tag_factor(source, target);
+            change *= modulation;
+            if change == 0.0 {
+                let link = self.lattice.nodes[source].link(target).unwrap();
+                if self.value_plasticity && reward < 0.0 && link.stable > link.labile && modulation != 0.0 {
+                    let contradiction = self.lattice.contradiction_factor(source, target, modulation);
+                    if contradiction != 0.0 {
+                        self.lattice.nodes[source].link_mut(target).unwrap().contradict(0.04 * contradiction);
+                        self.dirty_insert((source, target));
+                        updated = true;
+                    }
+                }
+                continue;
+            }
+            {
+                let link = self.lattice.nodes[source].link_mut(target).unwrap();
+                link.labile = pmax(0.012, pmin(LABILE_LIMIT, link.labile + change));
+            }
+            let (stable, labile) = {
+                let link = self.lattice.nodes[source].link(target).unwrap();
+                (link.stable, link.labile)
+            };
+            if change < 0.0 && ((self.aversive && reward < 0.0) || stable > labile) {
+                // More established contacts integrate contradictory experiences on a slower scale.
+                let decay = if self.precision_aversive { 0.04 * precision[&source] } else { 0.04 };
+                let contradiction = self.lattice.contradiction_factor(source, target, modulation);
+                if contradiction != 0.0 {
+                    self.lattice.nodes[source].link_mut(target).unwrap().contradict(decay * contradiction);
+                }
+            } else if change > 0.0 {
+                let link = self.lattice.nodes[source].link_mut(target).unwrap();
+                link.contradictions = (link.contradictions - 1).max(0);
+                self.lattice.reinforce_context(source, target);
+            }
+            self.lattice.nodes[source].link_mut(target).unwrap().refresh_weight();
+            self.dirty_insert((source, target));
+            updated = true;
+            let alternatives = if self.competitive { self.alternatives(source, target) } else { Vec::new() };
+            if !alternatives.is_empty() {
+                let alternative_change = -change / alternatives.len() as f64;
+                for other in alternatives {
+                    let factor = self.lattice.learning_factor(source, other) * self.lattice.tag_factor(source, other);
+                    let adjusted = alternative_change * self.lattice.learning_factor(source, other) * self.lattice.tag_factor(source, other);
+                    {
+                        let alternative = self.lattice.nodes[source].link_mut(other).unwrap();
+                        alternative.labile = pmax(0.012, pmin(LABILE_LIMIT, alternative.labile + adjusted));
+                    }
+                    let (stable, labile) = {
+                        let alternative = self.lattice.nodes[source].link(other).unwrap();
+                        (alternative.stable, alternative.labile)
+                    };
+                    if adjusted < 0.0 && stable > labile {
+                        let contradiction = self.lattice.contradiction_factor(source, other, factor);
+                        if contradiction != 0.0 {
+                            self.lattice.nodes[source].link_mut(other).unwrap().contradict(0.04 * contradiction);
+                        }
+                    } else if adjusted > 0.0 {
+                        let alternative = self.lattice.nodes[source].link_mut(other).unwrap();
+                        alternative.contradictions = (alternative.contradictions - 1).max(0);
+                    }
+                    self.lattice.nodes[source].link_mut(other).unwrap().refresh_weight();
+                    self.dirty_insert((source, other));
+                }
+            }
+        }
+        Ok(updated)
+    }
+
+    pub(super) fn adapt_terminal_bias(&mut self, reward: f64) {
+        let mut activity: HashMap<Id, f64> = HashMap::new();
+        for ((_, target), value) in self.eligibility.iter() {
+            let current = activity.get(&target).copied().unwrap_or(0.0);
+            activity.insert(target, pmax(current, value));
+        }
+        let rate = if self.reward_homeostasis { 0.01 * pmin(1.0, reward.abs()) } else { 0.01 };
+        for controller in self.controllers.clone() {
+            let total = psum(controller.iter().map(|m| activity.get(m).copied().unwrap_or(0.0)));
+            if total == 0.0 {
+                continue;
+            }
+            let size = controller.len() as f64;
+            for motor in controller {
+                let share = activity.get(&motor).copied().unwrap_or(0.0) / total;
+                let bias = self.motor_bias[&motor];
+                let updated = if self.reward_homeostasis && reward > 0.0 {
+                    bias - rate * share * pmax(0.0, bias)
+                } else {
+                    let change = rate * (share - 1.0 / size);
+                    pmax(-size, pmin(size, bias + change))
+                };
+                self.motor_bias.insert(motor, updated);
+            }
+        }
+    }
+
+    pub fn feedback(&mut self, reward: f64, terminal: bool) -> Result<()> {
+        if !reward.is_finite() {
+            return err("reward must be finite");
+        }
+        if terminal || reward != 0.0 {
+            self.last_chosen_motor = None;
+            self.previous_receptors.clear();
+        }
+        if terminal {
+            self.clear_forward_pending();
+        }
+        if self.lattice.developing && self.lattice.reward.is_some() {
+            let clock = self.lattice.context_clock;
+            let mut system = self.lattice.reward.take().unwrap();
+            let result = system.feedback(&mut self.lattice, reward, clock, terminal);
+            let (learning, error, deferred) = (system.learning, system.last_prediction_error, system.last_deferred);
+            self.lattice.reward = Some(system);
+            self.reward_updates += result?;
+            self.register_failed_action(reward, error);
+            if terminal && self.failed_action_enabled() {
+                self.last_outcome_motor = None;
+                if !learning {
+                    self.lattice.reward.as_mut().unwrap().td_value = None;
+                }
+            }
+            if deferred {
+                // The decision chain continues; its comparison happens at the next decision.
+                return Ok(());
+            }
+            if self.frustration_growth.is_some() {
+                self.decision_drive.clear();
+            }
+            if self.conjunction_growth.is_some() && learning {
+                self.grow_conjunction(error)?;
+            }
+            return Ok(());
+        }
+        let trace = self.eligibility.items();
+        self.reward_updates += self.reward(&trace, reward, terminal, true)? as i64;
+        if terminal {
+            if self.terminal_homeostasis && reward != 0.0 {
+                self.adapt_terminal_bias(reward);
+            }
+            self.eligibility.clear();
+        }
+        Ok(())
+    }
+}

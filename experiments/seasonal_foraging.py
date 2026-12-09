@@ -96,12 +96,16 @@ def _segment():
     }
 
 
-def run(seed, condition="full", *, season_days=60, seasons=6, felt=False, interval=0, cue_reliability=None):
-    systems, options = CONDITIONS[condition]
-    if condition != "full-integrated":
-        # Named conditions are defined relative to the pre-integration defaults.
-        options = {**PREVIOUS_DEFAULTS, **options} if "reward" in systems else options
-    brain = create_brain((MENU,), seed, systems=systems, **options)
+def run(seed, condition="full", *, season_days=60, seasons=6, felt=False, interval=0, cue_reliability=None,
+        brain_options=None, brain=None):
+    if brain is None:
+        systems, options = CONDITIONS[condition]
+        if condition != "full-integrated":
+            # Named conditions are defined relative to the pre-integration defaults.
+            options = {**PREVIOUS_DEFAULTS, **options} if "reward" in systems else options
+        brain = create_brain((MENU,), seed, systems=systems, **{**options, **(brain_options or {})})
+    elif brain_options is not None:
+        raise ValueError("brain_options cannot be used with an existing brain")
     world = Random(seed + 107)
     report = []
     for season in range(seasons):

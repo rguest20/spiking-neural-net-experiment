@@ -39,8 +39,14 @@ def _real(value) -> bool:
 
 def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, associative=False, systems=(),
                     reward_pairing_decay=0.5, reward_tag_capture=1.0, reward_reconsolidation=True,
-                    synaptic_inertia=0.0, synaptic_asymmetry=False, synaptic_soft_bounds=False,
-                    synaptic_error_release=False, temporal_context=False, uncertainty_pause=False,
+                    synaptic_inertia=None, competence_gated_inertia=None, synaptic_asymmetry=None, synaptic_soft_bounds=False,
+                    synaptic_error_release=False, temporal_context=None, uncertainty_pause=None,
+                    context_gated_plasticity=None, event_uncertainty=None,
+                    context_protected_contradiction=False,
+                    failed_action_brake=None, failed_action_decay=None,
+                    failure_jitter_gain=None,
+                    vte_lookahead=False, vte_value_gain=0.0, vte_change_gain=0.0, forward_model_rate=0.15,
+                    vte_habit_attenuation=0.0,
                     readout_decay=None, predictive_associations=True, inhibitory_readout=None,
                     bias_credit=True, reward_alarm_gain=0.0, surprise_exploration=0.0,
                     surprise_mode="volatility", reward_fast_gain=None, reward_fast_volatility=False,
@@ -97,6 +103,26 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
     conjunction_fast_consolidation = integrated["conjunction_fast_consolidation"]
     sensory_memory = integrated["sensory_memory"]
     memory_action_reset = integrated["memory_action_reset"]
+    # Omitted stability options follow the same fallback. Promoted gates that an explicit
+    # choice would make invalid (temporal context with asymmetric inertia, context-gated
+    # plasticity without context) fall back to their previous, disabled values instead.
+    defaults = INTEGRATED_OPTIONS if "reward" in systems else PREVIOUS_DEFAULTS
+    if synaptic_asymmetry is None:
+        synaptic_asymmetry = defaults["synaptic_asymmetry"]
+    gates = PREVIOUS_DEFAULTS if synaptic_asymmetry is True else defaults
+    if temporal_context is None:
+        temporal_context = gates["temporal_context"]
+    if uncertainty_pause is None:
+        uncertainty_pause = gates["uncertainty_pause"]
+    if context_gated_plasticity is None:
+        context_gated_plasticity = gates["context_gated_plasticity"] if temporal_context is True else False
+    synaptic_inertia = defaults["synaptic_inertia"] if synaptic_inertia is None else synaptic_inertia
+    if competence_gated_inertia is None:
+        competence_gated_inertia = defaults["competence_gated_inertia"]
+    event_uncertainty = defaults["event_uncertainty"] if event_uncertainty is None else event_uncertainty
+    failed_action_brake = defaults["failed_action_brake"] if failed_action_brake is None else failed_action_brake
+    failed_action_decay = defaults["failed_action_decay"] if failed_action_decay is None else failed_action_decay
+    failure_jitter_gain = defaults["failure_jitter_gain"] if failure_jitter_gain is None else failure_jitter_gain
     if reward_pairing_decay is not None and (not _real(reward_pairing_decay) or not 0 <= reward_pairing_decay <= 1):
         raise ValueError("reward_pairing_decay must be None or finite and in [0, 1]")
     if not _real(reward_tag_capture) or not 0 <= reward_tag_capture <= 1:
@@ -107,6 +133,39 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("synaptic_inertia must be finite and nonnegative")
     if synaptic_inertia and "reward" not in systems:
         raise ValueError("synaptic inertia requires the neural reward system")
+    if not isinstance(competence_gated_inertia, bool):
+        raise ValueError("competence_gated_inertia must be a boolean")
+    if not isinstance(context_gated_plasticity, bool):
+        raise ValueError("context_gated_plasticity must be a boolean")
+    if context_gated_plasticity and not temporal_context:
+        raise ValueError("context-gated plasticity requires temporal context")
+    if not isinstance(context_protected_contradiction, bool):
+        raise ValueError("context_protected_contradiction must be a boolean")
+    if context_protected_contradiction and not temporal_context:
+        raise ValueError("context-protected contradiction requires temporal context")
+    if not _real(failed_action_brake) or failed_action_brake < 0:
+        raise ValueError("failed_action_brake must be finite and nonnegative")
+    if not _real(failed_action_decay) or not 0 <= failed_action_decay <= 1:
+        raise ValueError("failed_action_decay must be finite and in [0, 1]")
+    if not _real(failure_jitter_gain) or not 0 <= failure_jitter_gain <= 1:
+        raise ValueError("failure_jitter_gain must be finite and in [0, 1]")
+    if (failed_action_brake > 0 or failure_jitter_gain > 0) and "reward" not in systems:
+        raise ValueError("failed-action working memory requires the neural reward system")
+    if not isinstance(vte_lookahead, bool):
+        raise ValueError("vte_lookahead must be a boolean")
+    for name, value in (("vte_value_gain", vte_value_gain), ("vte_change_gain", vte_change_gain)):
+        if not _real(value) or value < 0:
+            raise ValueError(f"{name} must be finite and nonnegative")
+    if not _real(forward_model_rate) or not 0 <= forward_model_rate <= 1:
+        raise ValueError("forward_model_rate must be finite and in [0, 1]")
+    if not _real(vte_habit_attenuation) or not 0 <= vte_habit_attenuation <= 1:
+        raise ValueError("vte_habit_attenuation must be finite and in [0, 1]")
+    if vte_habit_attenuation > 0 and not vte_lookahead:
+        raise ValueError("vte_habit_attenuation requires VTE lookahead")
+    if vte_lookahead and not {"reward", "prediction"} <= set(systems):
+        raise ValueError("VTE lookahead requires the reward and prediction systems")
+    if not isinstance(event_uncertainty, bool):
+        raise ValueError("event_uncertainty must be a boolean")
     if not isinstance(synaptic_asymmetry, bool):
         raise ValueError("synaptic_asymmetry must be a boolean")
     if synaptic_asymmetry and (not synaptic_inertia or "reward" not in systems):
@@ -217,10 +276,20 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "reward_pairing_decay": None if reward_pairing_decay is None else float(reward_pairing_decay),
         "reward_tag_capture": float(reward_tag_capture), "reward_reconsolidation": reward_reconsolidation,
         "synaptic_inertia": float(synaptic_inertia),
+        "competence_gated_inertia": competence_gated_inertia,
         "synaptic_asymmetry": synaptic_asymmetry,
         "synaptic_soft_bounds": synaptic_soft_bounds,
         "synaptic_error_release": synaptic_error_release,
         "temporal_context": temporal_context, "uncertainty_pause": uncertainty_pause,
+        "context_gated_plasticity": context_gated_plasticity,
+        "event_uncertainty": event_uncertainty,
+        "context_protected_contradiction": context_protected_contradiction,
+        "failed_action_brake": float(failed_action_brake),
+        "failed_action_decay": float(failed_action_decay),
+        "failure_jitter_gain": float(failure_jitter_gain),
+        "vte_lookahead": vte_lookahead, "vte_value_gain": float(vte_value_gain),
+        "vte_change_gain": float(vte_change_gain), "forward_model_rate": float(forward_model_rate),
+        "vte_habit_attenuation": float(vte_habit_attenuation),
         "readout_decay": None if readout_decay is None else float(readout_decay),
         "predictive_associations": predictive_associations, "inhibitory_readout": inhibitory_readout,
         "bias_credit": bias_credit, "reward_alarm_gain": float(reward_alarm_gain),
@@ -265,6 +334,10 @@ class RustSpikingBrain:
         self.plasticity_mode = self._config["plasticity"]
         self.credit_mode = self._config["credit"]
         self.exploration_mode = self._config["exploration"]
+
+    def config_toml(self) -> str:
+        """Return the resolved construction options for reproducible experiment logs."""
+        return self._native.config_toml()
 
     # ----- ordinary experience interface ---------------------------------
 
@@ -336,7 +409,7 @@ class RustSpikingBrain:
         self._menus.append(menu)
 
     def start_episode(self) -> None:
-        """Legacy self-recurrence reset; associative state has no episode reset."""
+        """Start an episode and clear any transient failed-action brake."""
         self._native.start_episode()
 
     def cancel_pending_credit(self) -> None:
@@ -413,6 +486,18 @@ class RustSpikingBrain:
         """Drive each action's motor received on the last tick."""
         index = self._menu(menu)
         return dict(zip(self._menus[index], self._native.last_motor_drive(index)))
+
+    def forward_prediction(self, menu) -> dict:
+        """Read-only covert rollout: each action's predicted next activation per sensory channel key."""
+        index = self._menu(menu)
+        keys = {(-1, sensor[1]): key for key, sensor in self._native.r_brain()["shared_receptors"]}
+        return {action: {keys.get(relay, relay): activation for relay, activation in relays}
+                for action, relays in zip(self._menus[index], self._native.forward_prediction(index), strict=True)}
+
+    def forward_precision(self) -> dict:
+        """Read-only forward-model precision, 1 / (1 + 8 * squared-error EMA), per sensory channel key."""
+        keys = {(-1, sensor[1]): key for key, sensor in self._native.r_brain()["shared_receptors"]}
+        return {keys.get(relay, relay): precision for relay, precision in self._native.forward_precision()}
 
     def motor_positions(self, menu) -> list:
         return self._native.motors(self._menu(menu))

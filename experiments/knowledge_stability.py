@@ -13,7 +13,7 @@ from random import Random
 
 from brain import create_brain
 from brain.diagnostics import size
-from brain.options import PREVIOUS_DEFAULTS
+from brain.options import PREVIOUS_DEFAULTS, STABILITY_PREVIOUS, add_config_arguments, config_selections
 
 
 MENU = ("left", "right")
@@ -128,9 +128,10 @@ def structure(brain):
     }
 
 
-def make_brain(seed, condition):
-    options = CONDITIONS[condition]
-    return create_brain((MENU,), seed, systems=FULL, associative=True, **options)
+def make_brain(seed, condition, options=None):
+    # Named conditions were recorded before the stability stack was promoted; presets set it explicitly.
+    defaults = {"systems": FULL, "associative": True, **STABILITY_PREVIOUS}
+    return create_brain((MENU,), seed, **{**defaults, **(CONDITIONS[condition] if options is None else options)})
 
 
 def emit_record(seed, condition, protocol, phase, per_task_trials, training, brain, probe_tasks):
@@ -148,8 +149,7 @@ def emit_record(seed, condition, protocol, phase, per_task_trials, training, bra
     }
 
 
-def independent(seed, condition, task, checkpoints):
-    brain = make_brain(seed, condition)
+def independent(brain, seed, condition, task, checkpoints):
     rng = Random(seed + 400 + ord(task))
     previous = 0
     for checkpoint in checkpoints:
@@ -159,8 +159,7 @@ def independent(seed, condition, task, checkpoints):
                           {task: training}, brain, (task,))
 
 
-def sequential(seed, condition, order, checkpoints):
-    brain = make_brain(seed, condition)
+def sequential(brain, seed, condition, order, checkpoints):
     first, second = order
     rng = Random(seed + 800 + ord(first))
     previous = 0
@@ -213,9 +212,8 @@ def first_choices(brain, task, seed, idle_ticks=0):
     return correct / len(cases)
 
 
-def return_sequence(seed, condition, order, budget):
+def return_sequence(brain, seed, condition, order, budget):
     """Reverse the context without resetting the learner or signalling a switch."""
-    brain = make_brain(seed, condition)
     first, second = order
     protocol = f"return-{order}"
     schedule = Random(seed + 3700)
@@ -252,8 +250,7 @@ def return_sequence(seed, condition, order, budget):
         previous = checkpoint
 
 
-def interleaved(seed, condition, checkpoints):
-    brain = make_brain(seed, condition)
+def interleaved(brain, seed, condition, checkpoints):
     rng_a = Random(seed + 1201)
     rng_b = Random(seed + 1202)
     previous = 0
@@ -274,23 +271,32 @@ def interleaved(seed, condition, checkpoints):
                           {"A": checkpoint, "B": checkpoint}, results, brain, ("A", "B"))
 
 
-def run(seed, condition, checkpoints, protocols):
+def run(seed, condition, checkpoints, protocols, options=None, *, include_metadata=False):
+    def execute(protocol, *args):
+        nonlocal include_metadata
+        brain = make_brain(seed, condition, options)
+        if include_metadata:
+            yield {"type": "metadata", "seed": seed, "condition": condition,
+                   "config_toml": brain.config_toml()}
+            include_metadata = False
+        yield from protocol(brain, seed, condition, *args)
+
     if "independent" in protocols:
         for task in ("A", "B"):
-            yield from independent(seed, condition, task, checkpoints)
+            yield from execute(independent, task, checkpoints)
     for order in ("AB", "BA"):
         if f"sequential-{order}" in protocols:
-            yield from sequential(seed, condition, order, checkpoints)
+            yield from execute(sequential, order, checkpoints)
         if f"return-{order}" in protocols:
-            yield from return_sequence(seed, condition, order, checkpoints[-1])
+            yield from execute(return_sequence, order, checkpoints[-1])
     if "interleaved-AB" in protocols:
-        yield from interleaved(seed, condition, checkpoints)
+        yield from execute(interleaved, checkpoints)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", nargs="+", type=int, default=(17, 29, 47, 59, 61, 67))
-    parser.add_argument("--conditions", nargs="+", choices=tuple(CONDITIONS), default=("full",))
+    add_config_arguments(parser, CONDITIONS)
     parser.add_argument("--protocols", nargs="+", choices=("independent", "sequential-AB", "sequential-BA",
                                                                "interleaved-AB", "return-AB", "return-BA"),
                         default=("independent", "sequential-AB", "sequential-BA", "interleaved-AB"))
@@ -302,9 +308,10 @@ def main():
     checkpoints = tuple(value for value in DEFAULT_CHECKPOINTS if value <= args.max_trials)
     if checkpoints[-1] != args.max_trials:
         checkpoints += (args.max_trials,)
+    selections = config_selections(parser, args, CONDITIONS, ("full",), {"full": "integrated_previous"})
     for seed in args.seeds:
-        for condition in args.conditions:
-            for record in run(seed, condition, checkpoints, args.protocols):
+        for condition, options in selections:
+            for record in run(seed, condition, checkpoints, args.protocols, options, include_metadata=True):
                 print(json.dumps(record, sort_keys=True), flush=True)
 
 

@@ -4,16 +4,17 @@
 //! action groups, elapsed time and outcomes. Rust owns all neural state.
 
 pub mod brain;
-pub mod conjunctions;
+pub mod circuits;
 pub mod lattice;
+pub mod math;
+pub mod memory;
+pub mod neuromodulation;
 pub mod node;
-pub mod ordmap;
-pub mod prediction;
-pub mod pymath;
-pub mod reward;
-pub mod rng;
-mod temporal_context;
-pub mod treatment;
+
+pub use circuits::{conjunctions, treatment};
+pub use math::{ordmap, pymath, rng};
+pub use memory::prediction;
+pub use neuromodulation::reward;
 
 #[cfg(feature = "python")]
 mod research;
@@ -29,7 +30,7 @@ mod python {
     use crate::brain::{Brain, Config};
     use crate::research as r;
     use crate::node::EngineError;
-    use crate::rng::PyRandom;
+    use crate::math::rng::PyRandom;
 
     impl From<EngineError> for PyErr {
         fn from(error: EngineError) -> PyErr {
@@ -47,69 +48,73 @@ mod python {
         }
     }
 
-    fn config(options: &Bound<'_, PyDict>) -> PyResult<Config> {
-        Ok(Config {
-            seed: get(options, "seed")?,
-            menus: get(options, "menus")?,
-            plasticity: get(options, "plasticity")?,
-            curiosity: get(options, "curiosity")?,
-            credit: get(options, "credit")?,
-            exploration: get(options, "exploration")?,
-            context_mode: get(options, "context_mode")?,
-            action_recency_gain: get(options, "action_recency_gain")?,
-            action_recency_decay: get(options, "action_recency_decay")?,
-            relay_copies: get(options, "relay_copies")?,
-            recurrent_context: get(options, "recurrent_context")?,
-            associative: get(options, "associative")?,
-            systems: get(options, "systems")?,
-            reward_pairing_decay: get(options, "reward_pairing_decay")?,
-            reward_tag_capture: get(options, "reward_tag_capture")?,
-            reward_reconsolidation: get(options, "reward_reconsolidation")?,
-            synaptic_inertia: get(options, "synaptic_inertia")?,
-            synaptic_asymmetry: get(options, "synaptic_asymmetry")?,
-            synaptic_soft_bounds: get(options, "synaptic_soft_bounds")?,
-            synaptic_error_release: get(options, "synaptic_error_release")?,
-            temporal_context: get(options, "temporal_context")?,
-            uncertainty_pause: get(options, "uncertainty_pause")?,
-            readout_decay: get(options, "readout_decay")?,
-            predictive_associations: get(options, "predictive_associations")?,
-            inhibitory_readout: get(options, "inhibitory_readout")?,
-            bias_credit: get(options, "bias_credit")?,
-            reward_alarm_gain: get(options, "reward_alarm_gain")?,
-            surprise_exploration: get(options, "surprise_exploration")?,
-            surprise_mode: get(options, "surprise_mode")?,
-            reward_fast_gain: get(options, "reward_fast_gain")?,
-            reward_fast_volatility: get(options, "reward_fast_volatility")?,
-            conjunctions: get(options, "conjunctions")?,
-            reward_attention: get(options, "reward_attention")?,
-            conjunction_fast_consolidation: get(options, "conjunction_fast_consolidation")?,
-            sensory_memory: get(options, "sensory_memory")?,
-            memory_action_reset: get(options, "memory_action_reset")?,
-            reward_td: get(options, "reward_td")?,
-            td_discount: get(options, "td_discount")?,
-            novelty_gain: get(options, "novelty_gain")?,
-            novelty_value: get(options, "novelty_value")?,
-            frustration_gain: get(options, "frustration_gain")?,
-            frustration_decay: get(options, "frustration_decay")?,
-            frustration_mode: get(options, "frustration_mode")?,
-            learned_memory_release: get(options, "learned_memory_release")?,
-            memory_keep_refresh: get(options, "memory_keep_refresh")?,
-            memory_release_scope: get(options, "memory_release_scope")?,
-            local_gate_noise: get(options, "local_gate_noise")?,
-        })
+    fn config(options: &Bound<'_, PyDict>, base: Option<Config>) -> PyResult<Config> {
+        macro_rules! fields {
+            ($($field:ident),+ $(,)?) => {
+                if let Some(mut base) = base {
+                    for (key, value) in options {
+                        match key.extract::<String>()?.as_str() {
+                            $(stringify!($field) => base.$field = value.extract()?,)+
+                            key => return Err(PyValueError::new_err(format!("unknown engine option {key:?}"))),
+                        }
+                    }
+                    Ok(base)
+                } else {
+                    Ok(Config { $($field: get(options, stringify!($field))?,)+ })
+                }
+            };
+        }
+        fields!(
+            seed, menus, plasticity, curiosity, credit, exploration, context_mode,
+            action_recency_gain, action_recency_decay, relay_copies, recurrent_context,
+            associative, systems, reward_pairing_decay, reward_tag_capture, reward_reconsolidation,
+            synaptic_inertia, competence_gated_inertia, synaptic_asymmetry, synaptic_soft_bounds,
+            synaptic_error_release, temporal_context, uncertainty_pause, context_gated_plasticity,
+            context_protected_contradiction, failed_action_brake, failed_action_decay,
+            failure_jitter_gain, event_uncertainty, readout_decay, predictive_associations,
+            inhibitory_readout, bias_credit, reward_alarm_gain, surprise_exploration, surprise_mode,
+            reward_fast_gain, reward_fast_volatility, conjunctions, reward_attention,
+            conjunction_fast_consolidation, sensory_memory, memory_action_reset, reward_td,
+            td_discount, novelty_gain, novelty_value, frustration_gain, frustration_decay,
+            frustration_mode, learned_memory_release, memory_keep_refresh, memory_release_scope,
+            local_gate_noise, vte_lookahead, vte_value_gain, vte_change_gain, forward_model_rate,
+            vte_habit_attenuation,
+        )
     }
 
     /// The Rust brain. Menus are addressed by index; the Python wrapper maps action labels.
     #[pyclass(module = "spikebrain_engine", unsendable)]
     pub struct Engine {
         brain: Brain,
+        config: Config,
+    }
+
+    impl Engine {
+        fn from_config(config: Config) -> PyResult<Self> {
+            Ok(Self { brain: Brain::new(config.clone())?, config })
+        }
     }
 
     #[pymethods]
     impl Engine {
         #[new]
         fn new(options: &Bound<'_, PyDict>) -> PyResult<Self> {
-            Ok(Engine { brain: Brain::new(config(options)?)? })
+            Self::from_config(config(options, None)?)
+        }
+
+        #[staticmethod]
+        #[pyo3(signature = (path, overrides=None))]
+        fn from_toml(path: &str, overrides: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+            let base = Config::from_toml_file(path)?;
+            Self::from_config(match overrides {
+                Some(options) => config(options, Some(base))?,
+                None => base,
+            })
+        }
+
+        /// The resolved construction options, not the mutable neural state.
+        fn config_toml(&self) -> PyResult<String> {
+            Ok(self.config.to_toml_string()?)
         }
 
         fn sense(&mut self, py: Python<'_>, features: Vec<String>, menu: usize, learn: bool) -> PyResult<()> {
@@ -155,11 +160,11 @@ mod python {
 
         /// Independent copy of the complete neural state, for frozen probes and matched controls.
         fn __deepcopy__(&self, _memo: &Bound<'_, PyAny>) -> Self {
-            Engine { brain: self.brain.clone() }
+            self.__copy__()
         }
 
         fn __copy__(&self) -> Self {
-            Engine { brain: self.brain.clone() }
+            Engine { brain: self.brain.clone(), config: self.config.clone() }
         }
 
         // ----- explicit research interventions -----
@@ -235,6 +240,21 @@ mod python {
         fn last_motor_drive(&self, menu: usize) -> PyResult<Vec<f64>> {
             self.brain.check_menu(menu)?;
             Ok(self.brain.controllers[menu].iter().map(|&id| self.brain.lattice.last_drive(id)).collect())
+        }
+
+        /// Covert forward-model readout per action: predicted activation of each sensory relay.
+        fn forward_prediction(&self, menu: usize) -> PyResult<Vec<Vec<((i32, i32), f64)>>> {
+            self.brain.check_menu(menu)?;
+            Ok(self.brain.controllers[menu].iter().map(|&motor| {
+                self.brain.forward_prediction(motor).into_iter()
+                    .map(|(relay, activation)| (self.brain.lattice.pos(relay), activation)).collect()
+            }).collect())
+        }
+
+        /// Forward-model precision of each sensory relay's feature cell.
+        fn forward_precision(&self) -> Vec<((i32, i32), f64)> {
+            self.brain.forward_precision().into_iter()
+                .map(|(relay, precision)| (self.brain.lattice.pos(relay), precision)).collect()
         }
 
         fn motors(&self, menu: usize) -> PyResult<Vec<(i32, i32)>> {
@@ -320,7 +340,7 @@ mod python {
         fn r_link<'py>(&self, py: Python<'py>, source: (i32, i32), target: (i32, i32)) -> PyResult<Option<Bound<'py, PyDict>>> {
             let (Some(s), Some(t)) = (self.brain.lattice.id(source), self.brain.lattice.id(target)) else { return Ok(None) };
             match self.brain.lattice.nodes[s].link(t) {
-                Some(link) => Ok(Some(r::link_dict(py, link)?)),
+                Some(link) => Ok(Some(r::link_dict(py, &self.brain, link)?)),
                 None => Ok(None),
             }
         }
@@ -469,7 +489,7 @@ mod python {
         }
 
         fn r_set_eligibility(&mut self, trace: Vec<(((i32, i32), (i32, i32)), f64)>) -> PyResult<()> {
-            let mut next = crate::ordmap::OrdMap::new();
+            let mut next = crate::math::ordmap::OrdMap::new();
             for ((s, t), v) in trace {
                 next.insert((r::id_of(&self.brain, s)?, r::id_of(&self.brain, t)?), v);
             }

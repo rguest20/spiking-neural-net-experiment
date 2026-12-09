@@ -1,6 +1,7 @@
 mod common;
 
 use spikebrain_engine::brain::Brain;
+use spikebrain_engine::node::Kind;
 
 fn fold(hash: &mut u64, bits: u64) {
     *hash = (*hash ^ bits).wrapping_mul(0x100000001b3);
@@ -12,6 +13,15 @@ fn fold_neural_state(hash: &mut u64, brain: &Brain) {
     let mut cells: Vec<_> = lattice.nodes.iter().enumerate().filter(|(_, cell)| cell.alive).collect();
     cells.sort_unstable_by_key(|(_, cell)| cell.pos);
     for (id, cell) in cells {
+        // The golden hash predates the new fixed monitors. Verify their inertness
+        // separately while retaining the exact original hash for every old cell.
+        if cell.kind == Kind::Conflict {
+            assert!(!brain.vte_lookahead);
+            assert!(!lattice.spiked[id]);
+            assert!(cell.links.is_empty() && cell.neighbours.is_empty());
+            assert_eq!(cell.potential, 0.0);
+            continue;
+        }
         fold(hash, cell.pos.0 as u64);
         fold(hash, cell.pos.1 as u64);
         fold(hash, lattice.spikes.contains(&id) as u64);
@@ -38,6 +48,7 @@ fn symmetric_512_matches_pre_asymmetry_trajectory_bit_for_bit() {
     config.menus = vec![2];
     config.reward_td = false;
     config.synaptic_inertia = 512.0;
+    config.competence_gated_inertia = false;
     let mut brain = Brain::new(config).unwrap();
 
     // Captured from the pre-asymmetry engine. Hash actions, spike membership,

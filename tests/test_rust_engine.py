@@ -1,13 +1,22 @@
 """Software regression checks for the Rust brain engine and its research interface."""
 
 import os
+from copy import deepcopy
+from pathlib import Path
+import tempfile
+import tomllib
 import unittest
 from random import Random
 from unittest.mock import patch
 
 from brain import RustSpikingBrain, create_brain
 from brain.diagnostics import size, snapshot
+from brain.engine import resolve_options
+from brain.options import (INTEGRATED_DEFAULT, INTEGRATED_OPTIONS, INTEGRATED_PREVIOUS_OPTIONS,
+                           PREVIOUS_DEFAULTS, STABILITY_PREVIOUS, load_config)
 from experiments.engine_regression import MENUS, compare, load_traces, normalise, scenarios
+from experiments.game_retention import CONDITIONS
+from experiments.knowledge_stability import FULL
 
 import spikebrain_engine
 
@@ -34,6 +43,26 @@ class RustEngineTest(unittest.TestCase):
             with self.subTest(scenario=name):
                 self.assertEqual(compare(recorded, fresh[name]), [])
 
+    def test_legacy_trace_comparison_only_accepts_inert_added_conflict_cells(self):
+        state = {"clock": 0, "spikes": [], "eligibility": [], "nodes": [], "links": [], "counters": {}}
+        reference = {"actions": [], "spikes": [], "state": state}
+        candidate = deepcopy(reference)
+        position = [-14, 0]
+        monitor = {"kind": "conflict", "inhibitory": False, "threshold": 1.0,
+                   "potential": 0.0, "refractory": 0, "adaptation": 0.0, "action_recency": 0.0}
+        candidate["state"]["nodes"].append([position, monitor])
+        self.assertEqual(compare(reference, candidate), [])
+        for field in ("potential", "refractory", "adaptation", "threshold"):
+            altered = deepcopy(candidate)
+            altered["state"]["nodes"][0][1][field] += 1
+            self.assertTrue(compare(reference, altered), field)
+        connected = deepcopy(candidate)
+        connected["state"]["links"].append([position, [1, 0], {}])
+        self.assertTrue(compare(reference, connected))
+        fired = deepcopy(candidate)
+        fired["state"]["spikes"].append(position)
+        self.assertTrue(compare(reference, fired))
+
     def test_invalid_options_are_rejected(self):
         cases = ({"systems": ("bogus",)}, {"relay_copies": 0}, {"conjunctions": True},
                  {"associative": True, "recurrent_context": True}, {"plasticity": "value"},
@@ -45,7 +74,6 @@ class RustEngineTest(unittest.TestCase):
 
     def test_raw_engine_rejects_invalid_configuration_and_indices(self):
         """The extension boundary reports invalid use as ValueError, never a Rust panic."""
-        from brain.engine import resolve_options
         base = resolve_options(MENUS, 1)
         for overrides in ({"menus": []}, {"menus": [0]}, {"relay_copies": 0}, {"plasticity": "bogus"},
                           {"systems": ["reward"], "associative": False},
@@ -59,6 +87,71 @@ class RustEngineTest(unittest.TestCase):
                      lambda: engine.r_set_continuous(4, True)):
             with self.assertRaises(ValueError):
                 call()
+
+    def test_toml_presets_match_legacy_python_construction(self):
+        configs = Path(__file__).resolve().parents[1] / "configs"
+        cases = {
+            "baseline": {"systems": ("reward",), **PREVIOUS_DEFAULTS},
+            "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},
+            "integrated_default": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"]},
+            "vte_referee": {**INTEGRATED_DEFAULT, "vte_lookahead": True, "vte_value_gain": 1.0,
+                            "vte_change_gain": 0.5, "forward_model_rate": 0.15, "vte_habit_attenuation": 0.7},
+            "biological_64": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["full-biological-64"]},
+            "dungeon_brake_3_5": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"]},
+            "vte_lookahead": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["full-biological-64"],
+                              "vte_lookahead": True, "vte_value_gain": 2.0, "vte_change_gain": 1.2,
+                              "forward_model_rate": 0.15},
+            "vte_brake": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"],
+                          "vte_lookahead": True, "vte_value_gain": 2.0, "vte_change_gain": 1.2,
+                          "forward_model_rate": 0.15},
+        }
+        for preset, options in cases.items():
+            with self.subTest(preset=preset):
+                expected = RustSpikingBrain(MENUS, 29, **options).config_toml()
+                self.assertEqual(RustSpikingBrain(MENUS, 29, **load_config(preset)).config_toml(), expected)
+                native = spikebrain_engine.Engine.from_toml(str(configs / f"{preset}.toml"),
+                                                            {"seed": 29, "menus": list(map(len, MENUS))})
+                self.assertEqual(native.config_toml(), expected)
+
+    def test_reward_enabled_brains_default_to_the_promoted_integrated_options(self):
+        promoted = RustSpikingBrain(MENUS, 29, associative=True, systems=FULL).config_toml()
+        self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **load_config("integrated_default")).config_toml())
+        self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **INTEGRATED_DEFAULT).config_toml())
+        self.assertEqual(INTEGRATED_OPTIONS["failed_action_brake"], 3.5)
+        previous = RustSpikingBrain(MENUS, 29, associative=True, systems=FULL, **INTEGRATED_PREVIOUS_OPTIONS)
+        self.assertEqual(previous.config_toml(),
+                         RustSpikingBrain(MENUS, 29, **load_config("integrated_previous")).config_toml())
+        # Without reward, every omitted option keeps its previous (disabled) value.
+        self.assertEqual(RustSpikingBrain(MENUS, 29, systems=("short-term",)).config_toml(),
+                         RustSpikingBrain(MENUS, 29, systems=("short-term",), **PREVIOUS_DEFAULTS).config_toml())
+        # Explicit choices that the promoted gates would invalidate keep those gates off.
+        asymmetric = tomllib.loads(RustSpikingBrain(MENUS, 29, systems=FULL, synaptic_asymmetry=True).config_toml())
+        self.assertEqual((asymmetric["temporal_context"], asymmetric["uncertainty_pause"],
+                          asymmetric["context_gated_plasticity"], asymmetric["synaptic_inertia"]),
+                         (False, False, False, 64.0))
+        no_context = tomllib.loads(RustSpikingBrain(MENUS, 29, systems=FULL, temporal_context=False).config_toml())
+        self.assertFalse(no_context["context_gated_plasticity"])
+        self.assertTrue(no_context["uncertainty_pause"])
+
+    def test_toml_file_overrides_and_resolved_snapshot_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "custom.toml"
+            path.write_text("associative = true\n[probe]\nticks = 8\n", encoding="utf-8")
+            options = load_config(str(path), {"probe.ticks": 12, "failed_action_brake": 3.5})
+            self.assertEqual(options, {"associative": True, "probe": {"ticks": 12}, "failed_action_brake": 3.5})
+            with self.assertRaisesRegex(ValueError, "not a table"):
+                load_config(str(path), {"associative.enabled": False})
+
+            path.write_text("reward_pairing_decay = 0.2\n", encoding="utf-8")
+            overrides = {"seed": 2**100, "reward_pairing_decay": None}
+            engine = spikebrain_engine.Engine.from_toml(str(path), overrides)
+            resolved = engine.config_toml()
+            self.assertEqual(tomllib.loads(resolved)["seed"], str(overrides["seed"]))
+            path.write_text(resolved, encoding="utf-8")
+            self.assertEqual(spikebrain_engine.Engine.from_toml(str(path)).config_toml(), resolved)
+            self.assertIsNone(load_config(str(path))["reward_pairing_decay"])
+            with self.assertRaisesRegex(ValueError, "unknown engine option"):
+                spikebrain_engine.Engine.from_toml(str(path), {"typo": True})
 
     def test_factory_builds_rust_brains(self):
         with patch.dict(os.environ, {"SPIKEBRAIN_ENGINE": ""}):

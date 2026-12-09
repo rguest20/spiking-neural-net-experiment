@@ -28,10 +28,14 @@ fn options() -> RewardOptions {
         tag_capture: 0.0,
         reconsolidate: false,
         synaptic_inertia: 0.0,
+        competence_gated_inertia: true,
         synaptic_asymmetry: false,
         synaptic_soft_bounds: false,
         synaptic_error_release: false,
         uncertainty_pause: false,
+        event_uncertainty: true,
+        context_gated_plasticity: false,
+        context_protected_contradiction: false,
         alarm_gain: 0.0,
         fast_gain: 0.0,
         fast_volatility: false,
@@ -552,6 +556,58 @@ fn fast_consolidation_moves_fast_memory_only_for_registered_sources() {
     let contact = link(&lattice, SOURCE, MOTOR);
     assert!(contact.fast > 0.0);
     assert!(contact.labile - labile_before > system.rate * 0.1);
+}
+
+#[test]
+fn failure_brake_preserves_fast_credit_and_consolidation() {
+    let (mut lattice, mut system) =
+        circuit(RewardOptions { fast_gain: 10.0, fast_consolidation: 0.5, ..short_pairing() });
+    system.consolidating_sources.insert(SOURCE);
+    pair(&mut lattice, &mut system);
+    feedback(&mut lattice, &mut system, 1.0);
+    let mut control_lattice = lattice.clone();
+    let mut control_system = system.clone();
+    let components = |lattice: &Lattice| {
+        let contact = link(lattice, SOURCE, MOTOR);
+        (contact.fast, contact.labile, contact.stable, contact.weight)
+    };
+    let before = components(&lattice);
+    assert!(before.0 > 0.0);
+    system.update_failure_brake(&mut lattice, &[SOURCE], MOTOR, Some(4.0));
+    assert_eq!(components(&lattice), before);
+    assert_eq!(link(&lattice, SOURCE, MOTOR).failure_brake, 4.0);
+
+    feedback(&mut lattice, &mut system, -1.0);
+    feedback(&mut control_lattice, &mut control_system, -1.0);
+    let learned = components(&lattice);
+    assert_ne!(learned, before);
+    assert_eq!(learned, components(&control_lattice));
+    assert_eq!(link(&lattice, SOURCE, MOTOR).failure_brake, 4.0);
+
+    step(&mut lattice, &mut system, &[], &[], false);
+    assert_eq!(components(&lattice), learned);
+    assert_almost_equal(link(&lattice, SOURCE, MOTOR).failure_brake, 4.0 * system.fast_decay);
+
+    system.update_failure_brake(&mut lattice, &[SOURCE], MOTOR, None);
+    assert_eq!(components(&lattice), learned);
+    assert_eq!(link(&lattice, SOURCE, MOTOR).failure_brake, 0.0);
+    assert!(system.braked_links.is_empty());
+}
+
+#[test]
+fn brake_weakens_inhibitory_motor_contact_without_flipping_polarity() {
+    let (mut lattice, mut system) = circuit(options());
+    lattice.motors.insert(MOTOR);
+    lattice.nodes[PEER].connect_motor(MOTOR);
+    let contact = link_mut(&mut lattice, PEER, MOTOR);
+    contact.labile = 0.3;
+    contact.refresh_weight();
+    assert_almost_equal(lattice.effective_weight(PEER, MOTOR), -0.3);
+    system.update_failure_brake(&mut lattice, &[PEER], MOTOR, Some(0.1));
+    assert_almost_equal(lattice.effective_weight(PEER, MOTOR), -0.2);
+    system.update_failure_brake(&mut lattice, &[PEER], MOTOR, Some(4.0));
+    assert_eq!(lattice.effective_weight(PEER, MOTOR), 0.0);
+    assert_eq!(link(&lattice, PEER, MOTOR).weight, -0.3);
 }
 
 #[test]

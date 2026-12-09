@@ -13,7 +13,7 @@ use pyo3::types::{PyDict, PyList, PyTuple};
 use crate::brain::Brain;
 use crate::lattice::{ContextMode, Currents, GateOverride};
 use crate::node::{ActionPrediction, Id, Node, Pos, Synapse, SynapticContext};
-use crate::treatment::Treatment;
+use crate::circuits::treatment::Treatment;
 
 pub fn id_of(brain: &Brain, pos: Pos) -> PyResult<Id> {
     brain.lattice.id(pos).ok_or_else(|| PyKeyError::new_err(format!("{pos:?}")))
@@ -55,7 +55,7 @@ fn context_dict<'py>(py: Python<'py>, c: &SynapticContext) -> PyResult<Bound<'py
     Ok(d)
 }
 
-pub fn link_dict<'py>(py: Python<'py>, link: &Synapse) -> PyResult<Bound<'py, PyDict>> {
+pub fn link_dict<'py>(py: Python<'py>, brain: &Brain, link: &Synapse) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     d.set_item("kind", link.kind.name())?;
     d.set_item("plastic", link.plastic)?;
@@ -63,7 +63,15 @@ pub fn link_dict<'py>(py: Python<'py>, link: &Synapse) -> PyResult<Bound<'py, Py
     d.set_item("labile", link.labile)?;
     d.set_item("stable", link.stable)?;
     d.set_item("fast", link.fast)?;
+    d.set_item("failure_brake", link.failure_brake)?;
     d.set_item("contradictions", link.contradictions)?;
+    d.set_item("temporal_gain", brain.lattice.temporal_gain(link))?;
+    if let Some(anchor) = &link.temporal_anchor {
+        let values: Vec<_> = anchor.iter().copied().collect();
+        d.set_item("temporal_anchor", values)?;
+    } else {
+        d.set_item("temporal_anchor", py.None())?;
+    }
     d.set_item("motor_inhibition", link.motor_inhibition)?;
     d.set_item("prediction", prediction_dict(py, &link.prediction)?)?;
     match &link.context {
@@ -119,7 +127,7 @@ pub fn node_dict<'py>(py: Python<'py>, brain: &Brain, id: Id) -> PyResult<Bound<
     d.set_item("target_activity", activity)?;
     let links = PyDict::new(py);
     for link in &n.links {
-        links.set_item(pos_of(brain, link.target), link_dict(py, link)?)?;
+        links.set_item(pos_of(brain, link.target), link_dict(py, brain, link)?)?;
     }
     d.set_item("links", links)?;
     Ok(d)
@@ -230,6 +238,12 @@ pub fn lattice_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Bound<'py,
     let l = &brain.lattice;
     let d = PyDict::new(py);
     d.set_item("clock", l.context_clock)?;
+    if let Some(context) = &l.temporal_context {
+        let pattern: Vec<_> = context.pattern.iter().copied().collect();
+        d.set_item("temporal_context_pattern", pattern)?;
+    } else {
+        d.set_item("temporal_context_pattern", py.None())?;
+    }
     let mode = l.context_mode;
     let name = match (mode.on, mode.tags, mode.transmission, mode.plasticity) {
         (false, ..) => "off",
@@ -347,6 +361,7 @@ pub fn reward_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Option<Boun
     d.set_item("learning", r.learning)?;
     d.set_item("last_prediction_error", r.last_prediction_error)?;
     d.set_item("last_td_error", r.last_td_error)?;
+    d.set_item("last_td_compared", r.last_compared)?;
     d.set_item("td_updates", r.td_updates)?;
     d.set_item("td_value", r.td_value)?;
     d.set_item("feedback_count", r.feedback_count)?;
@@ -406,10 +421,24 @@ pub fn prediction_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Option<
     d.set_item("replay_ticks", p.replay_ticks)?;
     d.set_item("replayed_edges", p.replayed_edges)?;
     d.set_item("temporal_updates", p.temporal_updates)?;
+    match &p.forward {
+        Some(model) => {
+            let forward = PyDict::new(py);
+            forward.set_item("rate", model.rate)?;
+            forward.set_item("updates", model.updates)?;
+            forward.set_item("conjunctions", model.conjunctive.len())?;
+            forward.set_item("synapses", model.conjunctive.values().chain(model.marginal.values())
+                .map(|w| w.len()).sum::<usize>())?;
+            forward.set_item("current_features", positions(brain, &model.current_features))?;
+            forward.set_item("pending_efference", model.prev_efference.map(|id| pos_of(brain, id)))?;
+            d.set_item("forward_model", forward)?;
+        }
+        None => d.set_item("forward_model", py.None())?,
+    }
     Ok(Some(d))
 }
 
-fn growth_dict<'py>(py: Python<'py>, brain: &Brain, g: &crate::conjunctions::ConjunctionGrowth) -> PyResult<Bound<'py, PyDict>> {
+fn growth_dict<'py>(py: Python<'py>, brain: &Brain, g: &crate::circuits::conjunctions::ConjunctionGrowth) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     let grown = PyDict::new(py);
     for ((a, b), cell) in g.grown.iter() {
@@ -443,6 +472,7 @@ pub fn brain_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Bound<'py, P
     d.set_item("receptor_copies", copies)?;
     let motors: Vec<Vec<Pos>> = brain.controllers.iter().map(|c| positions(brain, c)).collect();
     d.set_item("motors", motors)?;
+    d.set_item("conflict_cells", positions(brain, &brain.conflict_cells))?;
     let elig = PyDict::new(py);
     for (e, v) in brain.eligibility.iter() {
         elig.set_item(edge(py, brain, e)?, v)?;
@@ -494,6 +524,25 @@ pub fn brain_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Bound<'py, P
     }
     d.set_item("readout_sources", readout)?;
     d.set_item("exploration_scale", brain.exploration_scale())?;
+    d.set_item("last_failure_shortfall", brain.last_failure_shortfall)?;
+    d.set_item("last_sensory_stall", brain.last_sensory_stall)?;
+    d.set_item("last_sensory_overlap", brain.last_sensory_overlap)?;
+    d.set_item("last_vte", brain.last_vte.clone())?;
+    d.set_item("last_arbiter_active", brain.last_arbiter_active)?;
+    d.set_item("last_arbiter_alpha", brain.last_arbiter_alpha)?;
+    d.set_item("last_forward_reliability", brain.last_forward_reliability)?;
+    d.set_item("last_habit_uncertainty", brain.last_habit_uncertainty)?;
+    d.set_item("last_conflict_drive", brain.last_conflict_drive)?;
+    d.set_item("last_arbiter_drives", brain.last_arbiter_drives.clone())?;
+    let brakes = PyList::empty(py);
+    if let Some(reward) = &brain.lattice.reward {
+        for ((source, motor), _) in reward.braked_links.iter() {
+            if let Some(link) = brain.lattice.nodes[source].link(motor) {
+                brakes.append((pos_of(brain, source), pos_of(brain, motor), link.failure_brake))?;
+            }
+        }
+    }
+    d.set_item("braked_links", brakes)?;
     let continuous: Vec<bool> = (0..brain.controllers.len())
         .map(|m| brain.continuous_override.get(&m).copied().unwrap_or(brain.recurrent_context || brain.associative))
         .collect();

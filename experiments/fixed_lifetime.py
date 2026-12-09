@@ -16,8 +16,11 @@ from rule_crossing.simulator import Crossing, GATES
 
 MENUS = (GATES, foraging.FORAGE_ACTIONS, signaling.CHIRPS, dungeon.ACTIONS,
          inspection.INSPECTION_ACTIONS, inspection.KEYS)
-MAX_NODES = 424
-CHANNELS = (MAX_NODES - sum(map(len, MENUS))) // 2 - 1
+# Preserve the original sensory/motor allocation and count the new fixed monitor
+# for each group explicitly; the encoder and all experience streams stay unchanged.
+SENSORY_MOTOR_NODES = 424
+MAX_NODES = SENSORY_MOTOR_NODES + len(MENUS)
+CHANNELS = (SENSORY_MOTOR_NODES - sum(map(len, MENUS))) // 2 - 1
 
 
 def crossing_score(brain, seed, *, random_policy=False):
