@@ -1,0 +1,24 @@
+# Previous integrated default (before the generalization tournament): the full
+# developing brain with the integrated reward and sensory-memory defaults only.
+# Equivalent to INTEGRATED_OPTIONS with all systems; knowledge_stability's 'full' alias.
+associative = true
+systems = ["short-term", "reward", "replay", "prediction"]
+predictive_associations = true
+inhibitory_readout = true
+conjunctions = true
+reward_attention = true
+reward_fast_gain = 10.0
+conjunction_fast_consolidation = 0.1
+sensory_memory = 12
+memory_action_reset = true
+# Stability and failed-action options off, as before the tournament promotion.
+synaptic_inertia = 0.0
+synaptic_asymmetry = false
+competence_gated_inertia = true
+temporal_context = false
+uncertainty_pause = false
+context_gated_plasticity = false
+event_uncertainty = true
+failed_action_brake = 0.0
+failed_action_decay = 0.90
+failure_jitter_gain = 0.0

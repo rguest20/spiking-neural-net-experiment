@@ -60,10 +60,12 @@ def frozen_shared(brain: RustSpikingBrain, trials: list[Trial], signs: tuple[fro
 
 def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None,
                 practice_rounds: int = 48, reversal_rounds: int = 16,
-                ablate_context: bool = False) -> dict:
+                ablate_context: bool = False, sleep_every: int = 16) -> dict:
     """Present the sign and subsequent frames separately, without an external memory."""
     if min(practice_rounds, reversal_rounds) < 1:
         raise ValueError("practice and reversal rounds must be positive")
+    if isinstance(sleep_every, bool) or not isinstance(sleep_every, int) or sleep_every < 0:
+        raise ValueError("sleep_every must be a nonnegative integer")
     world = random.Random(seed)
     old_key, stable_key, new_key = world.sample(KEYS, len(KEYS))
     changed = world.randrange(2)
@@ -91,7 +93,7 @@ def play_shared(seed: int, trace: bool, *, brain: RustSpikingBrain | None = None
             if trace and index < 6:
                 events.append(f"Phase {phase + 1}: {visit.delay} frames -> "
                               f"{'opened' if opened else 'not opened'}{' (quiet)' if quiet else ''}")
-            if (index + 1) % 16 == 0:
+            if sleep_every and (index + 1) % sleep_every == 0:
                 brain.sleep()
         reports.append(stats)
         if phase == 0:

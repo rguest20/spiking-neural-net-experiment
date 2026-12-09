@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crate::lattice::Lattice;
 use crate::node::Id;
-use crate::ordmap::OrdMap;
+use crate::math::ordmap::OrdMap;
 
 #[derive(Clone, Copy, Default)]
 pub struct PairStatistic {

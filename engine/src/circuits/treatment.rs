@@ -9,8 +9,8 @@ use std::time::Instant;
 
 use crate::lattice::Edge;
 use crate::node::Id;
-use crate::ordmap::OrdMap;
-use crate::rng::PyRandom;
+use crate::math::ordmap::OrdMap;
+use crate::math::rng::PyRandom;
 
 pub const SLEEP_INTERVAL: i64 = 32;
 

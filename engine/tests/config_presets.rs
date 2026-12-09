@@ -1,0 +1,113 @@
+mod common;
+
+use std::{fs, path::Path};
+
+use spikebrain_engine::brain::{Brain, Config};
+
+#[test]
+fn every_preset_matches_its_reference_config() {
+    // Mirrors Python resolve_options with PREVIOUS_DEFAULTS, INTEGRATED_OPTIONS,
+    // and the named game_retention conditions, for one two-action menu.
+    // test_rust_engine.py also checks these presets against the live Python definitions.
+    let mut baseline = common::plain_config();
+    baseline.seed = 0;
+    baseline.menus = vec![2];
+    baseline.relay_copies = 1;
+    baseline.associative = true;
+    baseline.systems = vec!["reward".into()];
+    baseline.predictive_associations = true;
+
+    let mut integrated = common::td_config(0);
+    integrated.menus = vec![2];
+    integrated.reward_td = false;
+
+    let mut biological = integrated.clone();
+    biological.synaptic_inertia = 64.0;
+    biological.temporal_context = true;
+    biological.uncertainty_pause = true;
+    biological.context_gated_plasticity = true;
+
+    let mut dungeon = biological.clone();
+    dungeon.failed_action_brake = 3.5;
+    dungeon.failed_action_decay = 0.90;
+    dungeon.failure_jitter_gain = 0.35;
+
+    let mut vte = biological.clone();
+    vte.vte_lookahead = true;
+    vte.vte_value_gain = 2.0;
+    vte.vte_change_gain = 1.2;
+    vte.forward_model_rate = 0.15;
+
+    let mut vte_brake = vte.clone();
+    vte_brake.failed_action_brake = 3.5;
+    vte_brake.failed_action_decay = 0.90;
+    vte_brake.failure_jitter_gain = 0.35;
+
+    let mut referee = dungeon.clone();
+    referee.vte_lookahead = true;
+    referee.vte_value_gain = 1.0;
+    referee.vte_change_gain = 0.5;
+    referee.forward_model_rate = 0.15;
+    referee.vte_habit_attenuation = 0.70;
+
+    let mut expected = std::collections::BTreeMap::from([
+        ("baseline.toml", baseline),
+        ("integrated_previous.toml", integrated),
+        // The tournament winner (bio64_brake_jitter) is the promoted default.
+        ("integrated_default.toml", dungeon.clone()),
+        ("vte_referee.toml", referee),
+        ("biological_64.toml", biological),
+        ("dungeon_brake_3_5.toml", dungeon),
+        ("vte_lookahead.toml", vte),
+        ("vte_brake.toml", vte_brake),
+    ]);
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs");
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("toml") {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let config = Config::from_toml_file(&path).unwrap();
+        config.validate().unwrap();
+        assert_eq!(
+            config.to_toml_string().unwrap(),
+            expected.remove(name).unwrap().to_toml_string().unwrap(),
+            "{name}"
+        );
+        Brain::new(config).unwrap();
+    }
+    assert!(
+        expected.is_empty(),
+        "missing presets: {:?}",
+        expected.keys()
+    );
+}
+
+#[test]
+fn resolved_toml_preserves_wide_seeds_disabled_decay_and_float_bits() {
+    let config = Config::from_toml_str(
+        r#"
+        seed = "-170141183460469231731687303715884105728"
+        reward_pairing_decay = "off"
+        action_recency_decay = 0.9000000000000001
+        synaptic_inertia = -0.0
+        "#,
+    )
+    .unwrap();
+    let round_trip = Config::from_toml_str(&config.to_toml_string().unwrap()).unwrap();
+    round_trip.validate().unwrap();
+    assert_eq!(round_trip.seed, i128::MIN);
+    assert_eq!(round_trip.reward_pairing_decay, None);
+    assert_eq!(round_trip.readout_decay, None);
+    assert_eq!(
+        round_trip.action_recency_decay.to_bits(),
+        0.9000000000000001_f64.to_bits()
+    );
+    assert_eq!(round_trip.synaptic_inertia.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(
+        Config::from_toml_str("").unwrap().reward_pairing_decay,
+        Some(0.5)
+    );
+    assert!(Config::from_toml_str("failed_action_break = 1.0").is_err());
+}

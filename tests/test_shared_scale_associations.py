@@ -5,7 +5,7 @@ from experiments.shared_scale_associations import run
 class SharedScaleTests(unittest.TestCase):
     def test_scale_probe_uses_fixed_shared_neurons_without_external_encoder(self):
         result = run(17, (2, 4), repeats=1)
-        self.assertEqual(result["nodes"], 402)
+        self.assertEqual(result["nodes"], 403)  # includes one fixed conflict monitor
         self.assertEqual(result["queries"], 32)
         self.assertEqual(result["before"]["queries"], 8)
         self.assertEqual(result["early_after_training"]["queries"], 8)

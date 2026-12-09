@@ -1,0 +1,314 @@
+//! Transient failed-action depression on motor contacts.
+
+mod common;
+
+use common::{features, td_config};
+use spikebrain_engine::brain::Brain;
+use spikebrain_engine::node::Id;
+
+fn relay(brain: &Brain, feature: &str) -> Id {
+    let receptor = brain.receptors[&(0, vec![feature.to_owned()])];
+    brain.lattice.nodes[receptor].neighbours[0]
+}
+
+fn set_weight(brain: &mut Brain, source: Id, target: Id, value: f64) {
+    let link = brain.lattice.nodes[source].link_mut(target).unwrap();
+    link.labile = value;
+    link.stable = value;
+    link.refresh_weight();
+}
+
+fn long_term_weights(brain: &Brain) -> Vec<(u64, u64)> {
+    brain
+        .lattice
+        .nodes
+        .iter()
+        .flat_map(|node| &node.links)
+        .map(|link| (link.labile.to_bits(), link.stable.to_bits()))
+        .collect()
+}
+
+fn setup() -> Brain {
+    let mut config = td_config(31);
+    config.menus = vec![2];
+    config.systems = vec!["reward".into()];
+    config.inhibitory_readout = false;
+    config.sensory_memory = 0;
+    config.conjunctions = false;
+    config.failed_action_brake = 3.5;
+    let mut brain = Brain::new(config).unwrap();
+    brain
+        .encode(
+            &features(&["core", "different", "clutter:a", "clutter:b"]),
+            0,
+            true,
+        )
+        .unwrap();
+    let motors = brain.controllers[0].clone();
+    for feature in ["core", "different"] {
+        let source = relay(&brain, feature);
+        set_weight(&mut brain, source, motors[0], 0.55);
+        set_weight(&mut brain, source, motors[1], 0.35);
+    }
+    // Keep the always-active bias out of the distinct-state control.
+    let bias_receptor = brain.receptors[&(0, Vec::new())];
+    let bias = brain.lattice.nodes[bias_receptor].neighbours[0];
+    for motor in motors {
+        brain.lattice.nodes[bias].link_mut(motor).unwrap().plastic = false;
+    }
+    brain
+}
+
+#[test]
+fn explicit_failure_shifts_action_despite_changed_clutter() {
+    let mut brain = setup();
+    let original = features(&["core", "clutter:a"]);
+    let changed = features(&["core", "clutter:b"]);
+    let distinct = features(&["different", "clutter:b"]);
+    let core = relay(&brain, "core");
+    let motor = brain.controllers[0][0];
+    assert_eq!(brain.choose(&original, 0, false).unwrap(), Some(0));
+    let before = long_term_weights(&brain);
+    let mut control = brain.clone();
+    assert_eq!(control.choose(&changed, 0, false).unwrap(), Some(0));
+
+    brain.feedback(-1.0, false).unwrap();
+    let mut positive_outcome = brain.clone();
+    positive_outcome.feedback(1.0, false).unwrap();
+    assert_eq!(
+        positive_outcome.lattice.nodes[core]
+            .link(motor)
+            .unwrap()
+            .failure_brake,
+        0.0
+    );
+
+    // Check accumulation up to the per-contact limit.
+    for _ in 0..4 {
+        brain.feedback(-1.0, false).unwrap();
+    }
+    let link = brain.lattice.nodes[core].link(motor).unwrap();
+    assert_eq!(link.failure_brake, 4.0);
+    assert_eq!(link.fast, 0.0);
+    assert!(brain.lattice.effective_weight(core, motor) < 0.0);
+    assert_eq!(brain.choose(&changed, 0, false).unwrap(), Some(1));
+    let remaining = brain.lattice.nodes[core].link(motor).unwrap().failure_brake;
+    assert!(remaining > 0.0 && remaining < 4.0);
+    assert_eq!(before, long_term_weights(&brain));
+
+    let mut distinct_probe = brain.clone();
+    assert_eq!(distinct_probe.choose(&distinct, 0, false).unwrap(), Some(0));
+    for reset in [
+        Brain::start_episode,
+        Brain::reset_activity,
+        Brain::ablate_context,
+    ] {
+        let mut probe = brain.clone();
+        reset(&mut probe);
+        assert_eq!(
+            probe.lattice.nodes[core].link(motor).unwrap().failure_brake,
+            0.0
+        );
+        assert!(probe
+            .lattice
+            .reward
+            .as_ref()
+            .unwrap()
+            .braked_links
+            .is_empty());
+        assert_eq!(probe.choose(&changed, 0, false).unwrap(), Some(0));
+    }
+}
+
+#[test]
+fn frozen_td_depresses_the_previous_motor_without_reward_learning() {
+    let mut brain = setup();
+    let source = relay(&brain, "clutter:a");
+    let positive = brain.lattice.reward.as_ref().unwrap().positive;
+    set_weight(&mut brain, source, positive, 0.65);
+    let before = long_term_weights(&brain);
+    assert_eq!(
+        brain
+            .choose(&features(&["core", "clutter:a"]), 0, false)
+            .unwrap(),
+        Some(0)
+    );
+    assert_eq!(
+        brain
+            .choose(&features(&["core", "clutter:b"]), 0, false)
+            .unwrap(),
+        Some(1)
+    );
+    let reward = brain.lattice.reward.as_ref().unwrap();
+    assert!(reward.last_compared);
+    assert!(reward.last_td_error < -0.05);
+    assert_eq!(reward.td_updates, 0);
+    assert_eq!(reward.reward_updates, 0);
+    assert_eq!(reward.critic_updates, 0);
+    assert_eq!(reward.td_pred, [0.0, 0.0]);
+    assert_eq!(before, long_term_weights(&brain));
+    let core = relay(&brain, "core");
+    let motor = brain.controllers[0][0];
+    assert!(brain.lattice.nodes[core].link(motor).unwrap().failure_brake > 0.0);
+}
+
+#[test]
+fn unchanged_receptors_brake_the_previous_action_in_training_and_frozen_probes() {
+    for learn in [true, false] {
+        let mut brain = setup();
+        brain.failure_jitter_gain = 0.35;
+        let cue = features(&["core", "clutter:a"]);
+        let reordered = features(&["clutter:a", "core", "core"]);
+        let source = relay(&brain, "core");
+        let motor = brain.controllers[0][0];
+        let before = long_term_weights(&brain);
+        assert_eq!(brain.choose(&cue, 0, learn).unwrap(), Some(0));
+
+        brain.sense(&reordered, 0, learn).unwrap();
+        assert!(brain.last_sensory_stall);
+        assert_eq!(brain.last_failure_shortfall, 0.5);
+        assert_eq!(brain.last_chosen_motor, None);
+        let brake = brain.lattice.nodes[source]
+            .link(motor)
+            .unwrap()
+            .failure_brake;
+        assert!(brake > 0.0);
+        let mut without_jitter = brain.clone();
+        without_jitter.failure_jitter_gain = 0.0;
+        assert_eq!(brain.motor_step(0, learn).unwrap(), Some(1));
+        without_jitter.motor_step(0, learn).unwrap();
+        assert_ne!(brain.decision_state(), without_jitter.decision_state());
+        assert_eq!(brain.last_failure_shortfall, 0.0);
+        assert_eq!(brain.lattice.reward.as_ref().unwrap().feedback_count, 0);
+        if !learn {
+            assert_eq!(before, long_term_weights(&brain));
+        }
+    }
+}
+
+#[test]
+fn rotating_clutter_brakes_only_above_the_overlap_threshold() {
+    let original = features(&["core", "room", "key", "torch", "clutter:a", "noise:a"]);
+    for (cue, shared, stalled) in [
+        (
+            features(&["core", "room", "key", "torch", "clutter:b", "noise:a"]),
+            6.0,
+            true,
+        ),
+        (
+            features(&["core", "room", "key", "torch", "clutter:b", "noise:b"]),
+            5.0,
+            false,
+        ),
+    ] {
+        let mut brain = setup();
+        brain.encode(&original, 0, true).unwrap();
+        brain.encode(&cue, 0, true).unwrap();
+        assert_eq!(brain.choose(&original, 0, false).unwrap(), Some(0));
+        brain.sense(&cue, 0, false).unwrap();
+        // The shared encoder adds one bias receptor to both six-feature inputs.
+        assert_eq!(brain.last_sensory_overlap, Some(shared / 7.0));
+        assert_eq!(brain.last_sensory_stall, stalled);
+        assert_eq!(brain.last_failure_shortfall, if stalled { 0.5 } else { 0.0 });
+        assert_eq!(brain.motor_step(0, false).unwrap(), Some(if stalled { 1 } else { 0 }));
+        assert_eq!(brain.lattice.reward.as_ref().unwrap().feedback_count, 0);
+    }
+}
+
+#[test]
+fn terminal_outcome_clears_pending_stall_across_repeated_observations() {
+    let mut brain = setup();
+    let cue = features(&["core", "clutter:a"]);
+
+    assert_eq!(brain.choose(&cue, 0, false).unwrap(), Some(0));
+    brain.feedback(0.0, true).unwrap();
+
+    // The following trial may begin with the exact same sensory pattern. Its
+    // first observation has no preceding action in that trial to suppress.
+    brain.sense(&cue, 0, false).unwrap();
+    assert!(!brain.last_sensory_stall);
+    assert_eq!(brain.last_failure_shortfall, 0.0);
+    assert_eq!(brain.last_chosen_motor, None);
+}
+
+#[test]
+fn changed_receptors_with_neutral_feedback_do_not_brake() {
+    let mut brain = setup();
+    assert_eq!(
+        brain.choose(&features(&["core"]), 0, false).unwrap(),
+        Some(0)
+    );
+    brain.sense(&features(&["different"]), 0, false).unwrap();
+    assert_eq!(brain.last_sensory_overlap, Some(0.5));
+    brain.feedback(0.0, false).unwrap();
+    assert!(!brain.last_sensory_stall);
+    assert_eq!(brain.last_failure_shortfall, 0.0);
+    assert!(brain
+        .lattice
+        .reward
+        .as_ref()
+        .unwrap()
+        .braked_links
+        .is_empty());
+}
+
+#[test]
+fn stall_is_consumed_once_and_cleared_on_resets() {
+    let mut brain = setup();
+    let cue = features(&["core"]);
+    brain.choose(&cue, 0, false).unwrap();
+    for reset in [
+        Brain::start_episode,
+        Brain::reset_activity,
+        Brain::ablate_context,
+    ] {
+        let mut probe = brain.clone();
+        reset(&mut probe);
+        probe.sense(&cue, 0, false).unwrap();
+        assert!(!probe.last_sensory_stall);
+        assert!(probe
+            .lattice
+            .reward
+            .as_ref()
+            .unwrap()
+            .braked_links
+            .is_empty());
+    }
+    brain.sense(&cue, 0, false).unwrap();
+    let source = relay(&brain, "core");
+    let motor = brain.controllers[0][0];
+    let brake = brain.lattice.nodes[source]
+        .link(motor)
+        .unwrap()
+        .failure_brake;
+    assert!(brake > 0.0);
+    brain.advance(1, false).unwrap();
+    brain.sense(&cue, 0, false).unwrap();
+    assert!(!brain.last_sensory_stall);
+    assert!(
+        brain.lattice.nodes[source]
+            .link(motor)
+            .unwrap()
+            .failure_brake
+            < brake
+    );
+}
+
+#[test]
+fn moderate_brake_allows_two_presses_before_displacing_a_strong_motor() {
+    let mut brain = setup();
+    let cue = features(&[
+        "press:1", "press:2", "press:3", "press:4", "press:5", "press:6",
+    ]);
+    brain.encode(&cue, 0, true).unwrap();
+    let motors = brain.controllers[0].clone();
+    for feature in &cue {
+        let source = relay(&brain, feature);
+        set_weight(&mut brain, source, motors[0], 0.55);
+        set_weight(&mut brain, source, motors[1], 0.20);
+    }
+    assert_eq!(brain.choose(&cue, 0, false).unwrap(), Some(0));
+    assert!(brain.lattice.last_drive(motors[0]) > 2.5);
+    assert_eq!(brain.choose(&cue, 0, false).unwrap(), Some(0));
+    assert_eq!(brain.choose(&cue, 0, false).unwrap(), Some(1));
+}

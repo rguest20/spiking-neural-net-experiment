@@ -17,13 +17,17 @@ def probe(brain, seed, *, reset=False, random_policy=False):
                for _ in range(50) for goal in range(2))
 
 
-def run(seed, episodes):
+def run(seed, episodes, selections=None):
+    """Legacy aversive baseline/recurrent pair, or each (label, options) selection when given."""
     if episodes < 1:
         raise ValueError("episodes must be positive")
+    configured = selections is not None
+    if not configured:
+        selections = [(name, {"plasticity": "aversive", "recurrent_context": recurrent})
+                      for name, recurrent in (("baseline", False), ("recurrent", True))]
     results = {}
-    for recurrent in (False, True):
-        brain = create_brain((ACTIONS,), seed + 1000,
-                             plasticity="aversive", recurrent_context=recurrent)
+    for label, options in selections:
+        brain = create_brain((ACTIONS,), seed + 1000, **options)
         initial_nodes = size(brain)[0]
         before = probe(brain, seed + 2000)
         baseline = probe(brain, seed + 2000, random_policy=True)
@@ -35,8 +39,10 @@ def run(seed, episodes):
                 brain.sleep()
         after = probe(brain, seed + 2000)
         reset = probe(brain, seed + 2000, reset=True)
-        results["recurrent" if recurrent else "baseline"] = {
+        results[label] = {
             "initial_nodes": initial_nodes, "nodes": size(brain)[0],
             "before": before, "random": baseline, "after": after, "context_reset": reset,
         }
+        if configured:
+            results[label]["config_toml"] = brain.config_toml()
     return {"seed": seed, "episodes": episodes, "probe_trials": 100, "results": results}

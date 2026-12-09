@@ -148,7 +148,7 @@ class NeuralContextTests(unittest.TestCase):
     def test_fixed_budget_probe_supports_new_recurrent_links(self):
         result = run(17, "off", 2, "sequential", recurrent_context=True)
         self.assertTrue(result["recurrent_context"])
-        self.assertEqual(result["nodes"], 424)
+        self.assertEqual(result["nodes"], 425)  # includes one fixed conflict monitor
         self.assertGreater(result["changed_after_a"], 0)
 
     def test_local_recurrence_control_learns_on_existing_nodes(self):

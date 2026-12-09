@@ -21,18 +21,18 @@ CONDITIONS = {
 }
 
 
-def play(start, world, policy, *, unfamiliar):
+def play(start, world, policy, *, unfamiliar, lock="red", adaptive=False, turns=10):
     scene = start
     moves = repeats = 0
     previous_action = None
     previous_changed = True
-    for _ in range(10):
+    for _ in range(turns):
         cue = dungeon.shared_observation(scene, world, unfamiliar=unfamiliar)
         action = policy(cue)
         if action is None:
             break
         moves += 1
-        next_scene, event = dungeon.step(scene, action, "red")
+        next_scene, event = dungeon.step(scene, action, lock, adaptive=adaptive)
         repeats += action == previous_action and not previous_changed and next_scene == scene
         previous_action, previous_changed = action, next_scene != scene
         scene = next_scene

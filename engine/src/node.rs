@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use crate::temporal_context::ContextPattern;
+use crate::memory::temporal_context::ContextPattern;
 
-use crate::pymath::{pmax, pmin, ppow, psum};
+use crate::math::pymath::{pmax, pmin, ppow, psum};
 
 pub type Pos = (i32, i32);
 pub type Id = usize;
@@ -41,11 +41,13 @@ pub enum Kind {
     Memory,
     InhibitoryMemory,
     MemoryGate,
+    /// Fixed coincidence monitor for competing motor plans.
+    Conflict,
 }
 
 impl Kind {
     pub fn is_credit(self) -> bool {
-        !matches!(self, Kind::Plain | Kind::InhibitoryRelay)
+        !matches!(self, Kind::Plain | Kind::InhibitoryRelay | Kind::Conflict)
     }
 
     pub fn is_interneuron(self) -> bool {
@@ -69,6 +71,7 @@ impl Kind {
             Kind::Memory => "memory",
             Kind::InhibitoryMemory => "inhibitory_memory",
             Kind::MemoryGate => "memory_gate",
+            Kind::Conflict => "conflict",
         }
     }
 }
@@ -144,6 +147,8 @@ pub struct Synapse {
     pub prediction: ActionPrediction,
     pub motor_inhibition: f64,
     pub fast: f64,
+    /// Transient depression on a motor contact after a failed action.
+    pub failure_brake: f64,
 }
 
 impl Synapse {
@@ -164,6 +169,7 @@ impl Synapse {
             prediction: ActionPrediction::default(),
             motor_inhibition: 0.0,
             fast: 0.0,
+            failure_brake: 0.0,
         }
     }
 
@@ -341,15 +347,15 @@ impl Node {
             potential: 0.0,
             refractory: 0,
             threshold: 1.0,
-            refractory_ticks: 2,
+            refractory_ticks: if kind == Kind::Conflict { 0 } else { 2 },
             adaptation_rate: 0.0,
             adaptation_decay: 0.8,
             adaptation: 0.0,
-            membrane_retention: 0.6,
+            membrane_retention: if kind == Kind::Conflict { 0.0 } else { 0.6 },
             potentiation_rate: 0.25,
             synaptic_retention: 0.95,
             action_recency: 0.0,
-            fixed_infrastructure: false,
+            fixed_infrastructure: kind == Kind::Conflict,
             context_activity: 0.0,
             context_tick: 0,
             context_generation: 0,
@@ -506,7 +512,7 @@ impl Node {
                 self.learn_sequence();
                 Ok(())
             }
-            Kind::Conjunction | Kind::Interneuron | Kind::Memory | Kind::InhibitoryMemory | Kind::MemoryGate => Ok(()),
+            Kind::Conjunction | Kind::Interneuron | Kind::Memory | Kind::InhibitoryMemory | Kind::MemoryGate | Kind::Conflict => Ok(()),
         }
     }
 

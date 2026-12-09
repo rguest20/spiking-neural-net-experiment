@@ -103,3 +103,253 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
 17. **Minimal sufficient architecture and mechanism interference.** Test whether individually useful mechanisms interfere when combined, and whether a smaller architecture can acquire and retain capability more reliably. Screen independent omissions and selected pairs, then replicate promising interactions at longer training budgets and across tasks. Match experience and network growth where practical; separate frozen lesions from independently trained brains. Measure acquisition, retention, adaptation, transfer and cost. The initial screen found noisy pairwise effects; six-seed memory controls supported sensory memory's causal contribution to delayed reporting, while a three-seed seasonal screen found reward important for safe/toxic discrimination and no consistent replay effect. These results do not establish a minimal architecture.
 
 18. **Eligibility-tagged homeostasis and self-interleaved learning.** First measure sequential interference with long exposure and blockwise frozen probes: train A, then a conflicting B that reuses A's sensory and motor channels under a visible context, then unfamiliar C/D. Require independent A/B acquisition controls, both task orders, interleaved exposure as a positive control, and multiple seeds. Test synapse-local inertia based on existing stable credit, with separate controls for symmetric damping, LTD-biased protection, eligibility/reward capture, slow labile relaxation, and prediction-error-gated reconsolidation. The mechanism must retain earlier skills without preventing later learning or correction after a genuinely surprising error. Then test whether the brain can generate its own interleaving: let partial sensory overlap or an internal prediction error recruit a previously learned recurrent pattern, and let internal neural activity decide when to rehearse it. Do not feed the environment's task identity, request a particular memory, or supply an old action sequence. Compare against quiet-time spontaneous replay, replay ablation, and externally interleaved positive controls, while logging internally reactivated populations and skill retention. The current periodic noise-driven replay is a starting point, not evidence of similarity-triggered recall.
+
+19. **Cross-game stability and adaptation.** Compare symmetric inertia, temporal context and the uncertainty pause in dungeon navigation, delayed doors, signaling and seasonal foraging. Probe the old and new rules on a frozen learner after each dungeon lock switch, and test the fixed-lock wrong-key starts separately against continued mixed starts. Match seeds and observations across conditions and check early and final acquisition alongside retention before changing the reward-learning defaults.
+
+    **Screen complete; mechanisms remain opt-in.** The follow-up separated
+    global reward-EMA competence gating, outcome-timed uncertainty updates,
+    and temporal-context gating of motor plasticity while preserving sharp
+    readout gating. The all-mechanisms condition did not retain a familiar red
+    dungeon policy after blue training. Cued foraging improved in aggregate,
+    while uncued foraging and delayed-door adaptation declined. See the
+    matched six-seed protocols and scores in
+    [EXPERIMENTS.md](EXPERIMENTS.md#competence-gated-inertia-event-uncertainty-and-plasticity-only-context-gating).
+    The dungeon probe now includes both familiar and unfamiliar observations;
+    the earlier unfamiliar-only probe could not measure red retention because
+    it scored zero immediately after red acquisition too.
+
+    The next useful experiment should address selectivity rather than increase
+    the protection coefficient: separate motor from critic inertia, and
+    distinguish expected early failure from unexpected change using only
+    recent observed outcomes. Measure whether the pause is suppressing stable
+    writes during ordinary exploration. For context protection, compare the
+    current `TemporalContext::gain` plasticity multiplier with a similarity
+    gated update on anchored contacts and unattenuated updates on unanchored
+    contacts, holding readout gating fixed. Evaluate familiar retention,
+    unfamiliar generalization and adaptation together. Do not make any of
+    these mechanisms default until the tradeoff replicates on fresh seeds.
+
+    Follow up on the acquisition loss by testing motor and critic inertia separately. The first outcome-gated inertia screen preserved a little more of the old signaling mapping, but reduced revised-rule performance, and it did not restore initial dungeon acquisition. Test smaller protection ceilings and faster versus slower local outcome estimates. Match exposure to the synthetic retention and dungeon experiments. For the dungeon, independently train both locks and compare visible and hidden context cues under the same rules and budgets.
+
+    Test synapse-local metaplasticity with temporal context and the uncertainty pause enabled together. Start each contact with zero protection. Increase protection gradually when repeated outcomes support an eligibility-tagged association. Use the direction of the reward evidence so consistent failures cannot build protection through low variance alone. Associate protection with the sensory context present when this evidence accumulates. Slow changes to the stable component, while allowing fast and labile updates at their usual rates. In the matching context, sustained contradictory outcomes should relax protection after the initial uncertainty pause. Check this explicitly on visible context switches and unannounced reversals. Compare against zero inertia and fixed inertia with the same paired gates, and score acquisition, retention and corrective learning on both the synthetic task and the dungeon. [Synaptic metaplasticity](https://pubmed.ncbi.nlm.nih.gov/15721245/)
+
+    Compare the current mixed TD and outcome error averages with separate outcome and intermediate-transition averages. Measure pause activity at a rule switch and during steady failure. Preserve zero-valued outcomes when they carry evidence, and verify that the game supplies only its ordinary feedback. In a separate control, vary how prediction errors affect the plasticity of anchored contacts, while holding their readout fixed. Check whether sustained contradictory outcomes can release a previously useful association without erasing it after one surprising event. Compare visible rule cues, an unannounced reversal within a visible context, and a hidden regime that can be inferred only from recent outcomes. [Expected and unexpected uncertainty](https://doi.org/10.1016/j.neuron.2005.04.026)
+
+20. **Systems-level competition after a rule switch.** The post-blue trace, replay/inhibitory screen, and follow-up stable-protection/frustration screen are recorded in [EXPERIMENTS.md](EXPERIMENTS.md#post-blue-route-trace-endogenous-replay-and-inhibitory-readout). Red recall failed even when red had been acquired: from the hallway with a blue key, the frozen policy changed from backtracking for red to repeatedly unlocking the red door; the critic stayed positive while the relative motor ranking shifted. Quiet-time endogenous replay, sensory-linked inhibition, context-protected stable motor contacts and generic frustration-driven conjunction growth did not restore red in the small matched screens. Stable protection prevented the measured west-contact stable-weight decline but blue-trained unlock drive still won. The hidden lock rule is absent from the sensory input, so there is no red-door feature for a conjunction to bind.
+
+    Continue with a general, internally generated route-replay mechanism that can reactivate older sequence activity without receiving task identity, environment state or a requested route. Compare it against the current replay circuit and an equal quiet-time replay-disabled control. Record replayed source populations and whether reactivation includes earlier and recent activity, alongside frozen red/blue scores. For inhibition, compare the current sensory interneurons with local context-linked inhibitory competition that scales with active excitatory motor drive. Keep an associative no-inhibition control, use the same sensory/action/reward interface, and measure per-action inhibitory current to verify that inhibition changes the action ranking before claiming retention. Do not provide an explicit `No-Key` rule to the learner; all inhibitory context must emerge from ordinary sensory relay activity.
+21. **State-specific failed-action working memory under sensory variation.** The explicit hash-keyed D2-like brake and one-decision failure jitter are implemented and screened in [EXPERIMENTS.md](EXPERIMENTS.md#state-specific-failed-action-brake-and-phasic-jitter). The combined setting improved initial dungeon acquisition on six seeds but did not recover red after blue. Exact receptor-set hashes failed to match because scenery changed between repeated hallway observations; brake-only also reduced red acquisition. Delayed doors were unchanged because each trial has one action and explicitly resets the transient map; uncued-foraging effects were mixed. Keep this external working-memory scaffold opt-in and do not describe it as neural working memory.
+
+    The next screen replaced the hash with transient synaptic depression and
+    enabled TD comparisons in frozen probes. Gain 3.5 recovered 12/180 Red wins
+    after Blue, all from seed 29. The local brake survives changes in clutter
+    and can also affect distinct states that share active contacts. Score the
+    same trained checkpoint with and without the brake during evaluation to
+    measure how much recovery comes from decision-time inhibition. Compare
+    negative TD errors with observed negative outcomes and score repeated
+    actions that receive no explicit failure. See the
+    [synaptic depression screen](EXPERIMENTS.md#synaptic-failed-action-depression-with-frozen-td-comparisons).
+
+    On twelve fresh seeds, the combined setting improved dungeon acquisition
+    and recovered only 3/360 Red probes after Blue, all on seed 111. Brake only
+    recovered 2/360 on seed 108. Delayed doors retained more old responses at
+    the cost of revised ones, and both foraging versions lost total reward.
+    The [fresh-seed screen](EXPERIMENTS.md#synaptic-brake-replication-on-fresh-seeds-and-other-games)
+    also found an interaction with ordinary fast reward credit in delayed
+    doors.
+
+    Giving the brake independent synaptic storage restored delayed-door
+    adaptation and partially recovered foraging. It also reduced the prior
+    dungeon acquisition gain and returned post-Blue recovery to zero.
+    The seed 101 and 108 courtyard traces were identical at per-contact
+    ceilings of 1.5 and 4.0. Observable stall feedback changed both routes
+    and led to treasure for seed 101. See the
+    [independent brake screen](EXPERIMENTS.md#independent-synaptic-failure-brake-with-a-40-ceiling).
+
+    An exact receptor comparison generated an endogenous shortfall on repeated
+    inputs without stall rewards. Under random scenery it rarely fired. Brake
+    alone recovered 1/360 Red probes after Blue and the combined arm recovered
+    none. See the [terminal-only screen](EXPERIMENTS.md#endogenous-stall-detection-from-exact-receptor-matches).
+
+22. **Use action-contingent sensory change for stall detection.** The matched
+    factorial comparison found that a 0.78 overlap cutoff removes the earlier
+    Red-after-Blue gain, while clearing stall state at trial outcomes reduces
+    foraging reward. See the
+    [isolated results](EXPERIMENTS.md#trial-boundary-clearing-and-a-078-sensory-overlap-threshold).
+    Test a general sensorimotor mechanism that relates each chosen action to
+    the next sensory change, and brakes only when repeated action-state pairs
+    produce no meaningful change. Keep reward and terminal feedback as
+    ordinary inputs; do not identify rooms, species, or whether an action is
+    “correct” outside the neural architecture. Compare against no brake and
+    receptor-overlap-only controls, and measure valid transitions, repeated
+    no-op behavior, dungeon transfer and foraging reward on matched seeds.
+
+23. **Precision-weighted, conjunctive forward models for covert lookahead.**
+    The [VTE screen](EXPERIMENTS.md#action-conditioned-forward-synapses-and-covert-vte-lookahead)
+    found that additive forward synapses predict action-independent features
+    well. However, they cannot express state × action outcomes, and
+    unpredictable scenery flattens the predicted-change term. Test three
+    general changes on matched seeds:
+    - Route efference copies through conjunctive feature × action cells
+      grown on forward prediction error.
+    - Weight each feature's contribution to the change term by a locally
+      learned predictability trace. Weighting should come from the
+      feature's own past prediction error, not from its name.
+    - Replace the weight-readout rollout with a spike-propagated covert
+      rollout through suppressed motors.
+
+    Compare these with no-VTE, value-only and change-only arms. Lesion the
+    forward population on frozen copies. Measure post-Blue Red recovery,
+    repeated no-op actions, cued foraging and Signaling adaptation.
+
+    *Partly tested (#23).* Sparse (feature, efference) conjunctions and
+    error-variance precision were added as synaptic tables, not as grown
+    cells. Precision separated structural features (≈0.85–1.0) from scenery
+    (≈0.3–0.6), and stalled courtyard actions now predict little change.
+    Dungeon acquisition fell rather than improved, and the post-Blue recovery
+    was not reproduced ([results](EXPERIMENTS.md#23-conjunctive-forward-synapses-predictability-precision-and-episode-boundaries)).
+    Remaining open: grown conjunctive cells, a spike-propagated rollout,
+    forward-model lesions, and a covert bias scaled relative to the habit
+    drive rather than by fixed gains.
+
+
+24. **Habit/lookahead arbitration that keeps the policy active.** The
+    [generalization tournament](EXPERIMENTS.md#generalization-tournament-and-vte-habit-arbitration)
+    found that `vte_habit_attenuation` stops exploration. Scaling habitual
+    drive by (1 − a) whenever the pause, shortfall or brake is active pushes
+    every motor below threshold, so most training episodes end with no action.
+    The trigger is active on 60–90% of early decisions. Test two general
+    replacements:
+    - A contrast-preserving arbitration that compresses differences in
+      habitual drive around their mean, keeping total motor excitation.
+    - A trigger based on surprise relative to the learner's own running
+      failure rate.
+
+    Compare at matched quiet-decision rates and against brake + jitter, the
+    tournament's best general arm. Score all eight tournament metrics, not
+    only dungeon retention.
+
+    *Status:* the contrast-preserving, reliability-gated referee
+    (`configs/vte_referee.toml`) is implemented. On 12 seeds it raises Red after
+    Blue from 10/360 to 58/360 with no loss on the other tournament metrics
+    ([results](EXPERIMENTS.md#promoted-default-and-the-reliability-gated-vte-referee)).
+    It still has no quiet episodes. Still open:
+    - The trigger is active on 85–91% of training decisions, because residual
+      brakes are nearly always present. Test a brake-magnitude or
+      running-failure-rate-relative trigger.
+    - After a rule switch the forward model keeps predicting the stale outcome.
+      Test faster forward-model revision on surprise, for example
+      uncertainty-gated forward learning rates.
+    - Compare against a learned arbitration circuit.
+
+25. **Suppress stale covert efficacy with local failure brakes.** Discount
+    predicted state change by the summed active motor brake, normalised by
+    `failed_action_brake`, without changing learned forward synapses or predicted
+    value. Trigger habit uncertainty only when an individual active contact has
+    `failure_brake > 0.25` or stable writes are paused. Compare
+    `integrated_default` and `vte_referee` on the unchanged 12-seed confirmation
+    panel, with frozen Seed 29/101 hallway traces and training arbitration duty
+    cycles. This tests immediate failure-sensitive arbitration, not learned
+    rule inference; the existing synaptic-table forward readout remains scaffolding.
+
+    *Tested, negative (#25).* Training arbitration duty fell to 24.6% / 18.4%
+    for Seeds 29 / 101, but Red after Blue fell from the previous referee's
+    58/360 to 1/360 (integrated default: 10/360). The six non-dungeon metrics
+    stayed bit-identical. Individual hallway brakes were too small to engage
+    the new threshold; clutter also hid the first failed unlock from the stall
+    detector. See [results](EXPERIMENTS.md#25-brake-discounted-covert-change-and-thresholded-habit-uncertainty).
+    Follow-ups: separate discount-only and threshold-only matched controls;
+    compare a contact-count-normalised or aggregate-brake uncertainty signal;
+    investigate general sensory-noise tolerance in stall detection. These are
+    proposals, not changes made in this experiment.
+
+26. **Spiking motor-conflict monitor.** Replace the individual-contact brake
+    threshold with one fixed coincidence-sensitive conflict cell per action
+    group. Each nonnegative post-brake drive supplies `0.60 * drive / leader`;
+    threshold 1.0, no membrane retention or refractory interval. Its spike (or
+    the existing stable-write pause) gates the reliability-weighted referee.
+    Retain the brake discount of covert change. Compare the unchanged 12-seed
+    confirmation panel and frozen Seed 29/101 hallway probes, recording spikes,
+    coincidence drive, α and training duty cycles. The monitor is spiking;
+    normalisation, fixed input gain and the referee remain engineered circuitry,
+    not evidence of learned conflict detection or ACC equivalence.
+
+    *Tested (#26).* Post-Blue Red recovery is 36/360 across eight seeds, versus
+    10/360 for integrated default, 1/360 for the individual-contact threshold,
+    and 58/360 for the original residual-brake referee. The six other metrics
+    remain bit-identical, but Red acquisition drops to 270/360. Conflict spikes
+    occur on every training choice in Seeds 29/101, with α active on all but
+    their first choice: this monitor does not achieve selective conflict timing.
+    See [results](EXPERIMENTS.md#26-spiking-motor-conflict-cell).
+    Next: a matched scalar-gate control and general population-size-aware
+    inhibitory competition, tested across action-group sizes. Do not infer a
+    learned ACC-like capability from the fixed cell and gain.
+
+27. **Top-two motor coincidence and quadratic efficacy suppression.** Supply
+    the spiking conflict monitor with only the leader and runner-up's
+    nonnegative post-brake drives, using `0.60 * (1 + runner_up / leader)`.
+    Retain the zero-input guard, stable-write pause and forward-reliability
+    gate. Square the remaining efficacy factor `(1 - brake_inhibition)` in
+    the covert change score. Compare the unchanged 12-seed confirmation panel
+    and frozen Seed 29/101 hallway probes, including conflict spikes and α
+    training duty. Test six-motor clear/competing plans, permutations and ties.
+    These fixed readout changes test selectivity and recovery; they do not
+    establish learned conflict detection or faster forward-synapse revision.
+
+    *Tested (#27).* Red-after-Blue recovery rises to 64/360 (eight seeds),
+    versus 36/360 for #26 and 10/360 for integrated default. Red acquisition
+    improves from 270 to 289/360 but remains below default's 340/360. All six
+    non-dungeon metrics remain bit-identical. Combined α duty falls from
+    approximately 99.998% to 95.03% / 87.09% for Seeds 29 / 101, which remains
+    broad rather than selectively timed. Neither hallway trace chooses west
+    or reaches treasure, despite west often leading the discounted Δs score.
+    See [results](EXPERIMENTS.md#27-top-two-conflict-coincidence-and-quadratic-change-discount).
+    Follow-ups: separate top-two-only and quadratic-only controls; measure
+    pause-override persistence and the relative contributions of residual habit,
+    predicted value and change during frozen probes. These are diagnostic
+    proposals; no further controller or learning changes are implemented.
+
+28. **Saturating conductance for the top-two conflict inputs.** Replace
+    leader-normalised coincidence with `min(0.60, 0.40 * leader)` plus
+    `min(0.60, 0.40 * runner_up)`, using the same nonnegative post-brake drives.
+    Retain the spiking cell, stable-write pause, reliability gate and quadratic
+    Δs discount. Verify silence for weak ties and one strong habit, and firing
+    for two strong plans. Run the unchanged 12-seed confirmation and Seed
+    29/101 duty diagnostics to test whether acquisition approaches default's
+    340/360 while maintaining at least #27's 64/360 post-Blue recovery. These
+    are experimental targets, not guaranteed consequences of the input law.
+
+    *Tested, targets not met (#28).* Red acquisition rises only from #27's
+    289/360 to 296/360 (default: 340/360), while Red-after-Blue recovery falls
+    from 64/360 to 33/360. Blue acquisition also falls, from 254 to 246/360.
+    Six non-dungeon metrics remain bit-identical. Combined α duty falls to
+    81.77% / 65.18% for Seeds 29 / 101, but Blue-phase duty increases to
+    90.17% / 94.10%. Both hallway monitors saturate at 1.20 on every turn.
+    See [results](EXPERIMENTS.md#28-saturating-conductance-for-conflict-inputs).
+    Next diagnostics could examine aggregate motor-drive scale and active
+    contact counts alongside pause overrides before proposing another input
+    law. No further mechanism or parameter tuning is implemented here.
+
+29. **Amplitude × relative-margin conflict input with spike-only arbitration.**
+    Test `min(1.20, 0.40 * (leader + runner_up)) * clamp(runner_up / leader, 0, 1)`,
+    with zero input for `leader <= 1e-6`, and remove the stable-write-pause
+    override from habit uncertainty. Retain the quadratic Δs brake discount.
+    Run the unchanged twelve-seed confirmation plus Seed 29/101 duty counters.
+    Predeclared acceptance: full-precision geometric mean >= 0.761, post-Blue
+    Red recovery >= 64/360, and no loss on the six non-dungeon metrics relative
+    to #27. Otherwise restore #27's top-two ratio gate and pause override,
+    its tests, and verify Rust tests plus fresh Seed 29/101 results. The saved
+    #27 geometric mean is 0.760782965 (reported rounded as 0.761); use the
+    user's explicit 0.761 candidate cutoff without rounding candidate scores.
+
+    *Tested, rejected and rolled back (#29).* The selective candidate achieves
+    14/360 post-Blue recovery and geometric mean 0.626206, failing both bars;
+    the six non-dungeon metrics remain unchanged. Candidate α duty is 35.42%
+    / 29.68% for Seeds 29 / 101, close to conflict-spike duty, but lower duty
+    does not preserve recovery. Restored #27's motor code and tests, retained
+    quadratic Δs discount, rebuilt the extension and passed 103 Rust tests,
+    273 Python tests and 19 recorded regression checks. Fresh Seed 29/101
+    diagnostic records exactly reproduce #27, including 7/30 and 0/30 recovery
+    and 95.03% / 87.09% α duty. See
+    [results](EXPERIMENTS.md#29-amplitude--relative-margin-candidate-and-automatic-rollback).
+    The active implementation is #27; no additional refinement is retained.

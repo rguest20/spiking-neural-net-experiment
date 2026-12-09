@@ -1,0 +1,22 @@
+# Plain associative recurrence with neural reward and pre-integration readout.
+associative = true
+systems = ["reward"]
+predictive_associations = true
+inhibitory_readout = false
+conjunctions = false
+reward_attention = false
+reward_fast_gain = 0.0
+conjunction_fast_consolidation = 0.0
+sensory_memory = 0
+memory_action_reset = false
+# Stability and failed-action options off, as before the tournament promotion.
+synaptic_inertia = 0.0
+synaptic_asymmetry = false
+competence_gated_inertia = true
+temporal_context = false
+uncertainty_pause = false
+context_gated_plasticity = false
+event_uncertainty = true
+failed_action_brake = 0.0
+failed_action_decay = 0.90
+failure_jitter_gain = 0.0

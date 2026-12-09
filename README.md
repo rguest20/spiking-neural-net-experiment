@@ -25,6 +25,17 @@ implementation and runs 14-42x faster. It is now the reference implementation.
 Historical write-ups call the shared brain `SpikingBrain`, the name of that
 implementation.
 
+The Rust source keeps brain orchestration, the spiking lattice, and cell and
+synapse primitives at the root of [engine/src](engine/src/). `Brain` and
+`Lattice` are each defined once in [brain](engine/src/brain/) and
+[lattice](engine/src/lattice/); their `impl` blocks are split by concern
+(config, sensory growth, motor competition, credit, lifecycle; context,
+ticks, developing extensions). Separate
+[math](engine/src/math/), [neuromodulation](engine/src/neuromodulation/),
+[memory](engine/src/memory/), and [circuits](engine/src/circuits/) modules
+operate on the shared data structures. The Python-only research bindings
+remain separate from the ordinary experience interface.
+
 `brain.research` holds read-only instrumentation (views of cells, contacts,
 channels, gates, reward and prediction state; a per-tick propagation recorder)
 and named scientific interventions (raw ticks, context resets, contact and
@@ -34,10 +45,10 @@ are controls, not evidence of an emergent capability. `brain.diagnostics`
 holds snapshot and size helpers; `brain.options` holds option names.
 
 ```sh
-python -m pip install maturin
+python -m pip install 'maturin>=1.9.4,<2'
 (cd engine && maturin develop --release)       # build and install the engine
 python -m unittest discover -s tests           # Python tests
-(cd engine && cargo test --no-default-features) # Rust mechanism tests
+(cd engine && cargo test)                     # Rust mechanism tests
 python -m experiments.engine_regression        # check against the engine's recorded traces
 ```
 
@@ -46,6 +57,63 @@ spikes and final neural state with `tests/data/engine_traces.json.gz`. Re-record
 the traces (`--record`) only for an intended, documented behaviour change. The
 [migration checklist](RUST_MIGRATION_CHECKLIST.md) records the migration and its
 performance results.
+
+### Experiment configs
+
+The knowledge-stability, game-retention, dungeon-systems-trace and detour runners accept
+`--config` with a [preset name](configs/) or a TOML path. `--override KEY=VALUE`
+applies after the file or named `--conditions` settings, over the runner's
+defaults. For example:
+
+```sh
+python -m experiments.dungeon_systems_trace --config dungeon_brake_3_5 \
+  --override failed_action_brake=3.5 --seeds 29 --jobs 1 > trace.jsonl
+```
+
+`baseline` is the plain associative reward-only control, not the historical
+game-retention `--conditions baseline` (which keeps all integrated systems).
+`integrated_default` is the generalization-tournament winner: `biological_64`
+plus the 3.5-strength failure brake and jitter (identical to `dungeon_brake_3_5`).
+`integrated_previous` keeps the earlier full-stack preset. The Python constructor's
+reward-enabled fallback (`INTEGRATED_OPTIONS`) is promoted to the same stack;
+`INTEGRATED_PREVIOUS_OPTIONS` and `PREVIOUS_DEFAULTS` reproduce earlier brains. `biological_64` adds
+symmetric inertia, temporal context and gating, and `dungeon_brake_3_5` adds the
+3.5-strength failure brake and jitter. The latter is an alias for the existing
+`d2-nogo-brake-3.5` condition in both game runners. `vte_lookahead` adds conjunctive
+(feature × efference copy) forward synapses, per-feature predictability precision and a covert,
+read-only lookahead before motor competition; `vte_brake` combines it with the failure brake (see
+[EXPERIMENTS.md](EXPERIMENTS.md#action-conditioned-forward-synapses-and-covert-vte-lookahead)).
+`vte_referee` adds lookahead to `integrated_default` with a reliability-gated,
+mean-preserving habit/lookahead referee (see
+[EXPERIMENTS.md](EXPERIMENTS.md#promoted-default-and-the-reliability-gated-vte-referee)).
+`--config` accepts several presets, which run as separate conditions.
+`experiments.sensorimotor_detour` also accepts `--config`, `--conditions` and
+`--override`; without them it runs the legacy aversive baseline/recurrent pair.
+
+Each trial's JSONL output starts with a `type: "metadata"` record containing the
+exact `config_toml` used to build its brain, followed by the unchanged result
+record(s). Seeds and action menus are runner inputs, not preset options. To
+reopen a saved construction snapshot directly, use
+`spikebrain_engine.Engine.from_toml(path, overrides=None)`. The dict constructor
+and `brain.create_brain` are unchanged. Direct TOML construction fills omissions
+from neutral Rust defaults; the experiment runners keep their own defaults,
+such as TD learning in the dungeon.
+
+### Generalization tournament
+
+`experiments.generalization_tournament` scores candidate configs on matched
+seeds across #18 sequential stability, the Red → Blue dungeon, delayed doors,
+signaling and both seasonal-foraging games. It normalises eight metrics to
+[0, 1] and ranks candidates by geometric mean, mean and worst metric:
+
+```sh
+python -m experiments.generalization_tournament --stage screen --jobs 10 --output screen.jsonl > screen.md
+python -m experiments.generalization_tournament --stage confirm --finalists-from screen.jsonl --jobs 10 --output confirm.jsonl > confirm.md
+```
+
+`--presets` accepts grid names, preset names or TOML paths. Results and the
+normalisation scale are in
+[EXPERIMENTS.md](EXPERIMENTS.md#generalization-tournament-and-vte-habit-arbitration).
 
 ## Shared-brain experiment
 
@@ -153,8 +221,12 @@ These options enable associative mode internally. With `"reward"`, the
 integrated mechanisms (`INTEGRATED_OPTIONS`) are also on by default:
 inhibitory readout, error-driven conjunction cells, reliability-weighted
 credit, fast synaptic memory with consolidation, and sensory working memory
-cleared by action. Pass `PREVIOUS_DEFAULTS` from `brain.options` to
-reproduce the pre-integration brain; see
+cleared by action, plus the promoted stability stack (symmetric synaptic
+inertia 64 with competence gating, temporal context, uncertainty pause,
+context-gated plasticity, and the 3.5 failed-action brake with jitter).
+Pass `INTEGRATED_PREVIOUS_OPTIONS` from `brain.options` to reproduce the
+brain before that promotion, or `PREVIOUS_DEFAULTS` to reproduce the
+pre-integration brain; see
 [integrated default](EXPERIMENTS.md#integrated-default) and
 [selective working memory](EXPERIMENTS.md#selective-working-memory).
 The systems add heterogeneous synaptic facilitation and depression,

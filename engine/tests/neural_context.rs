@@ -217,11 +217,18 @@ fn config(context_mode: &str) -> Config {
         reward_tag_capture: 1.0,
         reward_reconsolidation: true,
         synaptic_inertia: 0.0,
+        competence_gated_inertia: true,
         synaptic_asymmetry: false,
         synaptic_soft_bounds: false,
         synaptic_error_release: false,
         temporal_context: false,
         uncertainty_pause: false,
+        context_gated_plasticity: false,
+        context_protected_contradiction: false,
+        failed_action_brake: 0.0,
+        failed_action_decay: 0.90,
+        failure_jitter_gain: 0.0,
+        event_uncertainty: true,
         readout_decay: None,
         predictive_associations: false,
         inhibitory_readout: false,
@@ -247,6 +254,7 @@ fn config(context_mode: &str) -> Config {
         memory_keep_refresh: false,
         memory_release_scope: "global".into(),
         local_gate_noise: "bounded".into(),
+        vte_lookahead: false, vte_value_gain: 0.0, vte_change_gain: 0.0, forward_model_rate: 0.15, vte_habit_attenuation: 0.0,
     }
 }
 
