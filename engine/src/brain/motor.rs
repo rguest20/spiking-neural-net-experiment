@@ -241,6 +241,11 @@ impl Brain {
         if compared {
             self.register_failed_action(0.0, td_error);
         }
+        // A learning bootstrap closes the preceding decision's prediction after
+        // its next sensory cue has arrived, so cue-clamped replay can use that cue.
+        if self.last_decision_learning {
+            self.maybe_run_cue_replay(td_error)?;
+        }
         if self.frustration_growth.is_some() {
             // Shortfall statistics learn only from an actual comparison of two decision states.
             if compared && !self.decision_drive.is_empty() {
@@ -260,6 +265,8 @@ impl Brain {
 
     pub fn motor_step(&mut self, menu: usize, learn: bool) -> Result<Option<usize>> {
         self.check_menu(menu)?;
+        self.last_decision_learning = learn;
+        self.last_conflict_spiked = false;
         if self.reward_td {
             if learn {
                 self.bootstrap()?;
@@ -464,7 +471,11 @@ impl Brain {
             self.last_conflict_drive = coincidence_drive;
             let conflict_spiked = tick_currents.integrate_before_tick(
                 &mut self.lattice, self.conflict_cells[menu], coincidence_drive);
-            self.last_vte = self.covert_rollout(&motors, &total_brake);
+            self.last_conflict_spiked = conflict_spiked;
+            let predictions = self.covert_rollout(&motors, &total_brake);
+            self.last_vte = predictions.iter().map(|p| (p.value, p.first_change, p.score)).collect();
+            self.last_vte_sweeps = predictions.iter()
+                .map(|p| (p.depth, p.value_depth, p.mean_precision, p.stop_reason.to_owned())).collect();
             if arbitrating {
                 let paused = self.lattice.reward.as_ref().is_some_and(|reward| reward.stable_writes_paused);
                 let uncertainty = if paused || conflict_spiked { 1.0 } else { 0.0 };

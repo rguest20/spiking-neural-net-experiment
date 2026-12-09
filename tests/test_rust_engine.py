@@ -72,6 +72,61 @@ class RustEngineTest(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 RustSpikingBrain(MENUS, 1, **options)
 
+    def test_theta_sweep_options_validate_and_round_trip(self):
+        for value in (0, 13, -1, True, 1.5):
+            with self.subTest(depth=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 1, vte_max_depth=value)
+        for value in (1, 6, 12):
+            config = resolve_options(MENUS, 1, vte_max_depth=value)
+            self.assertEqual(config["vte_max_depth"], value)
+        for value in (1, "yes", None):
+            with self.subTest(reset=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 1, failed_action_clear_on_reward=value)
+        with self.assertRaises(ValueError):
+            RustSpikingBrain(MENUS, 1, failed_action_clear_on_reward=True)
+        brain = RustSpikingBrain(MENUS, 29, **load_config("vte_referee"))
+        config = tomllib.loads(brain.config_toml())
+        self.assertEqual(config["vte_max_depth"], 6)
+        self.assertEqual(config["failed_action_decay"], 0.985)
+        self.assertTrue(config["failed_action_clear_on_reward"])
+
+    def test_vte_referee_is_default_for_associative_reward_prediction_brains(self):
+        defaults = resolve_options(MENUS, 29, systems=FULL, associative=True)
+        referee = load_config("vte_referee")
+        for key in ("vte_lookahead", "vte_max_depth", "vte_value_gain", "vte_change_gain",
+                    "forward_model_rate", "vte_habit_attenuation", "failed_action_decay",
+                    "failed_action_clear_on_reward"):
+            self.assertEqual(defaults[key], referee[key], key)
+
+        reward_only = resolve_options(MENUS, 29, systems=("reward",), associative=True)
+        self.assertFalse(reward_only["vte_lookahead"])
+        self.assertEqual(reward_only["failed_action_decay"], 0.90)
+        self.assertFalse(reward_only["failed_action_clear_on_reward"])
+
+        explicit_off = resolve_options(MENUS, 29, systems=FULL, associative=True,
+                                       vte_lookahead=False, failed_action_decay=0.90,
+                                       failed_action_clear_on_reward=False)
+        self.assertFalse(explicit_off["vte_lookahead"])
+        self.assertEqual(explicit_off["failed_action_decay"], 0.90)
+
+    def test_cue_replay_options_validate_and_round_trip(self):
+        for value in (0, 17, True):
+            with self.subTest(ticks=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 1, cue_replay_ticks=value)
+        for value in (0, -1, True):
+            with self.subTest(cooldown=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 1, cue_replay_cooldown=value)
+        for value in (-0.1, float("nan"), "bad"):
+            with self.subTest(stabilization=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 1, cue_replay_stabilization=value)
+        with self.assertRaises(ValueError):
+            RustSpikingBrain(MENUS, 1, cue_triggered_replay=True)
+        config = resolve_options(MENUS, 1, systems=FULL, associative=True,
+                                 cue_triggered_replay=True)
+        self.assertEqual(config["cue_replay_ticks"], 4)
+        brain = RustSpikingBrain(MENUS, 29, **load_config("cue_replay"))
+        self.assertTrue(tomllib.loads(brain.config_toml())["cue_triggered_replay"])
+
     def test_raw_engine_rejects_invalid_configuration_and_indices(self):
         """The extension boundary reports invalid use as ValueError, never a Rust panic."""
         base = resolve_options(MENUS, 1)
@@ -95,7 +150,13 @@ class RustEngineTest(unittest.TestCase):
             "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},
             "integrated_default": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"]},
             "vte_referee": {**INTEGRATED_DEFAULT, "vte_lookahead": True, "vte_value_gain": 1.0,
-                            "vte_change_gain": 0.5, "forward_model_rate": 0.15, "vte_habit_attenuation": 0.7},
+                            "vte_change_gain": 0.5, "forward_model_rate": 0.15, "vte_habit_attenuation": 0.7,
+                            "vte_max_depth": 6, "failed_action_decay": 0.985, "failed_action_clear_on_reward": True},
+            "cue_replay": {**INTEGRATED_DEFAULT, "vte_lookahead": True, "vte_value_gain": 1.0,
+                           "vte_change_gain": 0.5, "forward_model_rate": 0.15, "vte_habit_attenuation": 0.7,
+                           "vte_max_depth": 6, "failed_action_decay": 0.985,
+                           "failed_action_clear_on_reward": True, "cue_triggered_replay": True,
+                           "cue_replay_ticks": 4, "cue_replay_cooldown": 16, "cue_replay_stabilization": 0.002},
             "biological_64": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["full-biological-64"]},
             "dungeon_brake_3_5": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"]},
             "vte_lookahead": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["full-biological-64"],
@@ -113,11 +174,18 @@ class RustEngineTest(unittest.TestCase):
                                                             {"seed": 29, "menus": list(map(len, MENUS))})
                 self.assertEqual(native.config_toml(), expected)
 
-    def test_reward_enabled_brains_default_to_the_promoted_integrated_options(self):
+    def test_reward_enabled_brains_default_to_the_vte_referee_options(self):
         promoted = RustSpikingBrain(MENUS, 29, associative=True, systems=FULL).config_toml()
-        self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **load_config("integrated_default")).config_toml())
+        self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **load_config("vte_referee")).config_toml())
         self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **INTEGRATED_DEFAULT).config_toml())
         self.assertEqual(INTEGRATED_OPTIONS["failed_action_brake"], 3.5)
+        # The named integrated preset is frozen and remains suitable as a comparison arm.
+        integrated = RustSpikingBrain(MENUS, 29, **load_config("integrated_default")).config_toml()
+        integrated_expected = RustSpikingBrain(
+            MENUS, 29, systems=FULL,
+            **{**STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"]}
+        ).config_toml()
+        self.assertEqual(integrated, integrated_expected)
         previous = RustSpikingBrain(MENUS, 29, associative=True, systems=FULL, **INTEGRATED_PREVIOUS_OPTIONS)
         self.assertEqual(previous.config_toml(),
                          RustSpikingBrain(MENUS, 29, **load_config("integrated_previous")).config_toml())

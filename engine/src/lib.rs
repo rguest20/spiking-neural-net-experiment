@@ -70,14 +70,15 @@ mod python {
             associative, systems, reward_pairing_decay, reward_tag_capture, reward_reconsolidation,
             synaptic_inertia, competence_gated_inertia, synaptic_asymmetry, synaptic_soft_bounds,
             synaptic_error_release, temporal_context, uncertainty_pause, context_gated_plasticity,
-            context_protected_contradiction, failed_action_brake, failed_action_decay,
+            context_protected_contradiction, failed_action_brake, failed_action_decay, failed_action_clear_on_reward,
+            cue_triggered_replay, cue_replay_ticks, cue_replay_cooldown, cue_replay_stabilization,
             failure_jitter_gain, event_uncertainty, readout_decay, predictive_associations,
             inhibitory_readout, bias_credit, reward_alarm_gain, surprise_exploration, surprise_mode,
             reward_fast_gain, reward_fast_volatility, conjunctions, reward_attention,
             conjunction_fast_consolidation, sensory_memory, memory_action_reset, reward_td,
             td_discount, novelty_gain, novelty_value, frustration_gain, frustration_decay,
             frustration_mode, learned_memory_release, memory_keep_refresh, memory_release_scope,
-            local_gate_noise, vte_lookahead, vte_value_gain, vte_change_gain, forward_model_rate,
+            local_gate_noise, vte_lookahead, vte_max_depth, vte_value_gain, vte_change_gain, forward_model_rate,
             vte_habit_attenuation,
         )
     }

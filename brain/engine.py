@@ -22,6 +22,8 @@ try:
 except ImportError:  # pragma: no cover - exercised only without the built extension
     _native = None
 
+_UNSET = object()
+
 
 def available() -> bool:
     """Whether the compiled Rust engine is importable."""
@@ -43,10 +45,12 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     synaptic_error_release=False, temporal_context=None, uncertainty_pause=None,
                     context_gated_plasticity=None, event_uncertainty=None,
                     context_protected_contradiction=False,
-                    failed_action_brake=None, failed_action_decay=None,
+                    failed_action_brake=None, failed_action_decay=None, failed_action_clear_on_reward=_UNSET,
                     failure_jitter_gain=None,
-                    vte_lookahead=False, vte_value_gain=0.0, vte_change_gain=0.0, forward_model_rate=0.15,
-                    vte_habit_attenuation=0.0,
+                    vte_lookahead=_UNSET, vte_max_depth=_UNSET, vte_value_gain=_UNSET, vte_change_gain=_UNSET,
+                    forward_model_rate=0.15, vte_habit_attenuation=_UNSET,
+                    cue_triggered_replay=False, cue_replay_ticks=4, cue_replay_cooldown=16,
+                    cue_replay_stabilization=0.002,
                     readout_decay=None, predictive_associations=True, inhibitory_readout=None,
                     bias_credit=True, reward_alarm_gain=0.0, surprise_exploration=0.0,
                     surprise_mode="volatility", reward_fast_gain=None, reward_fast_volatility=False,
@@ -73,6 +77,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
     if (not isinstance(systems, tuple) or any(system not in SYSTEMS for system in systems)
             or len(set(systems)) != len(systems)):
         raise ValueError(f"systems must be a tuple of distinct names from {SYSTEMS}")
+    associative = associative or bool(systems)
+    vte_referee_default = associative and {"reward", "prediction"} <= set(systems)
     if not isinstance(learned_memory_release, bool):
         raise ValueError("learned_memory_release must be a boolean")
     if memory_release_scope not in ("global", "local"):
@@ -121,8 +127,21 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         competence_gated_inertia = defaults["competence_gated_inertia"]
     event_uncertainty = defaults["event_uncertainty"] if event_uncertainty is None else event_uncertainty
     failed_action_brake = defaults["failed_action_brake"] if failed_action_brake is None else failed_action_brake
-    failed_action_decay = defaults["failed_action_decay"] if failed_action_decay is None else failed_action_decay
+    if failed_action_decay is None:
+        failed_action_decay = 0.985 if vte_referee_default else defaults["failed_action_decay"]
     failure_jitter_gain = defaults["failure_jitter_gain"] if failure_jitter_gain is None else failure_jitter_gain
+    if failed_action_clear_on_reward is _UNSET:
+        failed_action_clear_on_reward = vte_referee_default
+    if vte_lookahead is _UNSET:
+        vte_lookahead = vte_referee_default
+    if vte_max_depth is _UNSET:
+        vte_max_depth = 6 if vte_referee_default else 1
+    if vte_value_gain is _UNSET:
+        vte_value_gain = 1.0 if vte_referee_default else 0.0
+    if vte_change_gain is _UNSET:
+        vte_change_gain = 0.5 if vte_referee_default else 0.0
+    if vte_habit_attenuation is _UNSET:
+        vte_habit_attenuation = 0.7 if vte_referee_default and vte_lookahead else 0.0
     if reward_pairing_decay is not None and (not _real(reward_pairing_decay) or not 0 <= reward_pairing_decay <= 1):
         raise ValueError("reward_pairing_decay must be None or finite and in [0, 1]")
     if not _real(reward_tag_capture) or not 0 <= reward_tag_capture <= 1:
@@ -147,12 +166,28 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("failed_action_brake must be finite and nonnegative")
     if not _real(failed_action_decay) or not 0 <= failed_action_decay <= 1:
         raise ValueError("failed_action_decay must be finite and in [0, 1]")
+    if not isinstance(failed_action_clear_on_reward, bool):
+        raise ValueError("failed_action_clear_on_reward must be a boolean")
+    if failed_action_clear_on_reward and "reward" not in systems:
+        raise ValueError("positive-reward brake reset requires the neural reward system")
     if not _real(failure_jitter_gain) or not 0 <= failure_jitter_gain <= 1:
         raise ValueError("failure_jitter_gain must be finite and in [0, 1]")
     if (failed_action_brake > 0 or failure_jitter_gain > 0) and "reward" not in systems:
         raise ValueError("failed-action working memory requires the neural reward system")
     if not isinstance(vte_lookahead, bool):
         raise ValueError("vte_lookahead must be a boolean")
+    if isinstance(vte_max_depth, bool) or not isinstance(vte_max_depth, int) or not 1 <= vte_max_depth <= 12:
+        raise ValueError("vte_max_depth must be an integer in 1..=12")
+    if not isinstance(cue_triggered_replay, bool):
+        raise ValueError("cue_triggered_replay must be a boolean")
+    if isinstance(cue_replay_ticks, bool) or not isinstance(cue_replay_ticks, int) or not 1 <= cue_replay_ticks <= 16:
+        raise ValueError("cue_replay_ticks must be an integer in 1..=16")
+    if isinstance(cue_replay_cooldown, bool) or not isinstance(cue_replay_cooldown, int) or cue_replay_cooldown < 1:
+        raise ValueError("cue_replay_cooldown must be an integer >= 1")
+    if not _real(cue_replay_stabilization) or cue_replay_stabilization < 0:
+        raise ValueError("cue_replay_stabilization must be finite and nonnegative")
+    if cue_triggered_replay and (not associative or "replay" not in systems):
+        raise ValueError("cue-triggered replay requires associative mode and replay system")
     for name, value in (("vte_value_gain", vte_value_gain), ("vte_change_gain", vte_change_gain)):
         if not _real(value) or value < 0:
             raise ValueError(f"{name} must be finite and nonnegative")
@@ -246,7 +281,6 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("frustration_mode must be suppress, growth or attention")
     if frustration_gain and frustration_mode != "suppress" and not conjunctions:
         raise ValueError("frustration-driven growth requires conjunctions")
-    associative = associative or bool(systems)
     if associative and recurrent_context:
         raise ValueError("associative recurrence and relay self-recurrence are separate experiments")
     # CooperativeBrain options
@@ -286,10 +320,16 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "context_protected_contradiction": context_protected_contradiction,
         "failed_action_brake": float(failed_action_brake),
         "failed_action_decay": float(failed_action_decay),
+        "failed_action_clear_on_reward": failed_action_clear_on_reward,
         "failure_jitter_gain": float(failure_jitter_gain),
         "vte_lookahead": vte_lookahead, "vte_value_gain": float(vte_value_gain),
+        "vte_max_depth": vte_max_depth,
         "vte_change_gain": float(vte_change_gain), "forward_model_rate": float(forward_model_rate),
         "vte_habit_attenuation": float(vte_habit_attenuation),
+        "cue_triggered_replay": cue_triggered_replay,
+        "cue_replay_ticks": cue_replay_ticks,
+        "cue_replay_cooldown": cue_replay_cooldown,
+        "cue_replay_stabilization": float(cue_replay_stabilization),
         "readout_decay": None if readout_decay is None else float(readout_decay),
         "predictive_associations": predictive_associations, "inhibitory_readout": inhibitory_readout,
         "bias_credit": bias_credit, "reward_alarm_gain": float(reward_alarm_gain),

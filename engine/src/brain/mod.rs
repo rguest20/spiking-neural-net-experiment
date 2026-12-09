@@ -22,6 +22,7 @@ mod motor;
 mod sensory;
 
 pub use config::Config;
+pub use lookahead::VtePrediction;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum StateKey {
@@ -90,6 +91,14 @@ pub struct Brain {
     pub reward_system: bool,
     pub readout_decay: Option<f64>,
     pub failed_action_brake: f64,
+    pub failed_action_decay: f64,
+    pub failed_action_clear_on_reward: bool,
+    pub cue_triggered_replay: bool,
+    pub cue_replay_ticks: usize,
+    pub cue_replay_cooldown: i64,
+    pub cue_replay_stabilization: f64,
+    pub last_conflict_spiked: bool,
+    pub last_decision_learning: bool,
     pub failure_jitter_gain: f64,
     pub last_chosen_motor: Option<Id>,
     // Outcome and TD credit can arrive after the next observation.
@@ -100,6 +109,7 @@ pub struct Brain {
     pub last_sensory_overlap: Option<f64>,
     pub last_failure_shortfall: f64,
     pub vte_lookahead: bool,
+    pub vte_max_depth: usize,
     pub vte_value_gain: f64,
     pub vte_change_gain: f64,
     pub vte_habit_attenuation: f64,
@@ -114,6 +124,8 @@ pub struct Brain {
     pub last_arbiter_drives: Vec<(f64, f64)>,
     /// Per-motor (predicted value, predicted change, drive bias) of the last covert rollout.
     pub last_vte: Vec<(f64, f64, f64)>,
+    /// Per-motor (attempted depth, peak-value depth, final precision, stop reason).
+    pub last_vte_sweeps: Vec<(usize, usize, f64, String)>,
     pub inhibitory_readout: bool,
     pub bias_credit: bool,
     pub surprise_exploration: f64,
@@ -281,6 +293,14 @@ impl Brain {
             reward_system,
             readout_decay: config.readout_decay,
             failed_action_brake: config.failed_action_brake,
+            failed_action_decay: config.failed_action_decay,
+            failed_action_clear_on_reward: config.failed_action_clear_on_reward,
+            cue_triggered_replay: config.cue_triggered_replay,
+            cue_replay_ticks: config.cue_replay_ticks,
+            cue_replay_cooldown: config.cue_replay_cooldown,
+            cue_replay_stabilization: config.cue_replay_stabilization,
+            last_conflict_spiked: false,
+            last_decision_learning: false,
             failure_jitter_gain: config.failure_jitter_gain,
             last_chosen_motor: None,
             last_outcome_motor: None,
@@ -290,6 +310,7 @@ impl Brain {
             last_sensory_overlap: None,
             last_failure_shortfall: 0.0,
             vte_lookahead: config.vte_lookahead,
+            vte_max_depth: config.vte_max_depth,
             vte_value_gain: config.vte_value_gain,
             vte_change_gain: config.vte_change_gain,
             vte_habit_attenuation: config.vte_habit_attenuation,
@@ -300,6 +321,7 @@ impl Brain {
             last_conflict_drive: 0.0,
             last_arbiter_drives: Vec::new(),
             last_vte: Vec::new(),
+            last_vte_sweeps: Vec::new(),
             inhibitory_readout: config.inhibitory_readout,
             bias_credit: config.bias_credit,
             surprise_exploration: config.surprise_exploration,

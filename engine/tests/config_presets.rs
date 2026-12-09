@@ -49,6 +49,19 @@ fn every_preset_matches_its_reference_config() {
     referee.vte_change_gain = 0.5;
     referee.forward_model_rate = 0.15;
     referee.vte_habit_attenuation = 0.70;
+    referee.vte_max_depth = 6;
+    referee.failed_action_decay = 0.985;
+    referee.failed_action_clear_on_reward = true;
+    referee.cue_triggered_replay = false;
+    let mut cue_replay = referee.clone();
+    cue_replay.cue_triggered_replay = true;
+
+    let mut theta_decay90 = referee.clone();
+    theta_decay90.failed_action_decay = 0.90;
+    theta_decay90.failed_action_clear_on_reward = false;
+
+    let mut decay985_depth1 = referee.clone();
+    decay985_depth1.vte_max_depth = 1;
 
     let mut expected = std::collections::BTreeMap::from([
         ("baseline.toml", baseline),
@@ -56,6 +69,9 @@ fn every_preset_matches_its_reference_config() {
         // The tournament winner (bio64_brake_jitter) is the promoted default.
         ("integrated_default.toml", dungeon.clone()),
         ("vte_referee.toml", referee),
+        ("cue_replay.toml", cue_replay),
+        ("theta_sweep_decay90.toml", theta_decay90),
+        ("decay985_depth1.toml", decay985_depth1),
         ("biological_64.toml", biological),
         ("dungeon_brake_3_5.toml", dungeon),
         ("vte_lookahead.toml", vte),

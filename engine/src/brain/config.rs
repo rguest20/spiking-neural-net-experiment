@@ -35,6 +35,12 @@ pub struct Config {
     pub context_protected_contradiction: bool,
     pub failed_action_brake: f64,
     pub failed_action_decay: f64,
+    /// Clear transient failure brakes on an observed positive reward (opt-in).
+    pub failed_action_clear_on_reward: bool,
+    pub cue_triggered_replay: bool,
+    pub cue_replay_ticks: usize,
+    pub cue_replay_cooldown: i64,
+    pub cue_replay_stabilization: f64,
     pub failure_jitter_gain: f64,
     pub event_uncertainty: bool,
     pub readout_decay: Option<f64>,
@@ -64,11 +70,13 @@ pub struct Config {
     pub local_gate_noise: String,
     /// Covert efference-copy rollout through learned forward synapses before motor competition.
     pub vte_lookahead: bool,
+    /// Maximum read-only forward sweep depth; one preserves the legacy rollout.
+    pub vte_max_depth: usize,
     pub vte_value_gain: f64,
     pub vte_change_gain: f64,
     /// Maximum referee weight. The arbitration weight is this times the forward model's
     /// reliability in the current state, while the habit is uncertain (paused stable
-    /// writes or an active failure brake). It compresses habitual contrast around the mean
+    /// writes or a conflict-cell spike). It compresses habitual contrast around the mean
     /// drive and substitutes spread-scaled covert scores, preserving total motor drive.
     /// When non-zero, covert scores act only through this term.
     pub vte_habit_attenuation: f64,
@@ -106,6 +114,11 @@ impl Default for Config {
             context_protected_contradiction: false,
             failed_action_brake: 0.0,
             failed_action_decay: 0.90,
+            failed_action_clear_on_reward: false,
+            cue_triggered_replay: false,
+            cue_replay_ticks: 4,
+            cue_replay_cooldown: 16,
+            cue_replay_stabilization: 0.002,
             failure_jitter_gain: 0.0,
             event_uncertainty: true,
             readout_decay: None,
@@ -134,6 +147,7 @@ impl Default for Config {
             memory_release_scope: "global".into(),
             local_gate_noise: "bounded".into(),
             vte_lookahead: false,
+            vte_max_depth: 1,
             vte_value_gain: 0.0,
             vte_change_gain: 0.0,
             vte_habit_attenuation: 0.0,
@@ -282,6 +296,15 @@ impl Config {
         }
         nonnegative("failed_action_brake", self.failed_action_brake)?;
         unit("failed_action_decay", self.failed_action_decay)?;
+        if self.failed_action_clear_on_reward && !reward {
+            return err("positive-reward brake reset requires the neural reward system");
+        }
+        if self.cue_triggered_replay && (!self.associative || !self.systems.iter().any(|s| s == "replay")) {
+            return err("cue-triggered replay requires associative mode and the replay system");
+        }
+        if !(1..=16).contains(&self.cue_replay_ticks) { return err("cue_replay_ticks must be in 1..=16"); }
+        if self.cue_replay_cooldown < 1 { return err("cue_replay_cooldown must be at least one tick"); }
+        nonnegative("cue_replay_stabilization", self.cue_replay_stabilization)?;
         unit("failure_jitter_gain", self.failure_jitter_gain)?;
         if (self.failed_action_brake > 0.0 || self.failure_jitter_gain > 0.0) && !reward {
             return err("failed-action working memory requires the neural reward system");
@@ -364,6 +387,9 @@ impl Config {
         nonnegative("vte_change_gain", self.vte_change_gain)?;
         unit("forward_model_rate", self.forward_model_rate)?;
         unit("vte_habit_attenuation", self.vte_habit_attenuation)?;
+        if !(1..=12).contains(&self.vte_max_depth) {
+            return err("vte_max_depth must be in 1..=12");
+        }
         if self.vte_habit_attenuation > 0.0 && !self.vte_lookahead {
             return err("vte_habit_attenuation arbitrates in favour of VTE lookahead and requires it");
         }

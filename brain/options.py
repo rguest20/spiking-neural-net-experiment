@@ -19,6 +19,14 @@ STABILITY_PREVIOUS = {
     "failed_action_brake": 0.0,
     "failed_action_decay": 0.90,
     "failure_jitter_gain": 0.0,
+    # Explicitly retain the historical non-VTE behaviour in frozen controls.
+    "failed_action_clear_on_reward": False,
+    "vte_lookahead": False,
+    "vte_max_depth": 1,
+    "vte_value_gain": 0.0,
+    "vte_change_gain": 0.0,
+    "forward_model_rate": 0.15,
+    "vte_habit_attenuation": 0.0,
 }
 # The integrated stack before the tournament promotion (configs/integrated_previous.toml).
 INTEGRATED_PREVIOUS_OPTIONS = {
@@ -46,15 +54,26 @@ FAILURE_BRAKE_OPTIONS = {
     "failure_jitter_gain": 0.35,
 }
 # SpikingBrain options that each earned their place in matched experiments
-# (see EXPERIMENTS.md). They are the defaults whenever "reward" is enabled. The stability
+# (see EXPERIMENTS.md). These remain the reward-enabled foundation. The stability
 # and brake settings are the 12-seed generalization tournament winner (bio64_brake_jitter,
-# configs/integrated_default.toml). INTEGRATED_PREVIOUS_OPTIONS reproduces the integrated
-# stack before that promotion; PREVIOUS_DEFAULTS switches everything off to reproduce
-# results from before integration.
+# configs/integrated_default.toml). Eligible associative reward+prediction brains also
+# receive VTE_REFEREE_OPTIONS in resolve_options. Named TOML presets pin their own
+# settings. INTEGRATED_PREVIOUS_OPTIONS reproduces the integrated stack before that
+# promotion; PREVIOUS_DEFAULTS switches it off to reproduce results from before integration.
 INTEGRATED_OPTIONS = {
     **INTEGRATED_PREVIOUS_OPTIONS,
     **BIOLOGICAL_64_OPTIONS,
     **FAILURE_BRAKE_OPTIONS,
+}
+VTE_REFEREE_OPTIONS = {
+    "failed_action_decay": 0.985,
+    "failed_action_clear_on_reward": True,
+    "vte_lookahead": True,
+    "vte_max_depth": 6,
+    "vte_value_gain": 1.0,
+    "vte_change_gain": 0.5,
+    "forward_model_rate": 0.15,
+    "vte_habit_attenuation": 0.7,
 }
 PREVIOUS_DEFAULTS = {
     "inhibitory_readout": False,
@@ -71,6 +90,7 @@ INTEGRATED_DEFAULT = {
     "systems": SYSTEMS,
     "predictive_associations": True,
     **INTEGRATED_OPTIONS,
+    **VTE_REFEREE_OPTIONS,
 }
 CONTEXT_MODES = ("off", "tags", "transmission", "plasticity", "combined",
                  "tags-transmission", "tags-plasticity", "full")
@@ -117,8 +137,25 @@ def load_config(preset_or_path: str, overrides: dict | None = None) -> dict:
 
     Returns the supplied options; the brain constructor resolves omitted defaults.
     """
-    with _config_path(preset_or_path).open("rb") as config_file:
-        return _apply_overrides(tomllib.load(config_file), overrides)
+    config_path = _config_path(preset_or_path).resolve()
+    with config_path.open("rb") as config_file:
+        config = tomllib.load(config_file)
+    # A TOML preset is an explicit frozen construction, so omissions keep the
+    # engine-era neutral VTE defaults. The implicit associative full-stack
+    # constructor default is promoted independently.
+    frozen_vte_defaults = {
+        "failed_action_clear_on_reward": False,
+        "vte_lookahead": False,
+        "vte_max_depth": 1,
+        "vte_value_gain": 0.0,
+        "vte_change_gain": 0.0,
+        "forward_model_rate": 0.15,
+        "vte_habit_attenuation": 0.0,
+    }
+    if config_path.parent == _CONFIG_DIR.resolve():
+        for key, value in frozen_vte_defaults.items():
+            config.setdefault(key, value)
+    return _apply_overrides(config, overrides)
 
 
 def add_config_arguments(parser, conditions) -> None:

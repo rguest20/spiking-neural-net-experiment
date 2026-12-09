@@ -701,3 +701,170 @@ fn fixed_conflict_cells_do_not_shift_threshold_treatment_rng() {
         assert_eq!(brain.lattice.nodes[brain.conflict_cells[0]].threshold, 1.0);
     }
 }
+
+#[test]
+fn depth_one_keeps_the_confirmed_one_step_trace() {
+    let mut brain = Brain::new(vte_config(11)).unwrap();
+    let mut hash = 0xcbf29ce484222325_u64;
+    let fold = |hash: &mut u64, bits: u64| *hash = (*hash ^ bits).wrapping_mul(0x100000001b3);
+    for _ in 0..120 {
+        let action = brain.choose(&state_a(), 0, true).unwrap();
+        fold(&mut hash, action.map_or(0, |a| a + 1) as u64);
+        for &(value, change, bias) in &brain.last_vte {
+            for value in [value, change, bias] { fold(&mut hash, value.to_bits()); }
+        }
+        if action == Some(0) { brain.sense(&state_b(), 0, true).unwrap(); }
+        brain.feedback(if action == Some(0) { 1.0 } else { 0.0 }, action == Some(0)).unwrap();
+        fold(&mut hash, brain.lattice.context_clock as u64);
+    }
+    for bits in forward_weights(&brain) { fold(&mut hash, bits); }
+    for (labile, stable) in lattice_weights(&brain) {
+        fold(&mut hash, labile);
+        fold(&mut hash, stable);
+    }
+    let (words, index) = brain.decision_state();
+    for word in words { fold(&mut hash, word as u64); }
+    fold(&mut hash, index as u64);
+    // Captured from merged checkpoint f341205 before adding the theta sweep.
+    assert_eq!(hash, 0x7b5160f1cf36004f);
+}
+
+fn chain_state(index: usize) -> Vec<String> { vec![format!("chain:{index}")] }
+
+/// Experience-only latent world: action 0 advances along the chain, action 1
+/// enters an unrewarded self-loop. Then value the goal in isolation, avoiding TD
+/// reward propagation into intermediate states. No neural context reset is used.
+fn learned_chain(goal: usize) -> Brain {
+    let mut config = vte_config(23);
+    config.vte_value_gain = 0.0;
+    config.vte_change_gain = 0.0;
+    config.reward_td = false;
+    config.bias_credit = false;
+    let mut brain = Brain::new(config).unwrap();
+    let dead_end = goal + 1;
+    for _ in 0..400 {
+        brain.start_episode();
+        let mut state = 0;
+        for turn in 0..12 {
+            let action = brain.choose(&chain_state(state), 0, true).unwrap();
+            state = if state != dead_end && action == Some(0) { state + 1 } else { dead_end };
+            brain.sense(&chain_state(state), 0, true).unwrap();
+            let terminal = state == goal || turn == 11;
+            brain.feedback(0.0, terminal).unwrap();
+            if terminal { break; }
+        }
+    }
+    brain.advance(256, true).unwrap();
+    for _ in 0..80 {
+        brain.sense(&chain_state(goal), 0, true).unwrap();
+        brain.feedback(1.0, true).unwrap();
+    }
+    brain.vte_value_gain = 2.0;
+    brain.vte_change_gain = 0.0;
+    brain.sense(&chain_state(0), 0, false).unwrap();
+    brain
+}
+
+#[test]
+fn adaptive_sweep_reaches_a_learned_landmark_beyond_one_step() {
+    let mut brain = learned_chain(2);
+    let immediate = brain.vte_probe(0).unwrap();
+    assert!(immediate.iter().all(|p| p.value.abs() < 0.05), "intermediate states must not already carry goal value: {immediate:?}");
+    brain.vte_max_depth = 6;
+    let sweep = brain.vte_probe(0).unwrap();
+    assert_eq!(sweep[0].depth, 2, "{sweep:?}");
+    assert_eq!(sweep[0].value_depth, 2);
+    assert_eq!(sweep[0].stop_reason, "landmark");
+    assert!(sweep[0].value > 0.4 && sweep[1].value.abs() < 0.05, "{sweep:?}");
+    assert_eq!(sweep[0].first_change.to_bits(), immediate[0].first_change.to_bits());
+    for seed in 0..32 {
+        let mut probe = brain.clone();
+        probe.seed_decisions(seed);
+        assert_eq!(probe.choose(&chain_state(0), 0, false).unwrap(), Some(0), "frozen seed {seed}");
+    }
+}
+
+#[test]
+fn uncertain_downstream_assembly_cannot_back_up_a_distant_reward() {
+    let mut brain = learned_chain(3);
+    brain.vte_max_depth = 6;
+    let clean = brain.vte_probe(0).unwrap();
+    assert_eq!(clean[0].depth, 3, "{clean:?}");
+    assert!(clean[0].value > 0.4);
+    // Explicit uncertainty ablation on the intermediate C assembly. It must
+    // stop before C can serve as input to a hallucinated goal prediction.
+    let c = fast_cell(&brain, "chain:2");
+    brain.lattice.prediction.as_mut().unwrap().forward.as_mut().unwrap().error_var.insert(c, 1.0);
+    let blurred = brain.vte_probe(0).unwrap();
+    assert_eq!(blurred[0].depth, 2, "{blurred:?}");
+    assert_eq!(blurred[0].stop_reason, "precision");
+    assert!(blurred[0].mean_precision < 0.60);
+    assert!(blurred[0].value.abs() < 0.05, "rejected steps cannot contribute peak value: {blurred:?}");
+}
+
+#[test]
+fn covert_sweeps_are_read_only_and_braked_first_steps_stop_immediately() {
+    let mut brain = learned_chain(2);
+    brain.vte_max_depth = 6;
+    let nodes = format!("{:?}", brain.lattice.nodes);
+    let forward = forward_weights(&brain);
+    let model = brain.lattice.prediction.as_ref().unwrap().forward.as_ref().unwrap().clone();
+    let spikes = brain.lattice.spikes.clone();
+    let clock = brain.lattice.context_clock;
+    let rng = brain.decision_state();
+    let diagnostic = brain.last_vte.clone();
+    for _ in 0..5 { brain.vte_probe(0).unwrap(); }
+    assert_eq!(format!("{:?}", brain.lattice.nodes), nodes);
+    assert_eq!(forward_weights(&brain), forward);
+    let after = brain.lattice.prediction.as_ref().unwrap().forward.as_ref().unwrap();
+    assert_eq!(after.visits, model.visits);
+    assert_eq!(after.prev_features, model.prev_features);
+    assert_eq!(after.prev_efference, model.prev_efference);
+    assert_eq!(after.updates, model.updates);
+    assert_eq!(brain.lattice.spikes, spikes);
+    assert_eq!(brain.lattice.context_clock, clock);
+    assert_eq!(brain.decision_state(), rng);
+    assert_eq!(brain.last_vte, diagnostic);
+    assert!(brain.vte_probe(1).is_err());
+    // Privileged test intervention: a full initial-state brake makes the first
+    // step stall, even though its learned forward prediction still leads onward.
+    brain.failed_action_brake = 3.5;
+    let motor = brain.controllers[0][0];
+    let (source, factor) = brain.readout_sources().into_iter()
+        .find(|&(source, _)| brain.lattice.nodes[source].kind.is_credit()
+            && brain.lattice.nodes[source].link(motor).is_some()).unwrap();
+    brain.lattice.nodes[source].link_mut(motor).unwrap().failure_brake = 3.5 / factor;
+    let braked = brain.vte_probe(0).unwrap();
+    assert_eq!(braked[0].depth, 1);
+    assert_eq!(braked[0].stop_reason, "stall");
+    assert_eq!(braked[0].first_change, 0.0);
+    assert!(braked[0].value.abs() < 0.05);
+}
+
+#[test]
+fn theta_depth_is_bounded_and_one_is_the_default() {
+    assert_eq!(Config::default().vte_max_depth, 1);
+    for depth in [0, 13, usize::MAX] {
+        let mut config = vte_config(1);
+        config.vte_max_depth = depth;
+        assert!(Brain::new(config).is_err());
+    }
+    for depth in [1, 6, 12] {
+        let mut config = vte_config(1);
+        config.vte_max_depth = depth;
+        assert!(Brain::new(config).is_ok());
+    }
+}
+
+#[test]
+fn sweep_depth_bounds_a_confident_multi_state_cycle() {
+    let mut brain = exploring(5);
+    explore_loop(&mut brain, 400, None);
+    brain.vte_max_depth = 6;
+    brain.sense(&state_a(), 0, false).unwrap();
+    let predictions = brain.vte_probe(0).unwrap();
+    assert_eq!(predictions[0].depth, 6, "{predictions:?}");
+    assert_eq!(predictions[0].stop_reason, "max_depth");
+    assert_eq!(predictions[1].depth, 1);
+    assert_eq!(predictions[1].stop_reason, "stall");
+}

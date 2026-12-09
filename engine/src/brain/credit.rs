@@ -324,6 +324,12 @@ impl Brain {
             self.lattice.reward = Some(system);
             self.reward_updates += result?;
             self.register_failed_action(reward, error);
+            self.maybe_run_cue_replay(error)?;
+            if reward > 0.0 && self.failed_action_clear_on_reward {
+                let mut system = self.lattice.reward.take().unwrap();
+                system.clear_failure_brakes(&mut self.lattice);
+                self.lattice.reward = Some(system);
+            }
             if terminal && self.failed_action_enabled() {
                 self.last_outcome_motor = None;
                 if !learning {
@@ -349,6 +355,80 @@ impl Brain {
                 self.adapt_terminal_bias(reward);
             }
             self.eligibility.clear();
+        }
+        Ok(())
+    }
+}
+
+impl Brain {
+    pub(super) fn maybe_run_cue_replay(&mut self, error: f64) -> Result<()> {
+        if !self.cue_triggered_replay || !self.last_decision_learning { return Ok(()); }
+        if let Some(prediction) = self.lattice.prediction.as_mut() {
+            prediction.cue_replay_trigger_checks += 1;
+        }
+        let Some(prediction) = self.lattice.prediction.as_ref() else { return Ok(()) };
+        let clock = self.lattice.context_clock;
+        if clock - prediction.last_cue_replay_tick < self.cue_replay_cooldown { return Ok(()); }
+        let motors: std::collections::HashSet<Id> = self.controllers.iter().flatten().copied().collect();
+        let (stable_sum, contacts) = self.last_decision_sources.iter().fold((0.0, 0usize), |(sum, n), &source| {
+            // Familiarity is the mean strength of established motor contacts; absent
+            // w_stable contacts are not part of the cue's consolidated pathway.
+            let links = self.lattice.nodes[source].links.iter()
+                .filter(|link| motors.contains(&link.target) && link.stable > 0.0);
+            let mut count = 0;
+            let total = links.fold(0.0, |total, link| { count += 1; total + link.stable });
+            (sum + total, n + count)
+        });
+        let familiarity = if contacts == 0 { 0.0 } else { stable_sum / contacts as f64 };
+        let paused = self.lattice.reward.as_ref().is_some_and(|reward| reward.stable_writes_paused);
+        if familiarity >= 0.15 {
+            self.lattice.prediction.as_mut().unwrap().cue_replay_familiar_checks += 1;
+        }
+        let signal = self.last_conflict_spiked || paused || error.abs() > 0.25;
+        if signal { self.lattice.prediction.as_mut().unwrap().cue_replay_signal_checks += 1; }
+        if familiarity < 0.15 || !signal { return Ok(()); }
+        self.run_cue_replay(clock)
+    }
+
+    fn run_cue_replay(&mut self, clock: i64) -> Result<()> {
+        let stimulus = self.last_decision_sources.clone();
+        let suppression = self.sensory_motor_gate();
+        if let Some(prediction) = self.lattice.prediction.as_mut() {
+            prediction.last_cue_replay_tick = clock;
+            prediction.cue_replay_bursts += 1;
+        }
+        for _ in 0..self.cue_replay_ticks {
+            self.lattice.tick(&stimulus, false, &[], &suppression)?;
+            let fired: std::collections::HashSet<Id> = self.lattice.spikes.iter().copied().collect();
+            let motors: std::collections::HashSet<Id> = self.all_motors().into_iter().collect();
+            let mut stabilize = Vec::new();
+            for &source in &fired {
+                if !self.lattice.nodes[source].kind.is_credit() { continue; }
+                let strongest_motor = self.lattice.nodes[source].links.iter()
+                    .filter(|link| motors.contains(&link.target) && link.stable > 0.15)
+                    .max_by(|a, b| a.stable.total_cmp(&b.stable)).map(|link| link.target);
+                for link in &self.lattice.nodes[source].links {
+                    if link.stable > 0.15 && (fired.contains(&link.target)
+                        || strongest_motor == Some(link.target)) {
+                        stabilize.push((source, link.target));
+                    }
+                }
+            }
+            for (source, target) in stabilize {
+                if let Some(link) = self.lattice.nodes[source].link_mut(target) {
+                    link.stable = (link.stable + self.cue_replay_stabilization * (LABILE_LIMIT - link.stable))
+                        .min(LABILE_LIMIT);
+                    link.refresh_weight();
+                }
+                if let Some(prediction) = self.lattice.prediction.as_mut() {
+                    prediction.cue_replay_reactivated_contacts += 1;
+                }
+            }
+            if let Some(prediction) = self.lattice.prediction.as_mut() { prediction.replay_ticks += 1; }
+        }
+        for motor in self.all_motors() {
+            self.lattice.spiked[motor] = false;
+            self.lattice.spikes.retain(|&id| id != motor);
         }
         Ok(())
     }

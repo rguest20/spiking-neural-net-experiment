@@ -86,6 +86,18 @@ read-only lookahead before motor competition; `vte_brake` combines it with the f
 `vte_referee` adds lookahead to `integrated_default` with a reliability-gated,
 mean-preserving habit/lookahead referee (see
 [EXPERIMENTS.md](EXPERIMENTS.md#promoted-default-and-the-reliability-gated-vte-referee)).
+The Python constructor now selects the `vte_referee` settings by default for
+associative brains that include both reward and prediction systems. Explicitly
+loaded named presets retain their own frozen settings, including
+`integrated_default` for matched comparisons.
+On the adaptive-theta experiment branch, this preset uses `vte_max_depth = 6`,
+brake decay `0.985`, and `failed_action_clear_on_reward = true`. Sweeps stop
+on low prediction precision, a stalled transition or a valued landmark, and
+back up the discounted peak critic value. The greedy rollout is engineered
+orchestration over learned synapses. Other presets keep depth one and the
+legacy reward-reset behavior; `vte_max_depth` accepts integers 1 through 12.
+Episode starts already clear failure brakes; the new reward-reset option
+clears all transient brakes on positive feedback without resetting neural activity.
 `--config` accepts several presets, which run as separate conditions.
 `experiments.sensorimotor_detour` also accepts `--config`, `--conditions` and
 `--override`; without them it runs the legacy aversive baseline/recurrent pair.

@@ -98,6 +98,13 @@ def _stability(seed, options, order, trials):
             result["second_before_return"] = record["probes"][second]["accuracy"]
             result["first_choice_on_return"] = record["return_first_choice"][0]
             break
+    prediction = brain.research.prediction
+    result["cue_replay_bursts"] = 0 if prediction is None else prediction.cue_replay_bursts
+    result["cue_replay_reactivated_contacts"] = (
+        0 if prediction is None else prediction.cue_replay_reactivated_contacts)
+    result["cue_replay_trigger_checks"] = 0 if prediction is None else prediction.cue_replay_trigger_checks
+    result["cue_replay_familiar_checks"] = 0 if prediction is None else prediction.cue_replay_familiar_checks
+    result["cue_replay_signal_checks"] = 0 if prediction is None else prediction.cue_replay_signal_checks
     return result
 
 

@@ -162,6 +162,12 @@ pub struct PredictionCircuit {
     pub next_replay_tick: i64,
     pub replay_ticks: i64,
     pub replayed_edges: i64,
+    pub cue_replay_bursts: i64,
+    pub cue_replay_reactivated_contacts: i64,
+    pub cue_replay_trigger_checks: i64,
+    pub cue_replay_familiar_checks: i64,
+    pub cue_replay_signal_checks: i64,
+    pub last_cue_replay_tick: i64,
     pub temporal_updates: i64,
     pub forward: Option<ForwardModel>,
 }
@@ -184,6 +190,12 @@ impl PredictionCircuit {
             next_replay_tick: 128,
             replay_ticks: 0,
             replayed_edges: 0,
+            cue_replay_bursts: 0,
+            cue_replay_reactivated_contacts: 0,
+            cue_replay_trigger_checks: 0,
+            cue_replay_familiar_checks: 0,
+            cue_replay_signal_checks: 0,
+            last_cue_replay_tick: i64::MIN / 2,
             temporal_updates: 0,
             forward: None,
         }
@@ -208,6 +220,24 @@ impl PredictionCircuit {
         let Some(model) = &self.forward else { return vec![0.0; self.feature_nodes.len()] };
         let drive = model.predict(features, efference);
         self.feature_nodes.iter().map(|(_, f)| drive.get(f).copied().unwrap_or(0.0)).collect()
+    }
+
+    /// Predicted active assembly for another covert step, in stable feature order.
+    /// This threshold represents predicted activation, not feature relevance.
+    pub fn predicted_assembly(&self, activations: &[f64]) -> Vec<Id> {
+        self.feature_nodes.iter().zip(activations)
+            .filter(|(_, &activation)| activation >= 0.45)
+            .map(|(&(_, feature), _)| feature).collect()
+    }
+
+    /// Prediction-mass-weighted mean precision of the predicted feature cells.
+    pub fn predicted_precision(&self, activations: &[f64]) -> f64 {
+        let Some(model) = &self.forward else { return 0.0 };
+        let (mass, weighted) = self.feature_nodes.iter().zip(activations)
+            .fold((0.0, 0.0), |(mass, weighted), (&(_, feature), &activation)| {
+                (mass + activation, weighted + activation * model.precision(feature))
+            });
+        if mass <= 0.0 { 0.0 } else { weighted / mass }
     }
 
     /// Present the observed feature cells. When a learning decision is pending, apply the

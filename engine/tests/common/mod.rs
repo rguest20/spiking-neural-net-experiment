@@ -20,6 +20,9 @@ pub fn plain_config() -> Config {
         context_protected_contradiction: false,
         failed_action_brake: 0.0,
         failed_action_decay: 0.90,
+        failed_action_clear_on_reward: false,
+        cue_triggered_replay: false, cue_replay_ticks: 4, cue_replay_cooldown: 16,
+        cue_replay_stabilization: 0.002,
         failure_jitter_gain: 0.0,
         event_uncertainty: true,
         readout_decay: None,
@@ -30,7 +33,7 @@ pub fn plain_config() -> Config {
         td_discount: 1.0, novelty_gain: 0.0, novelty_value: true, frustration_gain: 0.0, frustration_decay: 0.95,
         frustration_mode: "suppress".into(), learned_memory_release: false, memory_keep_refresh: false,
         memory_release_scope: "global".into(), local_gate_noise: "bounded".into(),
-        vte_lookahead: false, vte_value_gain: 0.0, vte_change_gain: 0.0, forward_model_rate: 0.15, vte_habit_attenuation: 0.0,
+        vte_lookahead: false, vte_max_depth: 1, vte_value_gain: 0.0, vte_change_gain: 0.0, forward_model_rate: 0.15, vte_habit_attenuation: 0.0,
     }
 }
 

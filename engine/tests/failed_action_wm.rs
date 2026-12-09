@@ -60,6 +60,46 @@ fn setup() -> Brain {
 }
 
 #[test]
+fn slow_failure_trace_survives_an_episode_and_boundaries_clear_only_brakes() {
+    let mut brain = setup();
+    brain.lattice.reward.as_mut().unwrap().failure_fast_decay = Some(0.985);
+    brain.choose(&features(&["core"]), 0, false).unwrap();
+    brain.feedback(-1.0, false).unwrap();
+    let sum = |brain: &Brain| brain.lattice.nodes.iter().flat_map(|node| &node.links)
+        .map(|link| link.failure_brake).sum::<f64>();
+    let initial = sum(&brain);
+    assert!(initial > 0.0);
+    brain.advance(96, false).unwrap();
+    assert!(sum(&brain) > initial * 0.20, "0.985 decay should retain a substantial 32-turn trace");
+    let weights = long_term_weights(&brain);
+    let spikes = brain.lattice.spikes.clone();
+    let clock = brain.lattice.context_clock;
+    brain.start_episode();
+    assert_eq!(sum(&brain), 0.0);
+    assert_eq!(long_term_weights(&brain), weights);
+    assert_eq!(brain.lattice.spikes, spikes);
+    assert_eq!(brain.lattice.context_clock, clock);
+}
+
+#[test]
+fn positive_reward_reset_is_opt_in_and_clears_all_failed_plans() {
+    for enabled in [false, true] {
+        let mut brain = setup();
+        brain.failed_action_clear_on_reward = enabled;
+        brain.choose(&features(&["core"]), 0, false).unwrap();
+        let mut system = brain.lattice.reward.take().unwrap();
+        for motor in brain.controllers[0].clone() {
+            system.update_failure_brake(&mut brain.lattice, &brain.last_decision_sources, motor, Some(1.0));
+        }
+        brain.lattice.reward = Some(system);
+        brain.feedback(1.0, false).unwrap();
+        let remaining: f64 = brain.lattice.nodes.iter().flat_map(|node| &node.links)
+            .map(|link| link.failure_brake).sum();
+        assert_eq!(remaining == 0.0, enabled);
+    }
+}
+
+#[test]
 fn explicit_failure_shifts_action_despite_changed_clutter() {
     let mut brain = setup();
     let original = features(&["core", "clutter:a"]);

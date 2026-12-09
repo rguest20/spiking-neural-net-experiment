@@ -1,6 +1,7 @@
 # integrated_default plus covert VTE lookahead under the contrast-preserving,
 # reliability-gated referee (vte_habit_attenuation). Covert scores act only when the
-# forward model is reliable and the habit is uncertain (pause or active brake).
+# forward model is reliable and the habit is uncertain (pause or conflict spike).
+# Adaptive read-only sweeps stop on low precision, stalls or valued landmarks.
 associative = true
 systems = ["short-term", "reward", "replay", "prediction"]
 predictive_associations = true
@@ -21,10 +22,12 @@ context_gated_plasticity = true
 event_uncertainty = true
 
 failed_action_brake = 3.5
-failed_action_decay = 0.90
+failed_action_decay = 0.985
+failed_action_clear_on_reward = true
 failure_jitter_gain = 0.35
 
 vte_lookahead = true
+vte_max_depth = 6
 vte_value_gain = 1.0
 vte_change_gain = 0.5
 forward_model_rate = 0.15

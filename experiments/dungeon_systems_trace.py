@@ -68,6 +68,11 @@ CONDITIONS = {
 
 def train(brain, seed, episodes, lock, idle, arbiter_stats=None):
     wins = dict.fromkeys(START_NAMES, 0)
+    prediction = brain.research.prediction
+    cue_bursts_before = 0 if prediction is None else prediction.cue_replay_bursts
+    cue_checks_before = 0 if prediction is None else prediction.cue_replay_trigger_checks
+    cue_familiar_before = 0 if prediction is None else prediction.cue_replay_familiar_checks
+    cue_signal_before = 0 if prediction is None else prediction.cue_replay_signal_checks
     for episode in range(episodes):
         brain.start_episode()
         index = episode % len(STARTS)
@@ -98,6 +103,11 @@ def train(brain, seed, episodes, lock, idle, arbiter_stats=None):
                 brain.research.tick((), learn=idle)
     if arbiter_stats is not None:
         arbiter_stats["arbiter_duty_cycle"] = arbiter_stats["active_steps"] / max(1, arbiter_stats["steps"])
+        prediction = brain.research.prediction
+        arbiter_stats["cue_replay_bursts"] = (0 if prediction is None else prediction.cue_replay_bursts) - cue_bursts_before
+        arbiter_stats["cue_replay_trigger_checks"] = (0 if prediction is None else prediction.cue_replay_trigger_checks) - cue_checks_before
+        arbiter_stats["cue_replay_familiar_checks"] = (0 if prediction is None else prediction.cue_replay_familiar_checks) - cue_familiar_before
+        arbiter_stats["cue_replay_signal_checks"] = (0 if prediction is None else prediction.cue_replay_signal_checks) - cue_signal_before
         arbiter_stats["conflict_duty_cycle"] = arbiter_stats["conflict_steps"] / max(1, arbiter_stats["steps"])
     return wins
 
@@ -268,6 +278,11 @@ def route_trace(brain, seed, start, lock="red"):
                                 for name, (value, change, bias) in zip(dungeon.ACTIONS, decision.last_vte, strict=True)}
             trace[-1]["vte_predicted_next"] = covert
             trace[-1]["vte_precision"] = precision
+            trace[-1]["vte_sweeps"] = {
+                name: {"depth": depth, "value_depth": value_depth,
+                       "mean_precision": mean_precision, "stop_reason": reason}
+                for name, (depth, value_depth, mean_precision, reason)
+                in zip(dungeon.ACTIONS, decision.last_vte_sweeps, strict=True)}
         terminal = event == "treasure" or action is None or turn == 31
         feedback = (1.0 if event == "treasure" else -1.0) if terminal else None
         if terminal:

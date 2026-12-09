@@ -353,3 +353,94 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     and 95.03% / 87.09% α duty. See
     [results](EXPERIMENTS.md#29-amplitude--relative-margin-candidate-and-automatic-rollback).
     The active implementation is #27; no additional refinement is retained.
+
+30. **Precision-gated adaptive theta-sweep control and longer-lived brakes.**
+    From the merged #27 checkpoint, test read-only greedy forward sweeps up to
+    six steps, using predicted assemblies at activation >= 0.45. Stop at mean
+    precision < 0.60, change < 0.12, or value >= 0.35; back up discounted peak
+    value with 0.95 per additional step while retaining immediate-action Δs.
+    Use brake decay 0.985 and opt-in clearing of brakes on positive reward;
+    existing episode boundaries already clear brakes. Keep default depth one
+    and reward reset off for legacy compatibility. Run the unchanged twelve-
+    seed default/referee confirmation and Seed 29/101 route/depth diagnostics.
+    The synapses supply predictions and values; greedy continuation, cutoffs
+    and peak backup are explicitly authorised engineered orchestration, not a
+    claim of emergent spiking theta sweeps. No environment rules are consulted.
+
+    *Tested (#30).* Recovery rises to 162/360 across all twelve seeds, versus
+    #27's 64/360 and default's 10/360. Red acquisition is 341/360 and Blue
+    acquisition 254/360. Geometric mean reaches 0.783415, but five non-dungeon
+    metrics regress; arithmetic mean is slightly below #27. Seed 29 completes
+    its hallway probe at Turn 26; Seed 101 still fails within 32 turns. α duty
+    remains high at 88.78% / 94.00%. Neither diagnostic reaches the landmark
+    cutoff, though the learned-chain correctness test does. See
+    [results](EXPERIMENTS.md#30-precision-gated-adaptive-theta-sweep-and-longer-lived-failure-brakes).
+    Retained on the experiment branch. Next: matched depth/decay/reward-reset
+    ablations and prediction-calibration diagnostics before attributing gains
+    to multi-step prediction or claiming preserved cross-domain performance.
+
+31. **Isolate theta sweep depth from failure-brake decay.** Compare depth 6 /
+    decay 0.90 / reward clearing off against depth 1 / decay 0.985 / reward
+    clearing on, using the full twelve-seed confirmation and Seed 29/101 route
+    probes. Promotion requires bit-identical performance to integrated default
+    on all six non-dungeon metrics and Red-after-Blue above #27's 64/360.
+    Config-only ablation; interpret the second arm as decay plus reward-clear,
+    not decay alone.
+
+    *Tested, not promoted (#31).* Depth 6 / decay 0.90 exactly preserves the
+    six non-dungeon metrics but scores 51/360 Red-after-Blue, below #27's
+    64/360 bar. Depth 1 / decay 0.985 scores 125/360 while reproducing #30's
+    non-dungeon regressions. Both depth-6/decay-0.90 hallway probes fail within
+    32 turns. `configs/vte_referee.toml` remains unchanged. See
+    [results](EXPERIMENTS.md#31-isolating-theta-depth-from-slow-failure-brake-decay).
+    Future work: isolate reward clearing from decay and investigate why the
+    sweep score does not overcome the hallway habitual drive.
+
+32. **Stall-modulated failure-brake decay.** Preserve the 0.985 brake decay
+    on same-scene observations, with an opt-in extra transition factor so
+    overlap < 0.70 moves cross-scene traces toward 0.90. Compare the full
+    twelve-seed retention panel with #30 and default. Keep only if the
+    geometric mean is >= 0.7834 and sequential retention/foraging recover
+    toward default; otherwise restore #30 and rerun tests.
+
+    *Tested, rolled back (#32).* Adaptive decay reached 104/360 Red-after-Blue
+    and geo mean 0.756165, below #30's 162/360 and 0.783415. Sequential
+    retention and cued foraging recovered partway; uncued foraging regressed
+    further. Removed the candidate code/test, restored the #30 preset, rebuilt
+    the release extension and passed 111 Rust and 274 Python tests. See
+    [results](EXPERIMENTS.md#32-stall-modulated-failure-brake-decay).
+
+33. **Endogenous cue-triggered pattern-completion replay.** Add an opt-in,
+    refractory-limited four-tick sensory-clamped burst when consolidated active
+    cue contacts coincide with conflict or prediction error. Suppress motors and
+    restrict stabilization to already consolidated contacts; expose burst and
+    contact counters. Compare the full twelve-seed panel with #30 and trace
+    Seed 29/101 phase telemetry. Treat the stable-cue threshold as a hypothesis,
+    not a target to tune until bursts occur.
+
+    *Tested, mechanism inactive in scored protocols (#33).* The three-arm
+    confirmation exactly matches #30: Red-after-Blue remains 162/360, while
+    sequential retention remains 0.907389. Across sequential runs there were
+    350,768 checks, 55,506 signal-positive checks, zero familiar checks and zero
+    bursts. Seeds 29/101 likewise had thousands of signal checks but no familiar
+    checks or bursts in Red or Blue. The focused test can trigger replay after
+    explicit stable-contact setup; the full tasks do not meet the familiarity
+    condition. See [results](EXPERIMENTS.md#33-endogenous-cue-triggered-pattern-completion-replay).
+    Next: diagnose stable-contact visibility in active readout sources before
+    changing the trigger criterion.
+
+34. **Maximum-contact familiarity gate for cue-triggered replay.** Replace the
+    mean established motor-contact strength in #33 with the maximum strength
+    and test whether this lets a consolidated cue pathway trigger replay in the
+    full tasks. Require that replay activity remain selective and preserve
+    #30's recovery and non-dungeon metrics; report Seed 29/101 burst and α duty.
+
+    *Tested and rejected (#34).* The maximum gate generated 2,521/2,424 bursts
+    in the Seed 29/101 traces, with α active on 84.96%/79.73% of training
+    steps. Full-panel Red-after-Blue fell to 47/360 and geometric mean to
+    0.565105; the six non-dungeon metrics also regressed versus #30. Restored
+    #33's mean gate and removed the max-specific test. See
+    [results](EXPERIMENTS.md#34-cue-replay-familiarity-from-the-maximum-stable-motor-contact).
+    Future investigation should measure why the mean contact is low and test
+    a pathway-level neural familiarity signal without triggering on one
+    isolated strong synapse.

@@ -420,6 +420,11 @@ pub fn prediction_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Option<
     d.set_item("next_replay_tick", p.next_replay_tick)?;
     d.set_item("replay_ticks", p.replay_ticks)?;
     d.set_item("replayed_edges", p.replayed_edges)?;
+    d.set_item("cue_replay_bursts", p.cue_replay_bursts)?;
+    d.set_item("cue_replay_reactivated_contacts", p.cue_replay_reactivated_contacts)?;
+    d.set_item("cue_replay_trigger_checks", p.cue_replay_trigger_checks)?;
+    d.set_item("cue_replay_familiar_checks", p.cue_replay_familiar_checks)?;
+    d.set_item("cue_replay_signal_checks", p.cue_replay_signal_checks)?;
     d.set_item("temporal_updates", p.temporal_updates)?;
     match &p.forward {
         Some(model) => {
@@ -528,6 +533,7 @@ pub fn brain_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Bound<'py, P
     d.set_item("last_sensory_stall", brain.last_sensory_stall)?;
     d.set_item("last_sensory_overlap", brain.last_sensory_overlap)?;
     d.set_item("last_vte", brain.last_vte.clone())?;
+    d.set_item("last_vte_sweeps", brain.last_vte_sweeps.clone())?;
     d.set_item("last_arbiter_active", brain.last_arbiter_active)?;
     d.set_item("last_arbiter_alpha", brain.last_arbiter_alpha)?;
     d.set_item("last_forward_reliability", brain.last_forward_reliability)?;
