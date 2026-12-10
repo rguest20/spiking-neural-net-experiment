@@ -4,6 +4,7 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor
 from copy import deepcopy
 import json
+from pathlib import Path
 from random import Random
 from statistics import median
 
@@ -66,22 +67,44 @@ CONDITIONS = {
 }
 
 
-def train(brain, seed, episodes, lock, idle, arbiter_stats=None):
+def train(brain, seed, episodes, lock, idle, arbiter_stats=None,
+          no_episode_reset=False, boundary_diagnostics=None):
     wins = dict.fromkeys(START_NAMES, 0)
     prediction = brain.research.prediction
     cue_bursts_before = 0 if prediction is None else prediction.cue_replay_bursts
     cue_checks_before = 0 if prediction is None else prediction.cue_replay_trigger_checks
     cue_familiar_before = 0 if prediction is None else prediction.cue_replay_familiar_checks
     cue_signal_before = 0 if prediction is None else prediction.cue_replay_signal_checks
+    diagnostic_episodes = {0, 1, episodes - 1}
     for episode in range(episodes):
-        brain.start_episode()
+        if not no_episode_reset:
+            brain.start_episode()
         index = episode % len(STARTS)
         scene = STARTS[index]
         world = Random(seed + episode)
         won = False
+        first_decision = True
+        episode_diagnostic = None
         for _ in range(32):
             cue = dungeon.shared_observation(scene, world, unfamiliar=False)
+            if first_decision and boundary_diagnostics is not None and episode in diagnostic_episodes:
+                state = brain.research.state
+                episode_diagnostic = {
+                    "episode": episode,
+                    "reset_called": not no_episode_reset,
+                    "pre_decision_sensory_stall": state.last_sensory_stall,
+                    "pre_decision_sensory_overlap": state.last_sensory_overlap,
+                    "pre_decision_failure_brakes": _failure_brake_summary(brain),
+                }
+                boundary_diagnostics.append(episode_diagnostic)
             action = brain.choose(cue, dungeon.ACTIONS, learn=True)
+            if first_decision:
+                if episode_diagnostic is not None:
+                    state = brain.research.state
+                    episode_diagnostic["first_decision_sensory_stall"] = state.last_sensory_stall
+                    episode_diagnostic["first_decision_sensory_overlap"] = state.last_sensory_overlap
+                    episode_diagnostic["first_decision_failure_brakes"] = _failure_brake_summary(brain)
+                first_decision = False
             if arbiter_stats is not None:
                 decision = brain.research.state
                 arbiter_stats["steps"] += 1
@@ -94,7 +117,11 @@ def train(brain, seed, episodes, lock, idle, arbiter_stats=None):
             if event == "treasure":
                 won = True
                 break
-        brain.feedback(1.0 if won else -1.0, terminal=True)
+        terminal_reward = 1.0 if won else -1.0
+        brain.feedback(terminal_reward, terminal=True)
+        if episode_diagnostic is not None:
+            episode_diagnostic["terminal_reward"] = terminal_reward
+            episode_diagnostic["post_terminal_failure_brakes"] = _failure_brake_summary(brain)
         wins[START_NAMES[index]] += won
         if idle is not None:
             # Explicit experimental quiet interval. The learner receives no task cue
@@ -110,6 +137,12 @@ def train(brain, seed, episodes, lock, idle, arbiter_stats=None):
         arbiter_stats["cue_replay_signal_checks"] = (0 if prediction is None else prediction.cue_replay_signal_checks) - cue_signal_before
         arbiter_stats["conflict_duty_cycle"] = arbiter_stats["conflict_steps"] / max(1, arbiter_stats["steps"])
     return wins
+
+
+def _failure_brake_summary(brain):
+    brakes = brain.research.state.braked_links
+    values = [float(value) for _, _, value in brakes]
+    return {"links": len(values), "sum": sum(values), "max": max(values, default=0.0)}
 
 
 def panel(brain, seed, lock, unfamiliar):
@@ -229,7 +262,8 @@ def route_trace(brain, seed, start, lock="red"):
                     active_inhibition[name] += min(0.0, link.weight)
         active_inhibitory_cells = sorted(source for source in neural.interneurons if source in active)
         covert = precision = None
-        if neural.last_vte is not None and probe.research.prediction.forward_model is not None:
+        if (len(neural.last_vte) == len(dungeon.ACTIONS)
+                and probe.research.prediction.forward_model is not None):
             def label(key):
                 return "|".join(key) if isinstance(key, tuple) and all(isinstance(k, str) for k in key) else str(key)
             covert = {name: {label(key): round(activation, 3)
@@ -240,6 +274,10 @@ def route_trace(brain, seed, start, lock="red"):
         action = probe.motor_step(dungeon.ACTIONS, learn=False)
         drive = probe.last_motor_drive(dungeon.ACTIONS)
         decision = probe.research.state
+        if (covert is not None
+                and (len(decision.last_vte) != len(dungeon.ACTIONS)
+                     or len(decision.last_vte_sweeps) != len(dungeon.ACTIONS))):
+            covert = None
         reward = probe.research.reward
         active_sources = set(decision.last_decision_sources)
         active_brake = dict.fromkeys(dungeon.ACTIONS, 0.0)
@@ -322,11 +360,12 @@ def inhibition_summary(brain):
             "nonzero_contacts": nonzero}
 
 
-def run(condition, seed, episodes):
-    return _run_trial(condition, seed, episodes, CONDITIONS[condition]["options"])[1]
+def run(condition, seed, episodes, no_episode_reset=False):
+    return _run_trial(condition, seed, episodes, CONDITIONS[condition]["options"],
+                       no_episode_reset)[1]
 
 
-def _run_trial(condition, seed, episodes, options):
+def _run_trial(condition, seed, episodes, options, no_episode_reset=False):
     spec = CONDITIONS.get(condition, {})
     # Named conditions were recorded before the stability stack was promoted; presets set it explicitly.
     defaults = {"systems": spec.get("systems", FULL), "reward_td": True,
@@ -339,9 +378,12 @@ def _run_trial(condition, seed, episodes, options):
 
     red_arbiter = {"steps": 0, "active_steps": 0}
     blue_arbiter = {"steps": 0, "active_steps": 0}
-    diagnostic = seed in (29, 101, 108)
+    diagnostic = seed in (17, 29, 101, 108)
+    red_boundaries, blue_boundaries = [], []
     red_training = train(brain, seed + 1009, episodes, "red", spec.get("idle"),
-                         red_arbiter if diagnostic else None)
+                         red_arbiter if diagnostic else None,
+                         no_episode_reset=no_episode_reset,
+                         boundary_diagnostics=red_boundaries if diagnostic else None)
     after_red = deepcopy(brain)
     red_before_blue = panel(after_red, seed + 2404, "red", False)
     blue_before = panel(after_red, seed + 2404, "blue", False)
@@ -352,12 +394,15 @@ def _run_trial(condition, seed, episodes, options):
     replay_after_red = replay_stats(brain)
 
     blue_training = train(brain, seed + 1009 + episodes, episodes, "blue", spec.get("idle"),
-                          blue_arbiter if diagnostic else None)
+                          blue_arbiter if diagnostic else None,
+                          no_episode_reset=no_episode_reset,
+                          boundary_diagnostics=blue_boundaries if diagnostic else None)
     red_after_blue = panel(brain, seed + 2404, "red", False)
     blue_after_blue = panel(brain, seed + 2404, "blue", False)
     contacts_after = {"red_start": direct_weights(brain, red_cue),
                       "blue_start": direct_weights(brain, blue_cue)}
     result = {"condition": condition, "seed": seed, "episodes_per_phase": episodes,
+              "no_episode_reset": no_episode_reset,
               "red_training": red_training, "blue_training": blue_training,
               "familiar_red_after_red": red_before_blue,
               "familiar_blue_after_red": blue_before,
@@ -372,6 +417,9 @@ def _run_trial(condition, seed, episodes, options):
               "blue_cue_contacts_before_blue": contacts_before["blue_start"],
               "blue_cue_contacts_after_blue": contacts_after["blue_start"]}
     if diagnostic:
+        result["episode_boundary_diagnostics"] = {
+            "red": red_boundaries, "blue": blue_boundaries,
+        }
         steps = red_arbiter["steps"] + blue_arbiter["steps"]
         result["training_arbiter"] = {"red": red_arbiter, "blue": blue_arbiter,
                                       "arbiter_duty_cycle": (red_arbiter["active_steps"] + blue_arbiter["active_steps"]) / max(1, steps),
@@ -394,22 +442,36 @@ def main():
     parser.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
     parser.add_argument("--episodes", type=int, default=1024)
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--no-episode-reset", action="store_true",
+                        help="keep brain state continuous between dungeon training episodes and phases")
+    parser.add_argument("--output", type=Path,
+                        help="also write metadata and result JSONL records to this path")
     args = parser.parse_args()
     if args.jobs < 1 or args.episodes < 1:
         parser.error("jobs and episodes must be positive")
     selections = config_selections(parser, args, {name: spec["options"] for name, spec in CONDITIONS.items()},
                                    tuple(CONDITIONS), {"current": "biological_64",
                                                        "d2-nogo-brake-3.5": "dungeon_brake_3_5"})
-    trials = [(condition, seed, args.episodes, options) for condition, options in selections for seed in args.seeds]
+    trials = [(condition, seed, args.episodes, options, args.no_episode_reset)
+              for condition, options in selections for seed in args.seeds]
+    records = []
     if args.jobs == 1:
         for header, result in (_run_trial(*trial) for trial in trials):
+            records.append((header, result))
             print(json.dumps(header), flush=True)
             print(json.dumps(result), flush=True)
     else:
         with ProcessPoolExecutor(max_workers=args.jobs) as pool:
             for header, result in pool.map(_run_trial, *zip(*trials, strict=True)):
+                records.append((header, result))
                 print(json.dumps(header), flush=True)
                 print(json.dumps(result), flush=True)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open("w", encoding="utf-8") as output:
+            for header, result in records:
+                output.write(json.dumps(header, sort_keys=True) + "\n")
+                output.write(json.dumps(result, sort_keys=True) + "\n")
 
 
 if __name__ == "__main__":

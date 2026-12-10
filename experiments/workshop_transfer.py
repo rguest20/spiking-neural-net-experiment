@@ -106,7 +106,8 @@ class WorkshopEnv:
 
 def play_episode(brain, env: WorkshopEnv, target: str, *, learn: bool,
                  policy_rng: random.Random | None = None, episode_id: int = 0,
-                 milestones: dict | None = None) -> tuple[bool, int]:
+                 milestones: dict | None = None,
+                 reset_brain: bool = True) -> tuple[bool, int]:
     """Run one episode through ordinary observations, actions and feedback.
 
     ``milestones`` is read-only instrumentation of environment state; the
@@ -114,7 +115,7 @@ def play_episode(brain, env: WorkshopEnv, target: str, *, learn: bool,
     """
     env.start_episode(target, episode_id=episode_id)
     reached = set()
-    if brain is not None:
+    if brain is not None and reset_brain:
         brain.start_episode()
     for _ in range(MOVE_LIMIT):
         if brain is None:
@@ -139,7 +140,8 @@ def play_episode(brain, env: WorkshopEnv, target: str, *, learn: bool,
 
 
 def play_reversal_phase(brain, env: WorkshopEnv, target: str, *, seed: int,
-                        episode_offset: int, capture_pickup: bool) -> list[dict]:
+                        episode_offset: int, capture_pickup: bool,
+                        reset_brain: bool = True) -> list[dict]:
     """Train one contract and report route, pickup and silent-action windows."""
     windows = []
     window = {"episodes": 0, "wins": 0, "junction_choices": {},
@@ -151,7 +153,8 @@ def play_reversal_phase(brain, env: WorkshopEnv, target: str, *, seed: int,
 
     for index in range(episode_count):
         env.start_episode(target, episode_id=episode_offset + index)
-        brain.start_episode()
+        if reset_brain:
+            brain.start_episode()
         saw_junction = False
         for _ in range(MOVE_LIMIT):
             observation = env.observe()
@@ -187,7 +190,7 @@ def play_reversal_phase(brain, env: WorkshopEnv, target: str, *, seed: int,
 
 
 def run_reversal(candidate: str, preset: str, overrides: dict, seed: int,
-                 order: tuple[str, str]) -> dict:
+                 order: tuple[str, str], no_episode_reset: bool = False) -> dict:
     options = load_config(preset, overrides)
     brain = RustSpikingBrain((ACTIONS,), seed, **options)
     env = WorkshopEnv(seed + 100_003)
@@ -197,6 +200,7 @@ def run_reversal(candidate: str, preset: str, overrides: dict, seed: int,
         windows = play_reversal_phase(
             brain, env, target, seed=seed, episode_offset=offset,
             capture_pickup=seed == 17,
+            reset_brain=not no_episode_reset,
         )
         offset += 1536
         inhibition = {}
@@ -211,7 +215,8 @@ def run_reversal(candidate: str, preset: str, overrides: dict, seed: int,
                        "windows": windows, "mean_motor_inhibition": inhibition})
     return {"candidate": candidate, "preset": preset, "overrides": overrides,
             "seed": seed, "order": list(order), "phases": phases,
-            "resolved_config": brain.config_toml()}
+            "resolved_config": brain.config_toml(),
+            "no_episode_reset": no_episode_reset}
 
 
 def probe(brain, seed: int, target: str, *, episode_base: int) -> dict:
@@ -240,7 +245,7 @@ def subgoal_counters(brain) -> dict:
             "reward_total": float(counters["subgoal_reward_total"])}
 
 
-def train_preset(candidate: str, seed: int) -> dict:
+def train_preset(candidate: str, seed: int, no_episode_reset: bool = False) -> dict:
     preset, overrides = CANDIDATES.get(candidate, (candidate, {}))
     options = load_config(preset, overrides)
     brain = RustSpikingBrain((ACTIONS,), seed, **options)
@@ -255,7 +260,8 @@ def train_preset(candidate: str, seed: int) -> dict:
     before = subgoal_counters(brain)
     for index in range(PHASE_EPISODES[0][2]):
         won, _ = play_episode(brain, env, "ingot", learn=True, episode_id=offset + index,
-                              milestones=milestones)
+                              milestones=milestones,
+                              reset_brain=not no_episode_reset)
         wins += won
     training["A"] = {"wins": int(wins), "episodes": PHASE_EPISODES[0][2],
                      "milestones": milestones, "subgoal": phase_delta(brain, before)}
@@ -267,7 +273,8 @@ def train_preset(candidate: str, seed: int) -> dict:
     before = subgoal_counters(brain)
     for index in range(PHASE_EPISODES[1][2]):
         won, _ = play_episode(brain, env, "elixir", learn=True,
-                              episode_id=offset + index, milestones=milestones)
+                              episode_id=offset + index, milestones=milestones,
+                              reset_brain=not no_episode_reset)
         wins += won
     training["B"] = {"wins": int(wins), "episodes": PHASE_EPISODES[1][2],
                        "milestones": milestones, "subgoal": phase_delta(brain, before)}
@@ -280,14 +287,16 @@ def train_preset(candidate: str, seed: int) -> dict:
     before = subgoal_counters(brain)
     for index in range(PHASE_EPISODES[2][2]):
         won, _ = play_episode(brain, env, "ingot", learn=True,
-                              episode_id=offset + index, milestones=milestones)
+                              episode_id=offset + index, milestones=milestones,
+                              reset_brain=not no_episode_reset)
         wins += won
     training["A_return"] = {"wins": int(wins), "episodes": PHASE_EPISODES[2][2],
                        "milestones": milestones, "subgoal": phase_delta(brain, before)}
     probes["A_return"] = probe(brain, seed, "ingot", episode_base=4_000_000)
 
     return {"candidate": candidate, "seed": seed, "config_toml": config_toml,
-            "training": training, "probes": probes}
+            "training": training, "probes": probes,
+            "no_episode_reset": no_episode_reset}
 
 
 def phase_delta(brain, before: dict) -> dict:
@@ -393,8 +402,9 @@ def print_table(summaries: list[dict]) -> None:
                   f"{m['delivered']} | {train.get('subgoal_pulses', '-')} |")
 
 
-def run_one(candidate: str, seed: int) -> dict:
-    return train_random(seed) if candidate == "random" else train_preset(candidate, seed)
+def run_one(candidate: str, seed: int, no_episode_reset: bool = False) -> dict:
+    return (train_random(seed) if candidate == "random"
+            else train_preset(candidate, seed, no_episode_reset=no_episode_reset))
 
 
 def parse_overrides(values: list[str]) -> dict:
@@ -423,6 +433,8 @@ def main(argv=None) -> None:
     parser.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--output", type=Path, default=Path("workshop_transfer.jsonl"))
+    parser.add_argument("--no-episode-reset", action="store_true",
+                        help="keep the brain state continuous between training episodes")
     parser.add_argument("--override", nargs="+", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--orders", nargs="+", choices=("ingot-elixir", "elixir-ingot"),
                         default=("ingot-elixir", "elixir-ingot"))
@@ -443,7 +455,7 @@ def main(argv=None) -> None:
             candidates.append((f"{preset}+override", preset, overrides))
         orders = {"ingot-elixir": ("ingot", "elixir"),
                   "elixir-ingot": ("elixir", "ingot")}
-        jobs = [(candidate, preset, option_overrides, seed, orders[order])
+        jobs = [(candidate, preset, option_overrides, seed, orders[order], args.no_episode_reset)
                 for candidate, preset, option_overrides in candidates
                 for order in args.orders for seed in args.seeds]
         records = []
@@ -451,7 +463,8 @@ def main(argv=None) -> None:
         with args.output.open("w", encoding="utf-8") as output:
             output.write(json.dumps({"type": "metadata", "presets": args.presets,
                                      "overrides": overrides, "seeds": args.seeds,
-                                     "orders": args.orders}) + "\n")
+                                     "orders": args.orders,
+                                     "no_episode_reset": args.no_episode_reset}) + "\n")
             output.flush()
             with ProcessPoolExecutor(max_workers=args.jobs) as pool:
                 futures = {pool.submit(run_reversal, *job): job for job in jobs}
@@ -486,12 +499,13 @@ def main(argv=None) -> None:
         return
 
     candidates = ("random", *args.presets)
-    jobs = [(candidate, seed) for candidate in candidates for seed in args.seeds]
+    jobs = [(candidate, seed, args.no_episode_reset)
+            for candidate in candidates for seed in args.seeds]
     records = []
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
-        futures = {pool.submit(run_one, candidate, seed): (candidate, seed) for candidate, seed in jobs}
+        futures = {pool.submit(run_one, *job): job for job in jobs}
         for future in as_completed(futures):
-            candidate, seed = futures[future]
+            candidate, seed, _ = futures[future]
             record = future.result()
             records.append(record)
             print(f"completed {candidate} seed {seed}", file=sys.stderr, flush=True)
@@ -502,6 +516,7 @@ def main(argv=None) -> None:
     with args.output.open("w", encoding="utf-8") as output:
         output.write(json.dumps({"type": "metadata", "environment": "workshop_switchyard",
                                  "seeds": list(args.seeds), "presets": list(args.presets),
+                                 "no_episode_reset": args.no_episode_reset,
                                  "random_control": True, "actions": ACTIONS,
                                  "phase_episodes": {key: count for key, _, count in PHASE_EPISODES},
                                  "frozen_probes_per_measure": PROBE_COUNT,

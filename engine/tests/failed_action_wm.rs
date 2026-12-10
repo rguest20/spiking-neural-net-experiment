@@ -100,6 +100,53 @@ fn positive_reward_reset_is_opt_in_and_clears_all_failed_plans() {
 }
 
 #[test]
+fn terminal_outcome_clears_brakes_when_enabled_but_neutral_feedback_does_not() {
+    let seed_brakes = |brain: &mut Brain| {
+        let sources = brain.last_decision_sources.clone();
+        let motors = brain.controllers[0].clone();
+        let mut system = brain.lattice.reward.take().unwrap();
+        for motor in motors {
+            system.update_failure_brake(
+                &mut brain.lattice,
+                &sources,
+                motor,
+                Some(1.0),
+            );
+        }
+        brain.lattice.reward = Some(system);
+    };
+    let brake_sum = |brain: &Brain| {
+        brain.lattice.nodes.iter().flat_map(|node| &node.links)
+            .map(|link| link.failure_brake).sum::<f64>()
+    };
+
+    let mut terminal = setup();
+    terminal.failed_action_clear_on_reward = true;
+    terminal.choose(&features(&["core"]), 0, false).unwrap();
+    seed_brakes(&mut terminal);
+    assert!(brake_sum(&terminal) > 0.0);
+    terminal.feedback(-1.0, true).unwrap();
+    assert_eq!(brake_sum(&terminal), 0.0);
+    assert!(terminal.lattice.reward.as_ref().unwrap().braked_links.is_empty());
+
+    let mut neutral = setup();
+    neutral.failed_action_clear_on_reward = true;
+    neutral.choose(&features(&["core"]), 0, false).unwrap();
+    seed_brakes(&mut neutral);
+    let before = brake_sum(&neutral);
+    neutral.feedback(0.0, false).unwrap();
+    assert_eq!(brake_sum(&neutral), before);
+    assert!(!neutral.lattice.reward.as_ref().unwrap().braked_links.is_empty());
+
+    let mut opt_out = setup();
+    opt_out.choose(&features(&["core"]), 0, false).unwrap();
+    seed_brakes(&mut opt_out);
+    opt_out.feedback(-1.0, true).unwrap();
+    assert!(brake_sum(&opt_out) > 0.0);
+    assert!(!opt_out.lattice.reward.as_ref().unwrap().braked_links.is_empty());
+}
+
+#[test]
 fn explicit_failure_shifts_action_despite_changed_clutter() {
     let mut brain = setup();
     let original = features(&["core", "clutter:a"]);
