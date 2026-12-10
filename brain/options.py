@@ -91,6 +91,10 @@ INTEGRATED_DEFAULT = {
     "predictive_associations": True,
     **INTEGRATED_OPTIONS,
     **VTE_REFEREE_OPTIONS,
+    "reward_td": True,
+    "td_discount": 1.0,
+    "exploration": "local-homeostatic",
+    "tonic_motor_drive": True,
 }
 CONTEXT_MODES = ("off", "tags", "transmission", "plasticity", "combined",
                  "tags-transmission", "tags-plasticity", "full")

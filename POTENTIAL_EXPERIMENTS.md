@@ -536,3 +536,88 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     reinforced contacts during learning from dissimilar input. Select the
     mechanism on diagnostic seeds, then assess both acquisition and retention
     on fresh seeds with matched training and the existing tournament.
+
+    *Tested (#38).* Four seeds received matched single-contract controls and
+    both training orders. Single-contract training scored 30/30 on its trained
+    route and 0/30 on the alternate route. Mixed training varied strongly by
+    seed. Removing temporal anchors on paired frozen copies helped one
+    reversed-order probe, from 14/30 to 30/30, and did not reliably restore
+    transfer overall. Measured context gains were similar across the two
+    material cues. Context gating can affect choices but does not explain the
+    full deficit. See [results](EXPERIMENTS.md#38-workshop-transfer-order-and-temporal-anchor-ablation).
+
+    A follow-up within-phase trace (#39) found that weak phases keep reaching
+    the material but repeatedly choose the old route. Seed 203 chose north or
+    west on 910 of 1,536 herb junctions and south only 22 times, so it crafted
+    10 herbs. Seed 101, after the reverse switch, chose south or west 1,180
+    times and north only 16 times, crafting 49 ores. Other seeds eventually
+    changed their choices and recovered. The trace points to variable policy
+    revision and sometimes pickup collapse, but does not reveal the responsible
+    synaptic changes. Next, log cue-to-motor weights and learning signals over
+    checkpoints before testing a general plasticity mechanism.
+
+40. **Checkpoint cue-to-motor and reward telemetry.** Compare the recovering
+    Seed 71 with stalled Seeds 101/203 at phase-switch checkpoints, and trace
+    Seed 17's pickup collapse. Separate room/material relay weights,
+    conjunction-cell motor drive, temporal-context attenuation, reward pause,
+    global competence and TD error before proposing any plasticity change.
+
+    *Tested (#40).* Stalled checkpoints retained a stronger old-route
+    conjunction-cell drive and ended with critic value -1.0. Matching
+    room/material conjunction cells grew in stalled seeds, so recruitment
+    alone did not restore the route. The pause duty fell to 0.05–0.06 in the
+    stalled seeds and stayed near 0.21–0.23 in recovering Seed 71 runs. TD
+    errors on wrong route choices were small in both groups. Seed 17's
+    storeroom critic fell to -1.0 while its holding-none→interact labile
+    weight collapsed and other relay input became strongly negative. These
+    observations are correlational. See
+    [results](EXPERIMENTS.md#40-phase-switch-cue-to-motor-and-reward-telemetry).
+
+41. **Local homeostatic motor competition on workshop reversal.** Compare
+    standard `vte_referee_td` with `exploration = "local-homeostatic"` in both
+    contract orders, log route and silent decisions, then screen the
+    generalization tournament before any preset change.
+
+    *Tested, not promoted (#41).* Phase-B wins improved by 1,178/6,144 in
+    ingot→elixir and 1,478/6,144 in elixir→ingot. Seed 17's pickup collapse
+    recovered, while Seed 71 developed a severe silent-action collapse in the
+    reverse order. Tournament geometric mean increased 0.822→0.839, but
+    signaling revision regressed 0.784→0.703 and dungeon Red-after-Blue
+    regressed 0.606→0.578. See
+    [results](EXPERIMENTS.md#41-local-homeostatic-motor-competition-on-workshop-reversal).
+
+42. **Local homeostatic silence under prolonged reversal.** Trace the per-cue
+    motor-inhibition vector and raw motor drives in Seed 71's elixir→ingot
+    failure. Test whether local competition suppresses all active motors or
+    merely the correct north route, then use a matched exploration-floor
+    intervention if that diagnosis supports it. Include Seed 17 as the
+    recovered control and preserve tournament checks.
+
+    *Initial zero-sum fix tested (#42).* Centering local motor currents and
+    skipping updates on silent decisions passed the unit tests, but Seed 71
+    still fell to 2 wins and 50,401 silent decisions in elixir→ingot. The
+    tournament geometric mean rose to 0.848, with signaling and dungeon
+    retention regressions. The tonic-floor follow-up was tested in #43. It
+    reduced Seed 71's silent decisions from 50,401 to 207, but did not restore
+    the phase-B route (7 wins). See
+    [results](EXPERIMENTS.md#42-mean-preserving-local-homeostatic-motor-inhibition).
+
+43. **Tonic motor floor under strong inhibition.** Add a uniform excitatory
+    offset to the active motor menu only when projected drive is below firing
+    threshold. Preserve the relative drive differences, keep the option off by
+    default, and compare local-homeostatic workshop learning and the
+    generalization tournament.
+
+    *Tested (#43).* The first projection missed active synaptic input from
+    sources outside the credit-readout vector. Including all active synaptic
+    input reduced Seed 71's silence from 50,401 to 3 and raised its phase-B
+    wins from 2 to 830. The 12-seed tournament geometric mean improved from
+    0.785 to 0.825, with lower sequential speed and signaling adaptation. See
+    [results](EXPERIMENTS.md#43-tonic-motor-floor-under-strong-inhibition).
+
+44. **Trace the last silent decisions after tonic drive.** Record each motor's
+    projected input, membrane state, refractory state and tick-time spike
+    rejection for the three silent decisions remaining in Seed 71's
+    elixir→ingot reversal. Establish whether they share one mechanism, then
+    verify zero-silence behavior on the four-seed, two-order workshop screen
+    before changing the floor again.

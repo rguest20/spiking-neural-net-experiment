@@ -1,8 +1,5 @@
-# Integrated default: winner of the 12-seed generalization tournament
-# (bio64_brake_jitter, EXPERIMENTS.md). biological_64 plus the synaptic
-# failed-action brake and failure jitter; identical to dungeon_brake_3_5.
-# The previous default is integrated_previous.
-# Experiment #37 promoted temporal-difference bootstrapping into this preset.
+# Promoted Local + tonic preset (#43): vte_referee parameters and TD learning
+# with local-homeostatic motor competition and tonic motor drive.
 associative = true
 systems = ["short-term", "reward", "replay", "prediction"]
 predictive_associations = true
@@ -23,8 +20,18 @@ context_gated_plasticity = true
 event_uncertainty = true
 
 failed_action_brake = 3.5
-failed_action_decay = 0.90
+failed_action_decay = 0.985
+failed_action_clear_on_reward = true
 failure_jitter_gain = 0.35
+
+vte_lookahead = true
+vte_max_depth = 6
+vte_value_gain = 1.0
+vte_change_gain = 0.5
+forward_model_rate = 0.15
+vte_habit_attenuation = 0.70
 
 reward_td = true
 td_discount = 1.0
+exploration = "local-homeostatic"
+tonic_motor_drive = true

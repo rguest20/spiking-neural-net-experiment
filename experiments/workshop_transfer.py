@@ -138,6 +138,82 @@ def play_episode(brain, env: WorkshopEnv, target: str, *, learn: bool,
     raise AssertionError("the environment must terminate within its move budget")
 
 
+def play_reversal_phase(brain, env: WorkshopEnv, target: str, *, seed: int,
+                        episode_offset: int, capture_pickup: bool) -> list[dict]:
+    """Train one contract and report route, pickup and silent-action windows."""
+    windows = []
+    window = {"episodes": 0, "wins": 0, "junction_choices": {},
+              "storeroom_interact": 0, "storeroom_silent": 0,
+              "successful_pickups": 0, "silent_decisions": 0,
+              "decisions": 0}
+    episode_count = 1536
+    material = RAW[target]
+
+    for index in range(episode_count):
+        env.start_episode(target, episode_id=episode_offset + index)
+        brain.start_episode()
+        saw_junction = False
+        for _ in range(MOVE_LIMIT):
+            observation = env.observe()
+            room, holding = env.room, env.holding
+            action = brain.choose(observation, ACTIONS, learn=True)
+            if room == "central_hall" and holding == material and not saw_junction:
+                key = "None" if action is None else action
+                window["junction_choices"][key] = window["junction_choices"].get(key, 0) + 1
+                saw_junction = True
+            if capture_pickup and room == "storeroom" and holding == "none":
+                if action == "interact":
+                    window["storeroom_interact"] += 1
+                elif action is None:
+                    window["storeroom_silent"] += 1
+            reward, terminal = env.step(action)
+            if room == "storeroom" and holding == "none" and env.holding == material:
+                window["successful_pickups"] += 1
+            brain.feedback(reward, terminal=terminal)
+            window["decisions"] += 1
+            window["silent_decisions"] += action is None
+            if terminal:
+                window["wins"] += reward > 0.0
+                break
+
+        window["episodes"] += 1
+        if window["episodes"] == 128 or index + 1 == episode_count:
+            windows.append({"end_episode": episode_offset + index + 1, **window})
+            window = {"episodes": 0, "wins": 0, "junction_choices": {},
+                      "storeroom_interact": 0, "storeroom_silent": 0,
+                      "successful_pickups": 0, "silent_decisions": 0,
+                      "decisions": 0}
+    return windows
+
+
+def run_reversal(candidate: str, preset: str, overrides: dict, seed: int,
+                 order: tuple[str, str]) -> dict:
+    options = load_config(preset, overrides)
+    brain = RustSpikingBrain((ACTIONS,), seed, **options)
+    env = WorkshopEnv(seed + 100_003)
+    phases = []
+    offset = 0
+    for phase_index, target in enumerate(order):
+        windows = play_reversal_phase(
+            brain, env, target, seed=seed, episode_offset=offset,
+            capture_pickup=seed == 17,
+        )
+        offset += 1536
+        inhibition = {}
+        if options.get("exploration", "standard") == "local-homeostatic":
+            motors = dict(zip(ACTIONS, brain.research.motors(ACTIONS)))
+            sources = brain.research.state.last_decision_sources
+            for action, motor in motors.items():
+                values = [link.motor_inhibition for source in sources
+                          if (link := brain.research.link(source, motor)) is not None]
+                inhibition[action] = sum(values) / len(values) if values else 0.0
+        phases.append({"target": target, "role": "phase_A" if phase_index == 0 else "phase_B",
+                       "windows": windows, "mean_motor_inhibition": inhibition})
+    return {"candidate": candidate, "preset": preset, "overrides": overrides,
+            "seed": seed, "order": list(order), "phases": phases,
+            "resolved_config": brain.config_toml()}
+
+
 def probe(brain, seed: int, target: str, *, episode_base: int) -> dict:
     """Evaluate a frozen snapshot on 30 independent, seeded environment episodes."""
     frozen = deepcopy(brain)
@@ -321,15 +397,93 @@ def run_one(candidate: str, seed: int) -> dict:
     return train_random(seed) if candidate == "random" else train_preset(candidate, seed)
 
 
+def parse_overrides(values: list[str]) -> dict:
+    overrides = {}
+    for entry in values:
+        key, separator, value = entry.partition("=")
+        if not separator or not key:
+            raise ValueError(f"override must have KEY=VALUE form, got {entry!r}")
+        if value.lower() in ("true", "false"):
+            parsed = value.lower() == "true"
+        else:
+            try:
+                parsed = int(value)
+            except ValueError:
+                try:
+                    parsed = float(value)
+                except ValueError:
+                    parsed = value
+        overrides[key] = parsed
+    return overrides
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--presets", nargs="+", choices=PRESETS, default=PRESETS)
     parser.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--output", type=Path, default=Path("workshop_transfer.jsonl"))
+    parser.add_argument("--override", nargs="+", action="append", default=[], metavar="KEY=VALUE")
+    parser.add_argument("--orders", nargs="+", choices=("ingot-elixir", "elixir-ingot"),
+                        default=("ingot-elixir", "elixir-ingot"))
+    parser.add_argument("--phase-b-telemetry", action="store_true",
+                        help="run checkpointed context, synapse and reward diagnostics")
     args = parser.parse_args(argv)
     if args.jobs < 1 or not args.seeds:
         parser.error("jobs must be positive and at least one seed is required")
+
+    if args.override:
+        try:
+            overrides = parse_overrides([entry for group in args.override for entry in group])
+        except ValueError as error:
+            parser.error(str(error))
+        candidates = []
+        for preset in args.presets:
+            candidates.append((preset, preset, {}))
+            candidates.append((f"{preset}+override", preset, overrides))
+        orders = {"ingot-elixir": ("ingot", "elixir"),
+                  "elixir-ingot": ("elixir", "ingot")}
+        jobs = [(candidate, preset, option_overrides, seed, orders[order])
+                for candidate, preset, option_overrides in candidates
+                for order in args.orders for seed in args.seeds]
+        records = []
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open("w", encoding="utf-8") as output:
+            output.write(json.dumps({"type": "metadata", "presets": args.presets,
+                                     "overrides": overrides, "seeds": args.seeds,
+                                     "orders": args.orders}) + "\n")
+            output.flush()
+            with ProcessPoolExecutor(max_workers=args.jobs) as pool:
+                futures = {pool.submit(run_reversal, *job): job for job in jobs}
+                for future in as_completed(futures):
+                    record = future.result()
+                    records.append(record)
+                    output.write(json.dumps({"type": "result", **record}, sort_keys=True) + "\n")
+                    output.flush()
+                    phase_b = record["phases"][1]
+                    print(f"completed {record['candidate']} seed {record['seed']} "
+                          f"{'→'.join(record['order'])}: {sum(w['wins'] for w in phase_b['windows'])}/1536",
+                          file=sys.stderr, flush=True)
+        for record in sorted(records, key=lambda row: (
+                row["candidate"], row["order"], row["seed"])):
+            phase_b = record["phases"][1]
+            totals = {key: sum(window[key] for window in phase_b["windows"])
+                      for key in ("wins", "successful_pickups", "storeroom_interact",
+                                  "storeroom_silent", "silent_decisions", "decisions")}
+            junction = {}
+            for window in phase_b["windows"]:
+                for action, count in window["junction_choices"].items():
+                    junction[action] = junction.get(action, 0) + count
+            print(record["candidate"], record["seed"], "→".join(record["order"]), totals,
+                  junction)
+        return
+
+    if args.phase_b_telemetry:
+        from experiments.workshop_phase_b_telemetry import main as telemetry_main
+        telemetry_args = ["--seeds", *(str(seed) for seed in args.seeds),
+                          "--output", str(args.output)]
+        telemetry_main(telemetry_args)
+        return
 
     candidates = ("random", *args.presets)
     jobs = [(candidate, seed) for candidate in candidates for seed in args.seeds]

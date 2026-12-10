@@ -1,8 +1,5 @@
-# integrated_default plus covert VTE lookahead under the contrast-preserving,
-# reliability-gated referee (vte_habit_attenuation). Covert scores act only when the
-# forward model is reliable and the habit is uncertain (pause or conflict spike).
-# Adaptive read-only sweeps stop on low precision, stalls or valued landmarks.
-# Experiment #37 promoted temporal-difference bootstrapping (24-seed rule met).
+# Promoted Local + tonic preset (#43): vte_referee parameters and TD learning
+# with local-homeostatic motor competition and tonic motor drive.
 associative = true
 systems = ["short-term", "reward", "replay", "prediction"]
 predictive_associations = true
@@ -36,3 +33,5 @@ vte_habit_attenuation = 0.70
 
 reward_td = true
 td_discount = 1.0
+exploration = "local-homeostatic"
+tonic_motor_drive = true

@@ -49,6 +49,10 @@ CANDIDATES = {
     "vte_referee_off": ("vte_referee", {"vte_habit_attenuation": 0.0}),
     # Subgoal-dopamine ablation: identical TD referee with the endogenous pulse silenced.
     "subgoal_referee_off": ("subgoal_referee", {"subgoal_dopamine_gain": 0.0}),
+    # Workshop reversal screen: keep local contact homeostasis experimental.
+    "vte_referee_td_local_homeostatic": ("vte_referee_td", {
+        "exploration": "local-homeostatic", "tonic_motor_drive": True,
+    }),
 }
 STAGES = {
     "screen": {"seeds": (17, 29, 47, 59, 61, 67), "stability_trials": 2048, "dungeon_episodes": 1024},

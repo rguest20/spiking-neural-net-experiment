@@ -364,11 +364,13 @@ pub fn reward_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Option<Boun
     d.set_item("last_td_compared", r.last_compared)?;
     d.set_item("td_updates", r.td_updates)?;
     d.set_item("td_value", r.td_value)?;
+    d.set_item("td_prediction", r.td_pred)?;
     d.set_item("feedback_count", r.feedback_count)?;
     d.set_item("reward_updates", r.reward_updates)?;
     d.set_item("context_releases", r.context_releases)?;
     d.set_item("context_release_blocks", r.context_release_blocks)?;
     d.set_item("stable_writes_paused", r.stable_writes_paused)?;
+    d.set_item("global_competence", r.global_competence)?;
     d.set_item("paused_outcomes", r.paused_outcomes)?;
     d.set_item("critic_updates", r.critic_updates)?;
     d.set_item("last_shortfall", r.last_shortfall)?;

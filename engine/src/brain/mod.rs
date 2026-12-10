@@ -113,6 +113,7 @@ pub struct Brain {
     pub vte_value_gain: f64,
     pub vte_change_gain: f64,
     pub vte_habit_attenuation: f64,
+    pub tonic_motor_drive: bool,
     /// Whether the referee arbitrated the last decision (alpha > 0).
     pub last_arbiter_active: bool,
     /// Referee diagnostics of the last decision: arbitration weight, forward reliability,
@@ -320,6 +321,7 @@ impl Brain {
             vte_value_gain: config.vte_value_gain,
             vte_change_gain: config.vte_change_gain,
             vte_habit_attenuation: config.vte_habit_attenuation,
+            tonic_motor_drive: config.tonic_motor_drive,
             last_arbiter_active: false,
             last_arbiter_alpha: 0.0,
             last_forward_reliability: 0.0,

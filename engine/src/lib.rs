@@ -79,7 +79,7 @@ mod python {
             td_discount, novelty_gain, novelty_value, frustration_gain, frustration_decay,
             frustration_mode, learned_memory_release, memory_keep_refresh, memory_release_scope,
             local_gate_noise, vte_lookahead, vte_max_depth, vte_value_gain, vte_change_gain, forward_model_rate,
-            vte_habit_attenuation, subgoal_dopamine_gain,
+            vte_habit_attenuation, tonic_motor_drive, subgoal_dopamine_gain,
         )
     }
 
@@ -409,6 +409,18 @@ mod python {
 
         fn r_reset_context(&mut self) {
             self.brain.lattice.reset_context();
+        }
+
+        fn r_ablate_temporal_anchors(&mut self) -> usize {
+            let mut count = 0;
+            for node in &mut self.brain.lattice.nodes {
+                for link in &mut node.links {
+                    if link.temporal_anchor.take().is_some() {
+                        count += 1;
+                    }
+                }
+            }
+            count
         }
 
         fn r_reset_tags(&mut self) {

@@ -34,3 +34,4 @@ vte_habit_attenuation = 0.70
 
 reward_td = true
 td_discount = 1.0
+tonic_motor_drive = true

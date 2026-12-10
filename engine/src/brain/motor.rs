@@ -3,6 +3,12 @@
 
 use super::*;
 
+fn local_homeostatic_currents(local_bias: &[f64], scale: f64, source_count: usize) -> Vec<f64> {
+    let mean_bias = psum(local_bias.iter().copied()) / local_bias.len() as f64;
+    let divisor = source_count.max(1) as f64;
+    local_bias.iter().map(|bias| -scale * (bias - mean_bias) / divisor).collect()
+}
+
 impl Brain {
     // ----- public experience interface -------------------------------------
 
@@ -541,12 +547,15 @@ impl Brain {
         if self.homeostatic {
             let scale = pmax(0.12, psum(drives.iter().copied()) / n as f64);
             let mut values = vec![None; n];
-            for &i in &order {
-                values[i] = Some(if self.local_homeostasis {
-                    -scale * local_bias[i] / (sources.len().max(1) as f64)
-                } else {
-                    -scale * self.motor_bias[&motors[i]]
-                });
+            if self.local_homeostasis {
+                let local_currents = local_homeostatic_currents(&local_bias, scale, sources.len());
+                for &i in &order {
+                    values[i] = Some(local_currents[i]);
+                }
+            } else {
+                for &i in &order {
+                    values[i] = Some(-scale * self.motor_bias[&motors[i]]);
+                }
             }
             currents = Some(values);
         }
@@ -619,6 +628,35 @@ impl Brain {
                 }
             }
         }
+        if self.tonic_motor_drive {
+            // Include every active synaptic input: the lattice propagates all
+            // spiking sources, while `drives` above contains only credit readout.
+            let mut synaptic_drives = vec![0.0; n];
+            for &source in &self.lattice.spikes {
+                for index in 0..self.lattice.nodes[source].links.len() {
+                    let link = &self.lattice.nodes[source].links[index];
+                    if let Some(&i) = slot.get(&link.target) {
+                        synaptic_drives[i] += self.lattice.effective_weight_at(source, index);
+                    }
+                }
+            }
+            // A motor in its refractory window cannot spike this tick. Base the
+            // floor on the strongest available motor so it can recruit a runner-up
+            // when the habitual leader is temporarily unavailable.
+            let peak_net = motors.iter().enumerate()
+                .filter(|(_, motor)| self.lattice.nodes[**motor].refractory == 0)
+                .map(|(i, &motor)| {
+                    self.lattice.nodes[motor].potential * self.lattice.nodes[motor].membrane_retention
+                        + synaptic_drives[i]
+                        + tick_currents.get(motor).unwrap_or(0.0)
+                }).fold(f64::NEG_INFINITY, f64::max);
+            if peak_net.is_finite() && peak_net < 0.03 {
+                let offset = 0.03 - peak_net;
+                for &motor in &motors {
+                    tick_currents.add(motor, offset);
+                }
+            }
+        }
         let inactive: Vec<Id> = self.controllers.iter().enumerate().filter(|(m, _)| *m != menu).flat_map(|(_, c)| c.iter().copied()).collect();
         if !inactive.is_empty() {
             for (target, value) in self.suppress_motors(&inactive).entries {
@@ -641,7 +679,7 @@ impl Brain {
                     node.action_recency = pmin(1.0, node.action_recency + 1.0 - self.action_recency_decay);
                 }
             }
-            if self.homeostatic && !self.terminal_homeostasis {
+            if self.homeostatic && !self.terminal_homeostasis && winner.is_some() {
                 let size = n as f64;
                 for (i, &motor) in motors.iter().enumerate() {
                     let change = 0.01 * ((Some(i) == winner) as i32 as f64 - 1.0 / size);
@@ -666,5 +704,74 @@ impl Brain {
             self.accumulate_eligibility(tagged);
         }
         Ok(winner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::local_homeostatic_currents;
+    use crate::brain::{Brain, Config};
+    use crate::node::{Kind, Node};
+
+    #[test]
+    fn local_homeostatic_current_is_zero_sum() {
+        let currents = local_homeostatic_currents(&[2.0, -1.0, 4.0, 3.0], 0.7, 5);
+        assert!(currents.iter().sum::<f64>().abs() < 1e-12);
+    }
+
+    #[test]
+    fn local_homeostasis_redistributes_repeated_choices_without_silence() {
+        let mut config = Config::from_toml_str(include_str!("../../../configs/vte_referee_td.toml"))
+            .unwrap();
+        config.exploration = "local-homeostatic".into();
+        let mut brain = Brain::new(config).unwrap();
+        let mut counts = vec![0usize; brain.controllers[0].len()];
+        let mut silent = 0;
+
+        for _ in 0..512 {
+            brain.start_episode();
+            match brain.choose(&["same-cue".into()], 0, true).unwrap() {
+                Some(action) => counts[action] += 1,
+                None => silent += 1,
+            }
+            brain.feedback(1.0, true).unwrap();
+        }
+
+        assert_eq!(silent, 0);
+        assert!(counts.iter().filter(|&&count| count > 0).count() > 1, "{counts:?}");
+        assert!(counts.iter().max().unwrap() < &(512 * 4 / 5), "{counts:?}");
+    }
+
+    #[test]
+    fn tonic_motor_drive_prevents_silence_under_strong_inhibitory_readout() {
+        fn decision(tonic_motor_drive: bool) -> (Option<usize>, bool) {
+            let mut config = Config::from_toml_str(include_str!("../../../configs/vte_referee_td.toml"))
+                .unwrap();
+            config.tonic_motor_drive = tonic_motor_drive;
+            let mut brain = Brain::new(config).unwrap();
+            let motors = brain.controllers[0].clone();
+            brain.lattice.nodes[motors[0]].refractory = 2;
+            let mut source = Node::new((99, 99), Kind::InhibitoryRelay, motors.clone());
+            source.inhibitory = true;
+            for (index, &motor) in motors.iter().enumerate() {
+                source.connect_motor(motor);
+                let link = source.link_mut(motor).unwrap();
+                // One motor is slightly less inhibited, giving the menu a clear winner.
+                link.weight = if index == 0 { -1.9 } else { -2.0 };
+            }
+            let source_id = brain.lattice.add_node(source).unwrap();
+            brain.lattice.spikes = vec![source_id];
+            brain.lattice.spiked[source_id] = true;
+            let winner = brain.cooperative_motor_step(0, false).unwrap();
+            (winner, brain.last_quiet)
+        }
+
+        let (silent_winner, silent_quiet) = decision(false);
+        assert_eq!(silent_winner, None);
+        assert!(silent_quiet);
+
+        let (tonic_winner, tonic_quiet) = decision(true);
+        assert_eq!(tonic_winner, Some(1));
+        assert!(!tonic_quiet);
     }
 }

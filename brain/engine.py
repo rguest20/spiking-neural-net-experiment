@@ -48,7 +48,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     failed_action_brake=None, failed_action_decay=None, failed_action_clear_on_reward=_UNSET,
                     failure_jitter_gain=None,
                     vte_lookahead=_UNSET, vte_max_depth=_UNSET, vte_value_gain=_UNSET, vte_change_gain=_UNSET,
-                    forward_model_rate=0.15, vte_habit_attenuation=_UNSET, subgoal_dopamine_gain=0.0,
+                    forward_model_rate=0.15, vte_habit_attenuation=_UNSET, tonic_motor_drive=False,
+                    subgoal_dopamine_gain=0.0,
                     cue_triggered_replay=False, cue_replay_ticks=4, cue_replay_cooldown=16,
                     cue_replay_stabilization=0.002,
                     readout_decay=None, predictive_associations=True, inhibitory_readout=None,
@@ -148,6 +149,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("reward_tag_capture must be finite and in [0, 1]")
     if not isinstance(reward_reconsolidation, bool):
         raise ValueError("reward_reconsolidation must be a boolean")
+    if not isinstance(tonic_motor_drive, bool):
+        raise ValueError("tonic_motor_drive must be a boolean")
     if not _real(synaptic_inertia) or synaptic_inertia < 0:
         raise ValueError("synaptic_inertia must be finite and nonnegative")
     if synaptic_inertia and "reward" not in systems:
@@ -332,6 +335,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "vte_max_depth": vte_max_depth,
         "vte_change_gain": float(vte_change_gain), "forward_model_rate": float(forward_model_rate),
         "vte_habit_attenuation": float(vte_habit_attenuation),
+        "tonic_motor_drive": tonic_motor_drive,
         "subgoal_dopamine_gain": float(subgoal_dopamine_gain),
         "cue_triggered_replay": cue_triggered_replay,
         "cue_replay_ticks": cue_replay_ticks,

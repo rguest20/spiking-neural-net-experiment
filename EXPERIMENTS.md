@@ -7110,3 +7110,373 @@ retention and transfer.
 - [fresh workshop](exp37_fresh_workshop.jsonl)
 - [post-promotion integrated_default tournament](exp37_promoted_integrated_tournament.jsonl)
 - [post-promotion integrated_default workshop](exp37_promoted_integrated_workshop.jsonl)
+
+## 38. Workshop transfer order and temporal-anchor ablation
+
+**Question.** Does workshop transfer depend on training order, and does
+temporal context gating suppress access to a previously learned route?
+
+**Protocol.** Four diagnostic seeds (17, 71, 101, 203) received 1,536
+episodes in each single-contract control and in both mixed orders, ingot→elixir
+and elixir→ingot. After each block, frozen 30-episode probes measured the
+trained and alternate contract. The alternate-contract probe was repeated on
+an identical frozen copy after removing all temporal anchors. Probe noise and
+environment seeds were matched between intact and ablated copies. The
+intervention changes only the readout context anchors on a frozen research
+copy. Training and ordinary environment interaction remain unchanged.
+
+**Results.** Every single-contract control scored 30/30 on its trained
+contract and 0/30 on the untrained one. The two mixed orders produced highly
+seed-dependent retention:
+
+| Training order | Final trained-contract probes | Alternate-contract probes after final block | After anchor ablation |
+| --- | ---: | ---: | ---: |
+| Ingot→elixir | 90/120 elixir | 39/120 ingot | 34/120 ingot |
+| Elixir→ingot | 60/120 ingot | 44/120 elixir | 60/120 elixir |
+
+Anchor removal helped seed 101's elixir probe after elixir→ingot, improving
+14/30 to 30/30. It did not improve seed 17 or 71 in that order. After
+ingot→elixir, it reduced seed 17's ingot probe from 8/30 to 4/30, changed
+neither seed 71 nor 101, and reduced seed 203 from 1/30 to 0/30. In seed 203,
+elixir acquisition itself failed after ingot→elixir, with 0/30 elixir wins.
+
+**Interpretation.** Training order matters, and temporal anchors can affect
+some frozen choices. Their removal does not reliably restore the other route.
+The result does not support context differentiation as the sole bottleneck.
+The single-contract controls also show the ceiling is reachable when there is
+no competing training history. The next diagnosis should measure acquisition
+and the relevant motor contacts through each mixed block, then test a general
+plasticity mechanism only if it explains the seed-level changes.
+
+**Mechanisms and limitations.** The brain learned through its neural
+mechanisms during ordinary environment interaction. The evaluator supplied
+only observations, actions and scalar outcomes. Anchor removal is a deliberate
+frozen-copy research intervention, not a capability available to training.
+This four-seed diagnostic is exploratory and has no matched random-seed
+population estimate. It supports follow-up testing and does not establish a
+mechanism for the variability.
+
+**Artifacts:**
+- [order diagnostic results](workshop_order_diagnostic.jsonl)
+- [diagnostic runner](experiments/workshop_order_diagnostic.py)
+
+## 39. Within-phase workshop learning dynamics
+
+**Question.** Does variable transfer start with failing to gather the material,
+failing to choose the contract-specific route, or failing to craft after
+reaching the route?
+
+**Protocol.** The four #38 diagnostic seeds were trained again in both orders.
+Each phase was divided into 128-episode windows. The trace records episode
+wins, pickup, crafting, delivery and the first action in the central hall
+while carrying the contract material. The environment and brain used the
+ordinary interface. The counters only observe environment events and choices.
+
+**Findings.** The contract switch initially disrupts the route in every seed.
+Learning usually recovers over several hundred episodes, while some seeds
+remain stuck for the full phase:
+
+- Seed 203, ingot→elixir, gathered herb in 1230/1536 episodes but crafted it
+  in only 10. Across the phase it chose north 503 times and west 407 times at
+  the first material junction, while choosing the required south route only
+  22 times. It never solved B.
+- Seed 71, ingot→elixir, gathered herb in 1462/1536 episodes and crafted it
+  in 705. Its B wins rose from 0–1 per 128-episode window during the early
+  route conflict to 45–88 per window after it began choosing south
+  consistently.
+- Seed 17, elixir→ingot, initially gathered ore in 126/128 episodes. As it
+  repeatedly chose south or west instead of north, gathering fell to 44/128,
+  then 2/128, and stayed near zero. It scored 6 wins in the entire A phase.
+- Seed 203, elixir→ingot, learned the switch after a delay. Crafting rose from
+  5–38 per 128 episodes in the first four windows to 93–120 in later windows,
+  followed by 875 wins across the phase.
+- Seed 101, elixir→ingot, gathered ore in 1502/1536 episodes but crafted it
+  only 49 times. At the material junction it chose south 637 times and west
+  543 times, compared with only 16 north choices. The alternate route did not
+  recover during this training block.
+
+The weak phases therefore have distinct visible failure points. Some runs
+keep reaching the material junction but fail to select the new workshop route.
+Others start losing the shared pickup behavior after repeatedly taking
+unproductive routes. Successful runs eventually shift toward the required
+direction. This points to slow and variable policy revision under conflicting
+experience. The observation does not identify which plasticity or readout
+mechanism causes that revision to stall.
+
+**Limitations.** The four seeds were selected diagnostic cases from #37, not a
+new random cohort. The trace records actions and environment milestones but
+not synaptic changes at every checkpoint. No architectural change was made.
+
+**Artifacts:**
+- [windowed training trace](workshop_learning_dynamics.jsonl)
+- [trace runner](experiments/workshop_learning_dynamics.py)
+
+## 41. Local homeostatic motor competition on workshop reversal
+
+**Question.** Does cue-local motor inhibition improve phase-switch learning,
+and does the existing silent-motor fallback need attention?
+
+**Protocol.** `vte_referee_td` was compared with the same preset plus
+`exploration = "local-homeostatic"`, using seeds 17, 71, 101 and 203 in both
+ingot→elixir and elixir→ingot orders. Each phase trained for 1,536 episodes.
+The runner logged phase wins, the first central-hall action with the new raw
+material, successful pickups and silent decisions. Seed 17 also logged
+storeroom interaction and silent steps. This is a diagnostic screen, not a
+preset change.
+
+**Workshop results.** Aggregate phase-B wins rose in both orders, while one
+seed/order pair showed a severe regression:
+
+| Order | Standard | Local homeostatic | Change |
+| --- | ---: | ---: | ---: |
+| Ingot→elixir | 2,788/6,144 | 3,966/6,144 | +1,178 |
+| Elixir→ingot | 1,502/6,144 | 2,980/6,144 | +1,478 |
+
+| Seed and order | Standard wins | Local wins | Local pickups | Local silent decisions |
+| --- | ---: | ---: | ---: | ---: |
+| 17, ingot→elixir | 1,078 | 1,082 | 1,490 | 0 |
+| 71, ingot→elixir | 625 | 868 | 1,489 | 0 |
+| 101, ingot→elixir | 1,085 | 1,002 | 1,479 | 0 |
+| 203, ingot→elixir | 0 | 1,014 | 1,491 | 0 |
+| 17, elixir→ingot | 6 | 1,049 | 1,503 | 0 |
+| 71, elixir→ingot | 618 | 6 | 986 | 26,438 |
+| 101, elixir→ingot | 3 | 914 | 1,489 | 151 |
+| 203, elixir→ingot | 875 | 1,011 | 1,481 | 0 |
+
+Local homeostasis eliminated Seed 17's silent-action collapse and restored
+pickup in elixir→ingot. It shifted that failure to Seed 71 in the same order.
+Seed 71's silent decisions rose through the phase: 8 in the first 128 episodes,
+833 in the third window and 3,668 in the final window. Its pickups fell from
+126 in the first window to 23 in the final window. The local inhibition at
+the final checkpoint was positive for west (+0.108) and negative for the
+other motors, with the strongest negative values near -0.32. The intervention
+therefore redistributes the stalled policy but can push a different seed into
+motor silence.
+
+**Generalization tournament screen.** The six-seed screen evaluated both
+candidates across all seven benchmark tasks:
+
+| Candidate | Sequential speed | Sequential retention | Dungeon Red-after-Blue | Doors changed | Signaling revised | Foraging | Cued foraging | Geometric mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `vte_referee_td` | 0.846 | 0.892 | 0.606 | 0.944 | 0.784 | 25.2 | 28.5 | 0.822 |
+| `vte_referee_td_local_homeostatic` | 0.825 | 0.951 | 0.578 | 0.976 | 0.703 | 30.7 | 56.5 | 0.839 |
+
+Retention, doors and both foraging measures improved. Signaling revision and
+dungeon Red-after-Blue regressed. The local candidate remains experimental
+and does not meet a no-regression promotion criterion. The conditional
+exploration-noise intervention was not run because Seed 17 no longer stalled.
+The new silent failure in Seed 71 merits a separate matched diagnosis before
+testing such an intervention.
+
+**Artifacts:**
+- [workshop screen](exp41_local_homeostatic.jsonl)
+- [generalization tournament screen](exp41_tournament_screen.jsonl)
+- [workshop runner](experiments/workshop_transfer.py)
+- [candidate definition](experiments/generalization_tournament.py)
+
+## 42. Mean-preserving local homeostatic motor inhibition
+
+**Change.** Local homeostatic currents now subtract the per-menu mean local
+inhibition before scaling and application, making the local component sum to
+zero. Homeostatic motor inhibition and motor bias update only after a motor
+wins. This prevents silent decisions from accumulating additional homeostatic
+drift. The standard exploration path is unchanged.
+
+**Tests.** Added Rust unit tests for zero-sum local currents and repeated
+local-homeostatic choices. The repeated-choice test observed two motor
+outcomes over 512 decisions and no silent choices. `cargo test` passed, as
+did all 281 Python unit tests. The release extension rebuilt successfully.
+
+**Workshop screen.** The change did not recover Seed 71 in elixir→ingot.
+Across the other seven seed/order cells the earlier gains largely remained,
+but Seed 71 fell from 618 to 2 wins and had 50,401 silent decisions. Its
+successful pickups fell from 1,489 to 293. Seed 17 recovered from 6 to 1,082
+wins, with 1,505 pickups and zero silent decisions. Aggregate phase-B wins
+were 3,966/6,144 for ingot→elixir and 3,008/6,144 for elixir→ingot. The
+zero-sum update alone therefore does not fix silent collapse across seeds.
+
+| Seed, order | Standard wins | Zero-sum local wins | Local pickups | Local silent decisions |
+| --- | ---: | ---: | ---: | ---: |
+| 17, ingot→elixir | 1,078 | 1,082 | 1,490 | 0 |
+| 71, ingot→elixir | 625 | 868 | 1,489 | 0 |
+| 101, ingot→elixir | 1,085 | 1,002 | 1,479 | 0 |
+| 203, ingot→elixir | 0 | 1,014 | 1,491 | 0 |
+| 17, elixir→ingot | 6 | 1,082 | 1,505 | 0 |
+| 71, elixir→ingot | 618 | 2 | 293 | 50,401 |
+| 101, elixir→ingot | 3 | 913 | 1,479 | 196 |
+| 203, elixir→ingot | 875 | 1,011 | 1,481 | 0 |
+
+**Generalization screen.**
+
+| Candidate | Seq speed | Seq retention | Red after Blue | Doors changed | Signaling revised | Foraging | Cued foraging | Geometric mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `vte_referee_td` | 0.846 | 0.892 | 0.606 | 0.944 | 0.784 | 25.2 | 28.5 | 0.822 |
+| `vte_referee_td_local_homeostatic` | 0.832 | 0.951 | 0.578 | 0.976 | 0.732 | 31.2 | 56.5 | 0.848 |
+
+Retention, doors and foraging improved. Signaling revision and dungeon
+Red-after-Blue regressed. The candidate remains experimental and is not
+promoted. The focused tests verify the local current algebra and one repeated
+cue trial, but do not establish zero-silence behavior under long reversal
+training. A next experiment should isolate the below-threshold drive path
+under Seed 71's reversal before adding an exploration floor.
+
+**Artifacts:**
+- [zero-sum workshop screen](exp42_workshop_zero_sum.jsonl)
+- [zero-sum tournament screen](exp42_tournament_screen.jsonl)
+
+## 40. Phase-switch cue-to-motor and reward telemetry
+
+**Question.** Which cue-linked motor inputs, conjunction recruitment and
+reward-learning signals accompany route recovery or a stalled reversal?
+
+**Protocol.** Seeds 71, 101 and 203, plus seed 17 for the pickup check, were
+trained in both ingot→elixir and elixir→ingot orders. At phase-B episode 0,
+128, 512, 1,024 and 1,536, a frozen copy received a fixed observation at the
+central hall carrying the new raw material. Read-only tick recording
+aggregated active synaptic input to compass motors by room relay, material
+relay, learned conjunction cell and other sensory relay. Each group records
+effective drive, summed stable/labile/fast weights, failure brake and the
+estimated context adjustment to stable transmission. The paired phase signal
+summary records stable-write pause duty, mean global competence and TD error
+after wrong workstation choices. Conjunction telemetry checks whether the
+room/material relay pair was observed and whether a cell was grown. Seed 17
+also received a frozen storeroom probe at every checkpoint. The probe does not
+change the training brain.
+
+**Selected final-checkpoint comparison.** Effective drives below are sums over
+active incoming events during the fixed probe. Conjunction-cell drive is the
+largest cue-associated category in these examples. `correct/old` compares the
+new contract's required direction with the previous contract's direction.
+
+| Order, seed | Outcome | Correct vs old conjunction drive | Pause duty | Mean competence | Mean TD error on wrong route | Pair cell grown | Critic value at probe | Negative terminal feedback |
+| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: |
+| Ingot→elixir, 71 | Recovered | south 4.82 / north 2.61 | 0.211 | -0.316 | 0.0043 | Yes, at 1,536 | 0.742 | 911 |
+| Ingot→elixir, 203 | Stalled | south 1.10 / north 2.01 | 0.060 | -0.953 | 0.0046 | Yes, at 128 | -1.000 | 1,536 |
+| Elixir→ingot, 71 | Recovered | north 4.46 / south 1.97 | 0.228 | -0.427 | -0.0002 | Yes, at 128 | 0.863 | 918 |
+| Elixir→ingot, 101 | Stalled | north 0.48 / south 0.52, west 0.63 | 0.050 | -0.947 | 0.0017 | Yes, at 128 | -1.000 | 1,533 |
+
+The direct room and holding relay drives were much smaller than learned
+conjunction-cell drive. For ingot→elixir seed 71, the herb relay drove south
+0.12 and north 0.08. Seed 203's herb relay contributed effectively zero to
+either direction. For elixir→ingot seed 71, the ore relay drove north 0.10
+and south 0.03. Seed 101's ore relay drove north 0.01 and west 0.03. The room
+relay itself remained weak, with roughly 0.04–0.20 drive. The recovery
+difference therefore appeared mainly in the learned cell-to-motor weights.
+
+The pause duty was high early in all reversals, between 0.60 and 0.81 by
+episode 128. It fell as training continued. It fell to 0.05–0.06 in the two
+stalled seeds, while remaining near 0.21–0.23 in the recovering seed-71 runs.
+The wrong-route TD errors at the final checkpoint were all small and did not
+separate the cases. Global competence and the sampled critic value tracked the
+outcomes more clearly. The stalled probes had critic value -1.0 and almost
+every episode ended with negative terminal feedback. These signals are
+associated with the stalled policy. The measurements do not establish whether
+low competence or pause duty caused the learned route to remain weak.
+
+Conjunction recruitment alone did not separate recovery. Seed 203 and seed
+101 recruited the room/material pair early, then remained stuck. Seed 71
+recovered in the ingot→elixir order before the matching cell appeared. At the
+final checkpoint, the effective stable drive from conjunction cells favored
+the correct route for seed 71, while seed 203 retained larger north drive
+after ingot→elixir. Failure-brake contribution was zero in the probed active
+contacts. Temporal-context attenuation was present across the categories,
+but did not selectively restore the correct route in stalled seeds.
+
+**Seed 17 pickup collapse.** In elixir→ingot training, the sampled critic
+value at storeroom fell from 0.671 before reversal to -1.0 by episode 512.
+The holding-none-to-interact labile weight fell from 0.142 to effectively
+zero, while negative incoming drive from other active relays grew from 1.84
+to -4.47. The probe selected west at episode 128 and no action from episode
+512 onward. Negative terminal feedback accumulated from 122 to 1,530 over
+the phase. This links pickup collapse to both loss of the interact pathway
+and a strongly negative critic estimate. The data is correlational. It does
+not show whether timeouts directly depressed the contact or whether both
+changes followed the same failed policy.
+
+**Limitations.** This is a four-seed diagnostic cohort. Drive is a frozen,
+fixed-observation measurement with summed active contact events. Temporal
+context is a modulation of transmission, not a separate neuron population, so
+its reported contribution is the estimated change to stable contact drive.
+The probe does not isolate causal contributions among recurrent inputs.
+
+**Artifacts:**
+- [checkpoint telemetry](workshop_phase_b_telemetry.jsonl)
+- [telemetry runner](experiments/workshop_phase_b_telemetry.py)
+
+## 43. Tonic motor floor under strong inhibition
+
+**Change.** Added `tonic_motor_drive` as an opt-in configuration field, defaulting
+to false. The `vte_referee_td` preset enables it. When enabled, the motor step
+adds the same current to every motor in the active menu when projected drive
+falls below 0.03. The projection includes every active synaptic input, because
+the lattice propagates sources that are absent from the credit-readout `drives`
+vector. The offset is based on the strongest motor that is not in its
+refractory window, preserving the menu's drive differences while allowing an
+available motor to spike. The tournament's
+`vte_referee_td_local_homeostatic` candidate enables the same floor. Inactive
+menus remain suppressed.
+
+**Tests.** A Rust unit test injects strong inhibitory contacts from a source
+that the readout vector omits, then checks that tonic-off remains silent while
+tonic-on selects the least inhibited available motor. `cargo test` passed. The
+Python suite passed all 281 tests, and the release extension rebuilt
+successfully.
+
+**Workshop screen.** The paired 4-seed, two-order run compared the TD referee
+with tonic drive against local-homeostatic exploration with tonic drive. The
+initial projection still left 207 silent decisions for Seed 71. A targeted
+replay showed the floor was calculating from readout drives while the lattice
+also propagated other active synapses. Including those inputs reduced the
+remaining silence to 3 decisions and raised Seed 71 to 830/1,536 wins, versus
+2 wins and 50,401 silent decisions in #42. The floor therefore resolves most
+of the paralysis, though Seed 71 does not reach the requested zero-silence
+target.
+
+| Seed, order | TD referee wins | Local + tonic wins | Local + tonic pickups | Local + tonic silent decisions |
+| --- | ---: | ---: | ---: | ---: |
+| 17, ingot→elixir | 1,078 | 1,082 | 1,490 | 0 |
+| 71, ingot→elixir | 625 | 868 | 1,489 | 0 |
+| 101, ingot→elixir | 1,085 | 1,002 | 1,479 | 0 |
+| 203, ingot→elixir | 0 | 1,014 | 1,491 | 0 |
+| 17, elixir→ingot | 5 | 708 | 1,484 | 1 |
+| 71, elixir→ingot | 618 | 830 | 1,493 | 3 |
+| 101, elixir→ingot | 3 | 953 | 1,497 | 0 |
+| 203, elixir→ingot | 875 | 1,011 | 1,481 | 0 |
+
+**Twelve-seed generalization confirmation.** Both arms used tonic drive; the
+candidate adds local-homeostatic competition. It improved the aggregate
+geometric mean from 0.785 to 0.825. Sequential speed and signaling adaptation
+were lower, while sequential retention, dungeon acquisition and retention,
+doors, and both foraging measures improved. These results support continued
+study of the candidate, not a claim that it has no regressions.
+
+| Mean across 12 seeds | TD referee + tonic | Local + tonic |
+| --- | ---: | ---: |
+| Sequential speed | 0.804 | 0.782 |
+| Sequential retention | 0.907 | 0.943 |
+| Dungeon acquisition | 0.826 | 0.843 |
+| Dungeon Red-after-Blue retention | 0.450 | 0.533 |
+| Doors adaptation | 0.809 | 0.905 |
+| Signaling adaptation | 0.786 | 0.748 |
+| Uncued foraging net | 37.8 | 41.0 |
+| Cued foraging net | 29.8 | 57.3 |
+| Geometric mean of normalized metrics | 0.785 | 0.825 |
+
+**Limitations and follow-up.** The floor prevents most below-threshold silent
+choices but does not ensure zero silence in a learned, strongly inhibited
+network. Three silent decisions remain in Seed 71. Instrument each motor's
+projected input, membrane state, refractory state and tick-time spike rejection
+for those events before adjusting the floor further.
+
+**Artifacts:**
+- [workshop screen](exp43_workshop_tonic.jsonl)
+- [generalization confirmation](exp43_tournament_confirm.jsonl)
+- [motor implementation](engine/src/brain/motor.rs)
+- [tonic TD preset](configs/vte_referee_td.toml)
+
+**Preset promotion.** `configs/integrated_default.toml` and
+`configs/vte_referee.toml` now resolve to the tested Local + tonic TD referee.
+`configs/integrated_previous.toml` and `INTEGRATED_OPTIONS` /
+`PREVIOUS_DEFAULTS` remain unchanged. The runtime's implicit reward-enabled
+constructor fallback still reads `INTEGRATED_OPTIONS`; the promotion applies to
+the named TOML presets and the complete `INTEGRATED_DEFAULT` mapping.

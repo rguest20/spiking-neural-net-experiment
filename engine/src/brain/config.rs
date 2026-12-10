@@ -80,6 +80,8 @@ pub struct Config {
     /// drive and substitutes spread-scaled covert scores, preserving total motor drive.
     /// When non-zero, covert scores act only through this term.
     pub vte_habit_attenuation: f64,
+    /// Uniform excitatory drive that keeps the active motor menu above firing threshold.
+    pub tonic_motor_drive: bool,
     /// Delta-rule rate of conjunctive forward synapses ((feature, efference) -> next feature).
     pub forward_model_rate: f64,
     /// Actor-only phasic dopamine for newly appeared, forward-predictable and rarely
@@ -154,6 +156,7 @@ impl Default for Config {
             vte_value_gain: 0.0,
             vte_change_gain: 0.0,
             vte_habit_attenuation: 0.0,
+            tonic_motor_drive: false,
             forward_model_rate: 0.15,
             subgoal_dopamine_gain: 0.0,
         }

@@ -236,6 +236,10 @@ class Research:
     def reset_context(self) -> None:
         self._native.r_reset_context()
 
+    def ablate_temporal_anchors(self) -> int:
+        """Remove temporal anchors as a frozen-copy research intervention."""
+        return self._native.r_ablate_temporal_anchors()
+
     def reset_tags(self) -> None:
         self._native.r_reset_tags()
 

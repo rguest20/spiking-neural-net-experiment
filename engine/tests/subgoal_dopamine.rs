@@ -188,17 +188,25 @@ fn unpredictable_flickering_clutter_never_releases_subgoal_dopamine() {
 #[test]
 fn zero_gain_presets_match_the_pre_subgoal_engine_bit_for_bit() {
     // Captured from the engine before subgoal dopamine existed.
-    // #37 later promoted reward_td into both named presets; pin it off to reproduce them.
+    // #37 promoted reward_td and #43 later promoted local + tonic; pin both off
+    // for the pre-promotion trajectories. dungeon_brake_3_5 retains the old
+    // integrated_default configuration by name.
     let without_td = |name| {
         let mut config = preset(name);
         config.reward_td = false;
         config
     };
+    let referee_before_promotions = |reward_td| {
+        let mut config = preset("vte_referee_td");
+        config.reward_td = reward_td;
+        config.tonic_motor_drive = false;
+        config
+    };
     let mut subgoal_off = preset("subgoal_referee");
     subgoal_off.subgoal_dopamine_gain = 0.0;
-    let cases = [("integrated_default", without_td("integrated_default"), 0xb86cc31b219e3d8a_u64),
-                 ("vte_referee", without_td("vte_referee"), 0xfbf1a79bcb88aba8),
-                 ("vte_referee + reward_td", preset("vte_referee"), 0x88e9d3cccb8c1a2a),
+    let cases = [("dungeon_brake_3_5", without_td("dungeon_brake_3_5"), 0xb86cc31b219e3d8a_u64),
+                 ("vte_referee before tonic promotion", referee_before_promotions(false), 0xfbf1a79bcb88aba8),
+                 ("vte_referee + reward_td before tonic promotion", referee_before_promotions(true), 0x88e9d3cccb8c1a2a),
                  ("subgoal_referee at zero gain", subgoal_off, 0x88e9d3cccb8c1a2a)];
     for (name, config, expected) in cases {
         let (hash, brain) = chain_trajectory(config, 24);
