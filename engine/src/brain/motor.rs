@@ -59,7 +59,7 @@ impl Brain {
         }
         if self.vte_lookahead && !stimulus.is_empty() {
             let features = self.observed_features(&stimulus);
-            self.lattice.prediction.as_mut().unwrap().observe_features(features, learn);
+            self.lattice.prediction.as_mut().unwrap().observe_features(features, learn)?;
         }
         if self.lattice.reward.as_ref().is_some_and(|reward| reward.tracks_consolidation_context()) {
             let pattern = stimulus.iter().map(|&id| self.lattice.pos(id)).collect();
@@ -501,15 +501,27 @@ impl Brain {
             let conflict_spiked = tick_currents.integrate_before_tick(
                 &mut self.lattice, self.conflict_cells[menu], coincidence_drive);
             self.last_conflict_spiked = conflict_spiked;
-            let predictions = self.covert_rollout(&motors, &total_brake);
-            self.last_vte = predictions.iter().map(|p| (p.value, p.first_change, p.score)).collect();
-            self.last_vte_sweeps = predictions.iter()
-                .map(|p| (p.depth, p.value_depth, p.mean_precision, p.stop_reason.to_owned())).collect();
+            let paused = self.lattice.reward.as_ref().is_some_and(|reward| reward.stable_writes_paused);
+            let uncertainty = if paused || conflict_spiked { 1.0 } else { 0.0 };
+            let reliability = if arbitrating && uncertainty > 0.0 {
+                self.forward_reliability(&motors)
+            } else { 0.0 };
+            let alpha = if arbitrating {
+                pmin(1.0, pmax(0.0, self.vte_habit_attenuation * reliability * uncertainty))
+            } else { 0.0 };
+            let predictions = if !arbitrating || uncertainty > 0.0 {
+                self.covert_rollout(&motors, &total_brake)
+            } else {
+                Vec::new()
+            };
+            self.last_vte.clear();
+            self.last_vte_sweeps.clear();
+            if !arbitrating || uncertainty > 0.0 {
+                self.last_vte.extend(predictions.iter().map(|p| (p.value, p.first_change, p.score)));
+                self.last_vte_sweeps.extend(predictions.iter()
+                    .map(|p| (p.depth, p.value_depth, p.mean_precision, p.stop_reason.to_owned())));
+            }
             if arbitrating {
-                let paused = self.lattice.reward.as_ref().is_some_and(|reward| reward.stable_writes_paused);
-                let uncertainty = if paused || conflict_spiked { 1.0 } else { 0.0 };
-                let reliability = self.forward_reliability(&motors);
-                let alpha = pmin(1.0, pmax(0.0, self.vte_habit_attenuation * reliability * uncertainty));
                 self.last_habit_uncertainty = uncertainty;
                 self.last_forward_reliability = reliability;
                 self.last_arbiter_alpha = alpha;

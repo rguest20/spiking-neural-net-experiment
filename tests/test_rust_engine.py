@@ -67,7 +67,8 @@ class RustEngineTest(unittest.TestCase):
         cases = ({"systems": ("bogus",)}, {"relay_copies": 0}, {"conjunctions": True},
                  {"associative": True, "recurrent_context": True}, {"plasticity": "value"},
                  {"systems": ("reward",), "novelty_gain": 0.5}, {"memory_release_scope": "local"},
-                 {"context_mode": "sideways"}, {"readout_decay": 0.5}, {"tonic_motor_drive": 1})
+                 {"context_mode": "sideways"}, {"readout_decay": 0.5}, {"tonic_motor_drive": 1},
+                 {"spiking_vte": True, "vte_lookahead": False}, {"spiking_vte": "yes"})
         for options in cases:
             with self.subTest(options=options), self.assertRaises(ValueError):
                 RustSpikingBrain(MENUS, 1, **options)
@@ -97,6 +98,8 @@ class RustEngineTest(unittest.TestCase):
                     "forward_model_rate", "vte_habit_attenuation", "failed_action_decay",
                     "failed_action_clear_on_reward"):
             self.assertEqual(defaults[key], referee[key], key)
+        self.assertFalse(defaults["spiking_vte"], "the implicit constructor remains on the legacy control")
+        self.assertTrue(referee["spiking_vte"], "the named promoted preset enables dendritic VTE")
 
         reward_only = resolve_options(MENUS, 29, systems=("reward",), associative=True)
         self.assertFalse(reward_only["vte_lookahead"])
@@ -145,24 +148,26 @@ class RustEngineTest(unittest.TestCase):
 
     def test_toml_presets_match_legacy_python_construction(self):
         configs = Path(__file__).resolve().parents[1] / "configs"
+        pre_spiking = {**INTEGRATED_DEFAULT, "spiking_vte": False}
         cases = {
             "baseline": {"systems": ("reward",), **PREVIOUS_DEFAULTS},
             "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},
             "integrated_default": {**INTEGRATED_DEFAULT},
-            "vte_referee": {**INTEGRATED_DEFAULT, "vte_lookahead": True, "vte_value_gain": 1.0,
+            "spiking_vte": {**INTEGRATED_DEFAULT, "spiking_vte": True},
+            "vte_referee": {**INTEGRATED_DEFAULT, "vte_lookahead": True, "spiking_vte": True, "vte_value_gain": 1.0,
                             "vte_change_gain": 0.5, "forward_model_rate": 0.15, "vte_habit_attenuation": 0.7,
                             "vte_max_depth": 6, "failed_action_decay": 0.985, "failed_action_clear_on_reward": True,
                             "reward_td": True, "td_discount": 1.0},
-            "cue_replay": {**INTEGRATED_DEFAULT, "exploration": "standard", "tonic_motor_drive": False,
+            "cue_replay": {**pre_spiking, "exploration": "standard", "tonic_motor_drive": False,
                            "reward_td": False, "vte_lookahead": True, "vte_value_gain": 1.0,
                            "vte_change_gain": 0.5, "forward_model_rate": 0.15, "vte_habit_attenuation": 0.7,
                            "vte_max_depth": 6, "failed_action_decay": 0.985,
                            "failed_action_clear_on_reward": True, "cue_triggered_replay": True,
                            "cue_replay_ticks": 4, "cue_replay_cooldown": 16, "cue_replay_stabilization": 0.002},
-            "subgoal_referee": {**INTEGRATED_DEFAULT, "exploration": "standard", "tonic_motor_drive": False,
+            "subgoal_referee": {**pre_spiking, "exploration": "standard", "tonic_motor_drive": False,
                                  "subgoal_dopamine_gain": 0.35},
-            "vte_referee_td": {**INTEGRATED_DEFAULT, "exploration": "standard"},
-            "td_brake_no_vte": {**INTEGRATED_DEFAULT, "exploration": "standard", "tonic_motor_drive": False,
+            "vte_referee_td": {**pre_spiking, "exploration": "standard"},
+            "td_brake_no_vte": {**pre_spiking, "exploration": "standard", "tonic_motor_drive": False,
                                 "vte_lookahead": False, "vte_habit_attenuation": 0.0},
             "biological_64": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["full-biological-64"]},
             "dungeon_brake_3_5": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"]},
@@ -187,7 +192,7 @@ class RustEngineTest(unittest.TestCase):
         # continues to use the unchanged INTEGRATED_OPTIONS fallback.
         self.assertTrue(tomllib.loads(
             RustSpikingBrain(MENUS, 29, **load_config("vte_referee")).config_toml())["reward_td"])
-        implicit_options = {**INTEGRATED_DEFAULT, "reward_td": False,
+        implicit_options = {**INTEGRATED_DEFAULT, "spiking_vte": False, "reward_td": False,
                             "exploration": "standard", "tonic_motor_drive": False}
         self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **implicit_options).config_toml())
         self.assertEqual(INTEGRATED_OPTIONS["failed_action_brake"], 3.5)

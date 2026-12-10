@@ -70,6 +70,8 @@ pub struct Config {
     pub local_gate_noise: String,
     /// Covert efference-copy rollout through learned forward synapses before motor competition.
     pub vte_lookahead: bool,
+    /// Use real transient lattice propagation for covert VTE rollouts.
+    pub spiking_vte: bool,
     /// Maximum read-only forward sweep depth; one preserves the legacy rollout.
     pub vte_max_depth: usize,
     pub vte_value_gain: f64,
@@ -152,6 +154,7 @@ impl Default for Config {
             memory_release_scope: "global".into(),
             local_gate_noise: "bounded".into(),
             vte_lookahead: false,
+            spiking_vte: false,
             vte_max_depth: 1,
             vte_value_gain: 0.0,
             vte_change_gain: 0.0,
@@ -399,6 +402,9 @@ impl Config {
         }
         if self.vte_habit_attenuation > 0.0 && !self.vte_lookahead {
             return err("vte_habit_attenuation arbitrates in favour of VTE lookahead and requires it");
+        }
+        if self.spiking_vte && !self.vte_lookahead {
+            return err("spiking_vte requires VTE lookahead");
         }
         if self.vte_lookahead && !(self.associative && reward && self.systems.iter().any(|s| s == "prediction")) {
             return err("VTE lookahead requires associative recurrence and the reward and prediction systems");

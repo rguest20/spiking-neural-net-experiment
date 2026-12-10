@@ -61,6 +61,9 @@ fn every_preset_matches_its_reference_config() {
     let mut referee_local_tonic = referee_td.clone();
     referee_local_tonic.exploration = "local-homeostatic".into();
     referee_td.tonic_motor_drive = true;
+    referee_local_tonic.spiking_vte = true;
+    let mut spiking_vte = referee_local_tonic.clone();
+    spiking_vte.spiking_vte = true;
     let mut td_no_vte = referee_td.clone();
     td_no_vte.vte_lookahead = false;
     td_no_vte.vte_habit_attenuation = 0.0;
@@ -81,8 +84,9 @@ fn every_preset_matches_its_reference_config() {
     let mut expected = std::collections::BTreeMap::from([
         ("baseline.toml", baseline),
         ("integrated_previous.toml", integrated),
-        // #43 promotes Local + tonic while preserving integrated_previous.
+        // #43/#44 promote Local + tonic spiking VTE while preserving integrated_previous.
         ("integrated_default.toml", referee_local_tonic.clone()),
+        ("spiking_vte.toml", spiking_vte),
         ("vte_referee.toml", referee_local_tonic),
         ("subgoal_referee.toml", subgoal),
         ("vte_referee_td.toml", referee_td),

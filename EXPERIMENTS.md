@@ -7480,3 +7480,77 @@ for those events before adjusting the floor further.
 `PREVIOUS_DEFAULTS` remain unchanged. The runtime's implicit reward-enabled
 constructor fallback still reads `INTEGRATED_OPTIONS`; the promotion applies to
 the named TOML presets and the complete `INTEGRATED_DEFAULT` mapping.
+
+## 44. Topology-preserving dendritic spiking VTE
+
+**Change.** Removed per-state-action `Kind::Sequence` recruitment from
+`PredictionCircuit`. `spiking_vte` now uses the existing sparse conjunctive
+forward weights as dendritic currents on the already allocated feature nodes.
+Reusable scratch holds membrane potentials, touched feature indices, active
+spikes and branch snapshots. Subthreshold potentials decay with each target
+feature's physical membrane-retention value; cells emit covert spikes only when
+the integrated potential reaches that feature node's threshold. The Conflict
+Cell gate skips both rollout and reliability calculation when habit uncertainty
+is zero. Tests compare learned weights and lattice link topology against a
+matched `spiking_vte = false` brain.
+
+The simulation uses learned neural weights and actual feature-node thresholds,
+but membrane integration runs in reusable rollout scratch rather than by ticking
+the live `Lattice`. It leaves live spikes, weights, clocks and RNG state
+unchanged. This is an isolated propagation model over learned state-action
+weights, not evidence that physical dendritic compartments have been added to
+the lattice.
+
+**Verification.** The release extension rebuilt successfully. `cargo test`
+passed, including all 26 VTE lookahead tests, and the Python suite passed all
+281 tests. On the isolated Seed 29 dungeon check (1,024 episodes per phase),
+`spiking_vte` completed in 28.1s and `integrated_default` in 31.0s. Under the
+full tournament's eight-worker load, Seed 29 took 44.5s and 48.2s respectively.
+Both are below the 140s target.
+
+**Twelve-seed generalization confirmation.** The dendritic candidate narrowly
+exceeded the 0.815 promotion threshold. Most aggregate measures were tied;
+dungeon retention improved slightly. The candidate's normalized geometric mean
+was 0.826 versus 0.825 for `integrated_default`.
+
+| Mean across 12 seeds | `integrated_default` | `spiking_vte` |
+| --- | ---: | ---: |
+| Sequential speed | 0.782 | 0.782 |
+| Sequential retention | 0.943 | 0.943 |
+| Dungeon acquisition | 0.843 | 0.846 |
+| Dungeon Red-after-Blue retention | 0.533 | 0.567 |
+| Doors adaptation | 0.905 | 0.905 |
+| Signaling adaptation | 0.748 | 0.748 |
+| Uncued foraging net | 41.0 | 41.0 |
+| Cued foraging net | 57.3 | 57.3 |
+| Mean normalized score | 0.839 | 0.839 |
+| Geometric mean of normalized metrics | 0.825 | 0.826 |
+
+**Workshop Switchyard confirmation.** The spiking candidate improved Phase B
+training, Phase A return training and A-after-B transfer. Its A-after-A,
+B-after-B and A-return probes were lower by 16, 15 and 10 wins out of 360,
+while A-after-B improved by 50 wins. The switch and return probes remained
+strong, with 329/360 A-after-B and 334/360 A-return wins.
+
+| Measure | `integrated_default` | `spiking_vte` |
+| --- | ---: | ---: |
+| Phase A training | 9,784/18,432 | 9,514/18,432 |
+| Phase B training | 12,443/18,432 | 12,870/18,432 |
+| Phase A return training | 3,458/4,608 | 3,588/4,608 |
+| A after A probe | 348/360 | 332/360 |
+| B after B probe | 340/360 | 325/360 |
+| A after B probe | 279/360 | 329/360 |
+| A return probe | 344/360 | 334/360 |
+
+**Decision.** The 12-seed geometric mean exceeds 0.815, and the Workshop
+Switchyard transfer and return probes show no major regression. Promote
+`spiking_vte = true` into `configs/integrated_default.toml`,
+`configs/vte_referee.toml` and the complete `INTEGRATED_DEFAULT` mapping.
+`Config::default()` and `INTEGRATED_OPTIONS` stay false/unchanged so legacy
+construction remains opt-in and `integrated_previous` remains a control.
+
+**Artifacts:**
+
+- Seed 29 timing: [dendritic_spiking_vte_seed29.jsonl](dendritic_spiking_vte_seed29.jsonl)
+- Generalization confirmation: [dendritic_spiking_vte_tournament.jsonl](dendritic_spiking_vte_tournament.jsonl)
+- Workshop confirmation: [dendritic_spiking_vte_workshop.jsonl](dendritic_spiking_vte_workshop.jsonl)

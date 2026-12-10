@@ -24,6 +24,15 @@ fn vte_config(seed: i128) -> Config {
     config
 }
 
+fn spiking_config(seed: i128) -> Config {
+    let mut config = vte_config(seed);
+    config.spiking_vte = true;
+    config.vte_value_gain = 0.0;
+    config.vte_change_gain = 0.0;
+    config.vte_max_depth = 6;
+    config
+}
+
 /// Forward synapses learn while exploring, but the covert bias is silenced so that
 /// every state-action pair keeps being sampled; `with_gains` restores the probe gains.
 fn exploring(seed: i128) -> Brain {
@@ -417,7 +426,9 @@ fn conflict_cell_is_silent_on_an_unambiguous_habit() {
     assert!(!brain.lattice.tick_log.as_ref().unwrap().last().unwrap().fired.contains(&conflict));
     assert_eq!(brain.last_arbiter_alpha, 0.0);
     assert_eq!(brain.last_habit_uncertainty, 0.0);
-    assert!(brain.last_forward_reliability > 0.0, "silence must not be due to an untrained model");
+    assert!(brain.last_vte.is_empty(), "zero-uncertainty referee steps skip covert rollouts");
+    assert!(brain.last_vte_sweeps.is_empty());
+    assert_eq!(brain.last_forward_reliability, 0.0, "zero uncertainty skips reliability work too");
     let cell = &mut brain.lattice.nodes[conflict];
     for clock in 0..10 {
         assert!(!cell.integrate(0.77, false, clock), "subthreshold drive must not accumulate");
@@ -473,6 +484,15 @@ fn referee_requires_lookahead() {
     config.vte_habit_attenuation = 0.5;
     config.vte_lookahead = false;
     assert!(Brain::new(config).is_err(), "attenuation without lookahead must be rejected");
+}
+
+#[test]
+fn spiking_vte_is_opt_in_and_requires_lookahead() {
+    assert!(!Config::default().spiking_vte);
+    let mut config = vte_config(5);
+    config.vte_lookahead = false;
+    config.spiking_vte = true;
+    assert!(Brain::new(config).is_err());
 }
 
 #[test]
@@ -545,7 +565,8 @@ fn six_motor_conflict_depends_only_on_the_top_two_drives() {
         probe.motor_step(0, false).unwrap();
         assert!((probe.last_conflict_drive - expected_current).abs() < 1e-12, "{drives:?}");
         assert_eq!(probe.lattice.spiked[probe.conflict_cells[0]], conflict, "{drives:?}");
-        assert!(probe.last_forward_reliability > 0.0);
+        assert_eq!(probe.last_forward_reliability > 0.0, conflict,
+            "only conflict-gated steps calculate forward reliability: {drives:?}");
         assert_eq!(probe.last_arbiter_alpha > 0.0, conflict, "{drives:?}");
         assert_eq!(probe.last_habit_uncertainty, if conflict { 1.0 } else { 0.0 });
     }
@@ -763,6 +784,90 @@ fn learned_chain(goal: usize) -> Brain {
     brain.vte_change_gain = 0.0;
     brain.sense(&chain_state(0), 0, false).unwrap();
     brain
+}
+
+fn learned_spiking_chain(goal: usize) -> Brain {
+    let mut config = spiking_config(23);
+    config.reward_td = false;
+    config.bias_credit = false;
+    let mut brain = Brain::new(config).unwrap();
+    let dead_end = goal + 1;
+    for _ in 0..400 {
+        brain.start_episode();
+        let mut state = 0;
+        for turn in 0..12 {
+            let action = brain.choose(&chain_state(state), 0, true).unwrap();
+            state = if state != dead_end && action == Some(0) { state + 1 } else { dead_end };
+            brain.sense(&chain_state(state), 0, true).unwrap();
+            let terminal = state == goal || turn == 11;
+            brain.feedback(0.0, terminal).unwrap();
+            if terminal { break; }
+        }
+    }
+    brain.advance(256, true).unwrap();
+    for _ in 0..80 {
+        brain.sense(&chain_state(goal), 0, true).unwrap();
+        brain.feedback(1.0, true).unwrap();
+    }
+    brain.vte_value_gain = 2.0;
+    brain.vte_change_gain = 0.0;
+    brain.sense(&chain_state(0), 0, false).unwrap();
+    brain
+}
+
+#[test]
+fn spiking_vte_uses_dendritic_weights_without_growing_the_lattice_graph() {
+    let mut brain = Brain::new(spiking_config(17)).unwrap();
+    let mut control_config = spiking_config(17);
+    control_config.spiking_vte = false;
+    let mut control = Brain::new(control_config).unwrap();
+    let counts = explore_loop(&mut brain, 400, None);
+    let control_counts = explore_loop(&mut control, 400, None);
+    assert!(counts.iter().flatten().all(|&n| n > 5), "all loop transitions should be experienced: {counts:?}");
+    assert_eq!(counts, control_counts, "the opt-in rollout mode must not alter learning or action selection with zero VTE gains");
+    let topology = |brain: &Brain| brain.lattice.nodes.iter().map(|node| (
+        node.pos,
+        node.neighbours.clone(),
+        node.links.iter().map(|link| link.target).collect::<Vec<_>>(),
+    )).collect::<Vec<_>>();
+    assert_eq!(topology(&brain), topology(&control), "spiking_vte must retain the #43 lattice topology");
+    assert_eq!(
+        brain.lattice.prediction.as_ref().unwrap().forward.as_ref().unwrap().conjunctive,
+        control.lattice.prediction.as_ref().unwrap().forward.as_ref().unwrap().conjunctive,
+        "dendritic state-action weights use the existing #43 forward model",
+    );
+    for _ in 0..20 {
+        brain.sense(&state_b(), 0, true).unwrap();
+        brain.feedback(1.0, true).unwrap();
+        control.sense(&state_b(), 0, true).unwrap();
+        control.feedback(1.0, true).unwrap();
+    }
+    assert_eq!(topology(&brain), topology(&control));
+    let rollout = brain.vte_probe(0).unwrap();
+    assert!(rollout.iter().any(|p| p.spiking_feature_spikes > 0),
+        "learned dendritic currents must produce feature spikes: {rollout:?}");
+}
+
+#[test]
+fn spiking_vte_frozen_probe_preserves_state_and_selects_rewarded_downstream_trajectory() {
+    let brain = learned_spiking_chain(2);
+    let clock = brain.lattice.context_clock;
+    let rng = brain.rng.state();
+    let lattice_rng = brain.lattice.rng.state();
+    let prediction_rng = brain.lattice.prediction.as_ref().unwrap().rng.state();
+    let spikes = brain.lattice.spikes.clone();
+    let nodes = format!("{:?}", brain.lattice.nodes);
+    let rollout = brain.vte_probe(0).unwrap();
+    assert!(rollout[0].spiking_feature_spikes > 0, "the chosen first action must produce a feature spike: {rollout:?}");
+    assert!(rollout.iter().all(|p| p.spiking_feature_spikes > 0));
+    assert!(rollout[0].score > rollout[1].score,
+        "the action leading to the rewarded downstream state should score higher: {rollout:?}");
+    assert_eq!(brain.lattice.context_clock, clock);
+    assert_eq!(brain.rng.state(), rng);
+    assert_eq!(brain.lattice.rng.state(), lattice_rng);
+    assert_eq!(brain.lattice.prediction.as_ref().unwrap().rng.state(), prediction_rng);
+    assert_eq!(brain.lattice.spikes, spikes);
+    assert_eq!(format!("{:?}", brain.lattice.nodes), nodes, "weights and live neuronal state must be unchanged");
 }
 
 #[test]

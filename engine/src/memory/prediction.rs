@@ -1,6 +1,7 @@
 //! Efference copy, temporal association and spontaneous replay (`PredictionCircuit`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::cell::RefCell;
 
 use crate::lattice::{Edge, Lattice};
 use crate::node::{Id, Kind, Node, Result};
@@ -91,8 +92,9 @@ impl ForwardModel {
 
     /// Local delta rule on the conjunctions active before the action and on the
     /// efference copy's marginal prediction; updates each target's error variance.
-    fn learn(&mut self, features: &[Id], efference: Id, actual: &BTreeSet<Id>) {
+    fn learn(&mut self, features: &[Id], efference: Id, actual: &BTreeSet<Id>) -> Vec<(Id, Id, f64)> {
         let rate = self.rate;
+        let mut deltas = Vec::new();
         for &target in actual {
             let count = self.observed.entry(target).or_insert(0);
             *count = count.saturating_add(1);
@@ -114,7 +116,9 @@ impl ForwardModel {
                 *variance += ERROR_VAR_RATE * (error * error - *variance);
                 for &feature in features {
                     let weights = self.conjunctive.get_mut(&(feature, efference)).unwrap();
-                    self.updates += Self::adjust(weights, target, rate * error) as i64;
+                    let delta = rate * error;
+                    self.updates += Self::adjust(weights, target, delta) as i64;
+                    deltas.push((feature, target, delta));
                 }
             }
         }
@@ -126,6 +130,9 @@ impl ForwardModel {
             let error = actual.contains(&target) as i32 as f64 - marginal.get(&target).copied().unwrap_or(0.0);
             Self::adjust(weights, target, rate * error);
         }
+        // Keep this signature's legacy side effects while exposing the exact local deltas
+        // to the optional anatomical implementation below.
+        deltas
     }
 
     /// How far the conjunctive prediction for `efference` from `features` can be trusted:
@@ -182,6 +189,102 @@ pub struct PredictionCircuit {
     pub last_cue_replay_tick: i64,
     pub temporal_updates: i64,
     pub forward: Option<ForwardModel>,
+    /// Use threshold-crossing propagation through feature-node dendritic currents
+    /// during covert VTE rollouts instead of the arithmetic forecast readout.
+    pub spiking_vte: bool,
+    pub(crate) feature_indices: HashMap<Id, usize>,
+    pub(crate) rollout_scratch: RefCell<RolloutScratch>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct RolloutScratch {
+    /// Subthreshold dendritic membrane state, in feature_nodes order.
+    pub membrane: Vec<f64>,
+    /// Currents accumulated for the current covert propagation tick.
+    pub current_buf: Vec<f64>,
+    pub dirty_buf: Vec<usize>,
+    pub dirty_mask: Vec<bool>,
+    pub next_features: Vec<Id>,
+    pub next_relays: Vec<Id>,
+    pub current_features: Vec<Id>,
+    pub best_features: Vec<Id>,
+    pub active_feature_mask: Vec<bool>,
+    pub active_feature_indices: Vec<usize>,
+    pub baseline_dirty: Vec<usize>,
+    pub baseline_membrane: Vec<f64>,
+    pub best_dirty: Vec<usize>,
+    pub best_membrane: Vec<f64>,
+}
+
+impl RolloutScratch {
+    pub(crate) fn resize_features(&mut self, count: usize) {
+        self.membrane.resize(count, 0.0);
+        self.current_buf.resize(count, 0.0);
+        self.dirty_mask.resize(count, false);
+        self.active_feature_mask.resize(count, false);
+        self.next_features.reserve(count);
+        self.next_relays.reserve(count);
+        self.current_features.reserve(count);
+        self.best_features.reserve(count);
+        self.dirty_buf.reserve(count);
+        self.active_feature_indices.reserve(count);
+        self.baseline_dirty.reserve(count);
+        self.baseline_membrane.reserve(count);
+        self.best_dirty.reserve(count);
+        self.best_membrane.reserve(count);
+    }
+
+    pub(crate) fn clear_membrane(&mut self) {
+        let Self { membrane, current_buf, dirty_buf, dirty_mask, .. } = self;
+        for &index in dirty_buf.iter() {
+            membrane[index] = 0.0;
+            current_buf[index] = 0.0;
+            dirty_mask[index] = false;
+        }
+        dirty_buf.clear();
+    }
+
+    pub(crate) fn snapshot_membrane(&mut self) {
+        let Self { dirty_buf, membrane, baseline_dirty, baseline_membrane, .. } = self;
+        baseline_dirty.clear();
+        baseline_membrane.clear();
+        for &index in dirty_buf.iter() {
+            baseline_dirty.push(index);
+            baseline_membrane.push(membrane[index]);
+        }
+    }
+
+    pub(crate) fn restore_baseline_membrane(&mut self) {
+        self.clear_membrane();
+        let Self { membrane, current_buf, dirty_buf, dirty_mask, baseline_dirty, baseline_membrane, .. } = self;
+        for (&index, &potential) in baseline_dirty.iter().zip(baseline_membrane.iter()) {
+            membrane[index] = potential;
+            current_buf[index] = 0.0;
+            dirty_mask[index] = true;
+            dirty_buf.push(index);
+        }
+    }
+
+    pub(crate) fn snapshot_best_membrane(&mut self) {
+        let Self { dirty_buf, membrane, best_dirty, best_membrane, .. } = self;
+        best_dirty.clear();
+        best_membrane.clear();
+        for &index in dirty_buf.iter() {
+            best_dirty.push(index);
+            best_membrane.push(membrane[index]);
+        }
+    }
+
+    pub(crate) fn restore_best_membrane(&mut self) {
+        self.clear_membrane();
+        let Self { membrane, current_buf, dirty_buf, dirty_mask, best_dirty, best_membrane, .. } = self;
+        for (&index, &potential) in best_dirty.iter().zip(best_membrane.iter()) {
+            membrane[index] = potential;
+            current_buf[index] = 0.0;
+            dirty_mask[index] = true;
+            dirty_buf.push(index);
+        }
+    }
 }
 
 impl PredictionCircuit {
@@ -210,12 +313,19 @@ impl PredictionCircuit {
             last_cue_replay_tick: i64::MIN / 2,
             temporal_updates: 0,
             forward: None,
+            spiking_vte: false,
+            feature_indices: HashMap::new(),
+            rollout_scratch: RefCell::new(RolloutScratch::default()),
         }
     }
 
     /// Enable action-conditioned forward synapses (requires efference copies).
     pub fn enable_forward_model(&mut self, rate: f64) {
         self.forward = Some(ForwardModel { rate, ..ForwardModel::default() });
+    }
+
+    pub fn enable_spiking_vte(&mut self) {
+        self.spiking_vte = true;
     }
 
     /// Fast feature cells copying the given sensory relays.
@@ -254,8 +364,8 @@ impl PredictionCircuit {
 
     /// Present the observed feature cells. When a learning decision is pending, apply the
     /// local delta rule to the conjunctions of its pre-action features and efference cell.
-    pub fn observe_features(&mut self, features: Vec<Id>, learn: bool) {
-        let Some(model) = self.forward.as_mut() else { return };
+    pub fn observe_features(&mut self, features: Vec<Id>, learn: bool) -> Result<()> {
+        let Some(mut model) = self.forward.take() else { return Ok(()) };
         if let (true, Some(efference)) = (learn, model.prev_efference) {
             let actual: BTreeSet<Id> = features.iter().copied().collect();
             let previous = std::mem::take(&mut model.prev_features);
@@ -263,6 +373,8 @@ impl PredictionCircuit {
         }
         model.clear_pending();
         model.current_features = features;
+        self.forward = Some(model);
+        Ok(())
     }
 
     pub fn clear_forward_pending(&mut self) {
@@ -372,6 +484,9 @@ impl PredictionCircuit {
         edges.push((relay, position));
         edges.push((position, relay));
         self.feature_nodes.push((relay, position));
+        let index = self.feature_nodes.len() - 1;
+        self.feature_indices.insert(position, index);
+        self.rollout_scratch.borrow_mut().resize_features(self.feature_nodes.len());
         Ok(edges)
     }
 

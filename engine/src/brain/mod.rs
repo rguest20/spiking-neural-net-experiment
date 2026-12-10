@@ -109,6 +109,7 @@ pub struct Brain {
     pub last_sensory_overlap: Option<f64>,
     pub last_failure_shortfall: f64,
     pub vte_lookahead: bool,
+    pub spiking_vte: bool,
     pub vte_max_depth: usize,
     pub vte_value_gain: f64,
     pub vte_change_gain: f64,
@@ -246,6 +247,9 @@ impl Brain {
             if config.vte_lookahead {
                 if let Some(prediction) = lattice.prediction.as_mut() {
                     prediction.enable_forward_model(config.forward_model_rate);
+                    if config.spiking_vte {
+                        prediction.enable_spiking_vte();
+                    }
                 }
             }
         }
@@ -317,6 +321,7 @@ impl Brain {
             last_sensory_overlap: None,
             last_failure_shortfall: 0.0,
             vte_lookahead: config.vte_lookahead,
+            spiking_vte: config.spiking_vte,
             vte_max_depth: config.vte_max_depth,
             vte_value_gain: config.vte_value_gain,
             vte_change_gain: config.vte_change_gain,

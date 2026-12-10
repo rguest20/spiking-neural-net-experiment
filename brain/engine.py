@@ -47,7 +47,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     context_protected_contradiction=False,
                     failed_action_brake=None, failed_action_decay=None, failed_action_clear_on_reward=_UNSET,
                     failure_jitter_gain=None,
-                    vte_lookahead=_UNSET, vte_max_depth=_UNSET, vte_value_gain=_UNSET, vte_change_gain=_UNSET,
+                    vte_lookahead=_UNSET, spiking_vte=False, vte_max_depth=_UNSET, vte_value_gain=_UNSET, vte_change_gain=_UNSET,
                     forward_model_rate=0.15, vte_habit_attenuation=_UNSET, tonic_motor_drive=False,
                     subgoal_dopamine_gain=0.0,
                     cue_triggered_replay=False, cue_replay_ticks=4, cue_replay_cooldown=16,
@@ -179,6 +179,10 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("failed-action working memory requires the neural reward system")
     if not isinstance(vte_lookahead, bool):
         raise ValueError("vte_lookahead must be a boolean")
+    if not isinstance(spiking_vte, bool):
+        raise ValueError("spiking_vte must be a boolean")
+    if spiking_vte and not vte_lookahead:
+        raise ValueError("spiking_vte requires VTE lookahead")
     if isinstance(vte_max_depth, bool) or not isinstance(vte_max_depth, int) or not 1 <= vte_max_depth <= 12:
         raise ValueError("vte_max_depth must be an integer in 1..=12")
     if not isinstance(cue_triggered_replay, bool):
@@ -331,7 +335,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "failed_action_decay": float(failed_action_decay),
         "failed_action_clear_on_reward": failed_action_clear_on_reward,
         "failure_jitter_gain": float(failure_jitter_gain),
-        "vte_lookahead": vte_lookahead, "vte_value_gain": float(vte_value_gain),
+        "vte_lookahead": vte_lookahead, "spiking_vte": spiking_vte,
+        "vte_value_gain": float(vte_value_gain),
         "vte_max_depth": vte_max_depth,
         "vte_change_gain": float(vte_change_gain), "forward_model_rate": float(forward_model_rate),
         "vte_habit_attenuation": float(vte_habit_attenuation),

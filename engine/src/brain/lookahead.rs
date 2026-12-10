@@ -1,9 +1,8 @@
-//! Covert vicarious trial and error: before motor competition, each candidate action's
-//! efference cell is probed through the learned forward synapses to read out a predicted
-//! next sensory assembly, scored by the critic's value and by the predicted state change.
-//!
-//! The rollout reads synaptic weights and local prediction/brake state. It does not spike, advance the clock,
-//! touch short-term dynamics or eligibility, or change any weight.
+//! Covert vicarious trial and error: before motor competition, each candidate action is
+//! evaluated through the learned forward model. The legacy mode reads its arithmetic
+//! prediction table; opt-in spiking mode propagates through the sparse PredictionCircuit
+//! subgraph with reusable scratch state. Both modes are read-only with respect to the live
+//! lattice, clocks, RNGs, short-term dynamics, eligibility, and synaptic weights.
 
 use super::*;
 
@@ -17,6 +16,8 @@ pub struct VtePrediction {
     pub depth: usize,
     pub value_depth: usize,
     pub mean_precision: f64,
+    /// Number of actual feature-cell spikes in the isolated rollout.
+    pub spiking_feature_spikes: usize,
     pub stop_reason: &'static str,
 }
 
@@ -44,6 +45,7 @@ impl Brain {
         let unavailable = || motors.iter().map(|_| VtePrediction {
             value: 0.0, first_change: 0.0, score: 0.0, depth: 0,
             value_depth: 0, mean_precision: 0.0, stop_reason: "unavailable",
+            spiking_feature_spikes: 0,
         }).collect();
         let (Some(prediction), Some(reward)) = (self.lattice.prediction.as_ref(), self.lattice.reward.as_ref()) else {
             return unavailable();
@@ -51,6 +53,9 @@ impl Brain {
         let Some(model) = prediction.forward.as_ref() else {
             return unavailable();
         };
+        if self.spiking_vte {
+            return self.spiking_covert_rollout(motors, total_brake, prediction, reward);
+        }
         let precision: Vec<f64> = prediction.feature_nodes.iter().map(|&(_, f)| model.precision(f)).collect();
         let forecast = |features: &[Id], efference: Id| {
             let current: HashSet<Id> = features.iter().copied().collect();
@@ -84,6 +89,7 @@ impl Brain {
                 value: first.value, first_change,
                 score: 0.0, depth: 1, value_depth: 1,
                 mean_precision: first.precision, stop_reason: "max_depth",
+                spiking_feature_spikes: 0,
             };
             if self.vte_max_depth > 1 {
                 if first_change < 0.12 { result.stop_reason = "stall"; }
@@ -121,6 +127,182 @@ impl Brain {
             result.score = self.vte_value_gain * result.value + self.vte_change_gain * first_change;
             result
         }).collect()
+    }
+
+    fn spiking_covert_rollout(
+        &self,
+        motors: &[Id],
+        total_brake: &[f64],
+        prediction: &crate::memory::prediction::PredictionCircuit,
+        reward: &crate::neuromodulation::reward::RewardSystem,
+    ) -> Vec<VtePrediction> {
+        let Some(model) = prediction.forward.as_ref() else { return Vec::new() };
+        let mut results = Vec::with_capacity(motors.len());
+        let mut scratch = prediction.rollout_scratch.borrow_mut();
+        scratch.resize_features(prediction.feature_nodes.len());
+
+        // The learned state-action weights supply dendritic current to existing feature
+        // cells. Membrane state and branch snapshots are reused across covert ticks.
+        let step = |efference: Id, scratch: &mut crate::memory::prediction::RolloutScratch| -> usize {
+            scratch.next_features.clear();
+            scratch.next_relays.clear();
+            for &index in &scratch.active_feature_indices { scratch.active_feature_mask[index] = false; }
+            scratch.active_feature_indices.clear();
+            for &feature in &scratch.current_features {
+                if let Some(&index) = prediction.feature_indices.get(&feature) {
+                    if !scratch.active_feature_mask[index] {
+                        scratch.active_feature_mask[index] = true;
+                        scratch.active_feature_indices.push(index);
+                    }
+                }
+            }
+            for &feature in &scratch.current_features {
+                let Some(weights) = model.conjunctive.get(&(feature, efference)) else { continue };
+                for (&target, &weight) in weights {
+                    let Some(&index) = prediction.feature_indices.get(&target) else { continue };
+                    if !scratch.dirty_mask[index] {
+                        scratch.dirty_mask[index] = true;
+                        scratch.dirty_buf.push(index);
+                    }
+                    scratch.current_buf[index] += weight.max(0.0);
+                }
+            }
+
+            let mut feature_spikes = 0;
+            let dirty_count = scratch.dirty_buf.len();
+            let mut retained = 0;
+            for slot in 0..dirty_count {
+                let index = scratch.dirty_buf[slot];
+                let feature = prediction.feature_nodes[index].1;
+                let node = &self.lattice.nodes[feature];
+                let integrated = scratch.membrane[index] * node.membrane_retention
+                    + scratch.current_buf[index];
+                scratch.current_buf[index] = 0.0;
+                if integrated >= node.threshold {
+                    scratch.next_features.push(feature);
+                    scratch.next_relays.push(prediction.feature_nodes[index].0);
+                    scratch.membrane[index] = 0.0;
+                    scratch.dirty_mask[index] = false;
+                    feature_spikes += 1;
+                } else if integrated > 1e-12 {
+                    scratch.membrane[index] = integrated;
+                    scratch.dirty_buf[retained] = index;
+                    retained += 1;
+                } else {
+                    scratch.membrane[index] = 0.0;
+                    scratch.dirty_mask[index] = false;
+                }
+            }
+            scratch.dirty_buf.truncate(retained);
+            feature_spikes
+        };
+        let metrics = |scratch: &mut crate::memory::prediction::RolloutScratch| {
+            for &index in &scratch.active_feature_indices { scratch.active_feature_mask[index] = false; }
+            scratch.active_feature_indices.clear();
+            let mut current_sq = 0.0;
+            for &feature in &scratch.current_features {
+                if let Some(&index) = prediction.feature_indices.get(&feature) {
+                    scratch.active_feature_mask[index] = true;
+                    scratch.active_feature_indices.push(index);
+                    let precision = model.precision(feature);
+                    current_sq += precision * precision;
+                }
+            }
+            let mut next_sq = 0.0;
+            let mut shared = 0.0;
+            let mut precision_sum = 0.0;
+            for &feature in &scratch.next_features {
+                if let Some(&index) = prediction.feature_indices.get(&feature) {
+                    let precision = model.precision(feature);
+                    next_sq += precision * precision;
+                    precision_sum += precision;
+                    if scratch.active_feature_mask[index] { shared += precision * precision; }
+                }
+            }
+            for &index in &scratch.active_feature_indices { scratch.active_feature_mask[index] = false; }
+            scratch.active_feature_indices.clear();
+            let change = if current_sq == 0.0 || next_sq == 0.0 { 0.0 }
+                else { 1.0 - shared / (current_sq.sqrt() * next_sq.sqrt()) };
+            let mean_precision = if scratch.next_features.is_empty() { 0.0 }
+                else { precision_sum / scratch.next_features.len() as f64 };
+            let (positive, negative) = reward.value_of(&self.lattice, &scratch.next_relays);
+            (positive - negative, change, mean_precision)
+        };
+
+        for (&motor, &brake) in motors.iter().zip(total_brake) {
+            let Some(&efference) = prediction.motor_nodes.get(&motor) else {
+                results.push(VtePrediction { value: 0.0, first_change: 0.0, score: 0.0, depth: 0,
+                    value_depth: 0, mean_precision: 0.0, stop_reason: "unavailable",
+                    spiking_feature_spikes: 0 });
+                continue;
+            };
+            scratch.current_features.clear();
+            scratch.current_features.extend_from_slice(&model.current_features);
+            scratch.clear_membrane();
+            let first_feature_spikes = step(efference, &mut scratch);
+            let (first_value, raw_change, first_precision) = metrics(&mut scratch);
+            let brake_inhibition = (brake / self.failed_action_brake.max(1e-6)).clamp(0.0, 1.0);
+            let first_change = raw_change * (1.0 - brake_inhibition).powi(2);
+            let mut result = VtePrediction {
+                value: first_value, first_change, score: 0.0, depth: 1, value_depth: 1,
+                mean_precision: first_precision, stop_reason: "max_depth",
+                spiking_feature_spikes: first_feature_spikes,
+            };
+            if self.vte_max_depth > 1 {
+                if first_change < 0.12 { result.stop_reason = "stall"; }
+                else if first_precision < 0.60 { result.stop_reason = "precision"; }
+                else if first_value >= 0.35 { result.stop_reason = "landmark"; }
+                else {
+                    {
+                        let crate::memory::prediction::RolloutScratch { current_features, next_features, .. } = &mut *scratch;
+                        current_features.clear();
+                        current_features.extend_from_slice(next_features);
+                    }
+                    for depth in 2..=self.vte_max_depth {
+                        if scratch.current_features.is_empty() { result.stop_reason = "empty_assembly"; break; }
+                        scratch.snapshot_membrane();
+                        let mut best_utility = f64::NEG_INFINITY;
+                        let mut best_metrics = (0.0, 0.0, 0.0);
+                        let mut best_feature_spikes = 0;
+                        for &next_motor in motors {
+                            let Some(&next_efference) = prediction.motor_nodes.get(&next_motor) else { continue };
+                            scratch.restore_baseline_membrane();
+                            let feature_spikes = step(next_efference, &mut scratch);
+                            let (value, change, precision) = metrics(&mut scratch);
+                            let utility = value + 0.25 * change;
+                            if utility > best_utility {
+                                best_utility = utility;
+                                best_metrics = (value, change, precision);
+                                best_feature_spikes = feature_spikes;
+                                let crate::memory::prediction::RolloutScratch { best_features, next_features, .. } = &mut *scratch;
+                                best_features.clear();
+                                best_features.extend_from_slice(next_features);
+                                scratch.snapshot_best_membrane();
+                            }
+                        }
+                        scratch.restore_best_membrane();
+                        let (value, change, precision) = best_metrics;
+                        result.depth = depth;
+                        result.mean_precision = precision;
+                        if precision < 0.60 { result.stop_reason = "precision"; break; }
+                        if change < 0.12 { result.stop_reason = "stall"; break; }
+                        let discounted = 0.95_f64.powi((depth - 1) as i32) * value;
+                        if discounted > result.value {
+                            result.value = discounted;
+                            result.value_depth = depth;
+                        }
+                        if value >= 0.35 { result.stop_reason = "landmark"; break; }
+                        let crate::memory::prediction::RolloutScratch { current_features, best_features, .. } = &mut *scratch;
+                        current_features.clear();
+                        current_features.extend_from_slice(best_features);
+                        result.spiking_feature_spikes += best_feature_spikes;
+                    }
+                }
+            }
+            result.score = self.vte_value_gain * result.value + self.vte_change_gain * first_change;
+            results.push(result);
+        }
+        results
     }
 
     /// Scientific probe of the current motor readout, without sensing, ticking,

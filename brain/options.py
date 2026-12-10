@@ -22,6 +22,7 @@ STABILITY_PREVIOUS = {
     # Explicitly retain the historical non-VTE behaviour in frozen controls.
     "failed_action_clear_on_reward": False,
     "vte_lookahead": False,
+    "spiking_vte": False,
     "vte_max_depth": 1,
     "vte_value_gain": 0.0,
     "vte_change_gain": 0.0,
@@ -95,6 +96,7 @@ INTEGRATED_DEFAULT = {
     "td_discount": 1.0,
     "exploration": "local-homeostatic",
     "tonic_motor_drive": True,
+    "spiking_vte": True,
 }
 CONTEXT_MODES = ("off", "tags", "transmission", "plasticity", "combined",
                  "tags-transmission", "tags-plasticity", "full")
@@ -150,6 +152,7 @@ def load_config(preset_or_path: str, overrides: dict | None = None) -> dict:
     frozen_vte_defaults = {
         "failed_action_clear_on_reward": False,
         "vte_lookahead": False,
+        "spiking_vte": False,
         "vte_max_depth": 1,
         "vte_value_gain": 0.0,
         "vte_change_gain": 0.0,

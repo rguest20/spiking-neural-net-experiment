@@ -20,7 +20,7 @@ from brain.options import load_config
 ACTIONS = ("north", "south", "east", "west", "interact", "deliver")
 SEEDS = (17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97, 101)
 PRESETS = ("baseline", "biological_64", "integrated_default", "vte_referee",
-           "subgoal_referee", "subgoal_referee_off", "vte_referee_td", "td_brake_no_vte")
+           "subgoal_referee", "subgoal_referee_off", "vte_referee_td", "td_brake_no_vte", "spiking_vte")
 # Matched ablations: preset name plus option overrides.
 CANDIDATES = {"subgoal_referee_off": ("subgoal_referee", {"subgoal_dopamine_gain": 0.0})}
 RAW = {"ingot": "ore", "elixir": "herb"}

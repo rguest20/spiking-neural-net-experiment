@@ -1,5 +1,5 @@
-# Promoted Local + tonic preset (#43): vte_referee parameters and TD learning
-# with local-homeostatic motor competition and tonic motor drive.
+# Promoted Local + tonic + spiking VTE preset (#44), preserving #43's lattice
+# topology with dendritic covert propagation.
 associative = true
 systems = ["short-term", "reward", "replay", "prediction"]
 predictive_associations = true
@@ -25,6 +25,7 @@ failed_action_clear_on_reward = true
 failure_jitter_gain = 0.35
 
 vte_lookahead = true
+spiking_vte = true
 vte_max_depth = 6
 vte_value_gain = 1.0
 vte_change_gain = 0.5
