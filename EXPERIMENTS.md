@@ -7554,3 +7554,162 @@ construction remains opt-in and `integrated_previous` remains a control.
 - Seed 29 timing: [dendritic_spiking_vte_seed29.jsonl](dendritic_spiking_vte_seed29.jsonl)
 - Generalization confirmation: [dendritic_spiking_vte_tournament.jsonl](dendritic_spiking_vte_tournament.jsonl)
 - Workshop confirmation: [dendritic_spiking_vte_workshop.jsonl](dendritic_spiking_vte_workshop.jsonl)
+
+## 45. Zero-episode-reset continuous stream
+
+**Question.** Does #44 `integrated_default` retain acquisition, reversal and
+retention when the training harness never calls `brain.start_episode()`? Added
+`--no-episode-reset` to `workshop_transfer.py` and `dungeon_systems_trace.py`.
+The default remains false and preserves the existing episode-reset path. The
+Workshop frozen probes and Dungeon panels still run on cloned brains with
+their ordinary evaluation resets. Dungeon traces can now also be written with
+`--output`.
+
+**Workshop Switchyard.** Twelve seeds used the standard A → B → A-return
+schedule (1,536, 1,536 and 384 training episodes per seed). The reset control
+reproduced the recorded #44 probes exactly.
+
+| Measure | Episodic #44 | Continuous, no reset |
+| --- | ---: | ---: |
+| Phase A training | 9,514/18,432 | 8,923/18,432 |
+| Phase B training | 12,870/18,432 | 11,455/18,432 |
+| Phase A return training | 3,588/4,608 | 3,469/4,608 |
+| A after A probe | 332/360 | 356/360 |
+| B after B probe | 325/360 | 331/360 |
+| A after B probe | 329/360 | 278/360 |
+| A return probe | 334/360 | 313/360 |
+
+The continuous stream retained slightly higher same-task probes but lost 51
+A-after-B probe wins and 21 A-return probe wins. Phase B training fell by
+1,415 wins. This indicates weaker reversal/transfer and some acquisition loss
+despite strong frozen same-task performance.
+
+**Red → Blue Dungeon.** Each seed trained for 1,024 Red episodes followed by
+1,024 Blue episodes. Each frozen panel contributes 30 trials per seed and
+start condition.
+
+| Measure | Episodic #44 | Continuous, no reset |
+| --- | ---: | ---: |
+| Red training wins | 5,694/12,288 (46.3%) | 3,300/12,288 (26.9%) |
+| Blue training wins | 7,354/12,288 (59.8%) | 7,209/12,288 (58.7%) |
+| Red after Red probe | 357/360 (99.2%) | 325/360 (90.3%) |
+| Blue after Blue probe | 252/360 (70.0%) | 256/360 (71.1%) |
+| Red after Blue probe | 204/360 (56.7%) | 94/360 (26.1%) |
+| Blue after Red probe | 29/360 (8.1%) | 30/360 (8.3%) |
+
+The script's Red-after-Red probe is its within-task acquisition measure; it
+drops under continuous operation. The separate #44 generalization tournament
+reported 0.846 dungeon acquisition under its own evaluation protocol. Red
+retention after Blue fell by 110/360 probes, matching the direction and scale
+of the reported cross-task bleed.
+
+**Boundary diagnosis.** Seed 17 timed out with `-1.0` in Red episode 0. Its
+91 active failure-brake links remained after terminal feedback (maximum 0.14,
+sum 5.898). At the next episode's first decision, the same 91 links remained;
+the maximum had decayed to 0.1338 (sum 5.637). Seed 29 showed the same pattern
+after a Blue timeout: 231 links remained (maximum 0.1244, sum 8.042), then
+0.1189 (sum 7.686) at the next first decision. This is consistent with the
+configured 0.985 per-tick brake decay. It confirms that negative terminal
+feedback does not clear failure brakes; `failed_action_clear_on_reward` only
+clears them when reward is positive. The sampled Red → Blue phase boundary
+ended with positive reward for both diagnostic seeds, so those boundaries had
+no residual brakes after terminal feedback.
+
+No false sensory stall was detected on the sampled first decisions after
+negative timeouts (overlap was `None`). Terminal feedback clears
+`previous_receptors` and pending forward predictions, and terminal TD feedback
+closes the TD chain. Thus the observed brake residue is real, while the
+instrumented stall and open-TD-chain hypotheses were not supported. The
+continuous run still regressed after positive phase-boundary outcomes had
+cleared brakes, so accumulated failure brakes are a likely contributor rather
+than a complete causal account; persistent neural activity and other
+cross-episode state remain possible contributors.
+
+**Verification.** Seven focused runner tests pass. They verify that each
+training path skips `start_episode()` only when requested and that default
+Workshop execution matches an explicit reset path. Both CLI help pages expose
+the flag. The Dungeon trace guard was also tightened to omit incomplete VTE
+sweep records rather than failing when the instrumented sweep vector is
+empty.
+
+**Artifacts:**
+
+- Episodic Workshop: [exp45_workshop_episodic.jsonl](exp45_workshop_episodic.jsonl)
+- Continuous Workshop: [exp45_workshop_continuous.jsonl](exp45_workshop_continuous.jsonl)
+- Episodic Dungeon: [exp45_dungeon_episodic.jsonl](exp45_dungeon_episodic.jsonl)
+- Continuous Dungeon: [exp45_dungeon_continuous.jsonl](exp45_dungeon_continuous.jsonl)
+- Seed 17 and 29 boundary traces: [exp45_dungeon_boundary_diagnostics.jsonl](exp45_dungeon_boundary_diagnostics.jsonl)
+
+## 46. Clear failure brakes on terminal outcomes
+
+**Change.** When `failed_action_clear_on_reward = true`, `Brain::feedback`
+now clears transient failure brakes after any terminal outcome or any positive
+reward. Neutral non-terminal feedback still preserves them. This prevents a
+negative timeout from carrying the previous episode's action brakes into the
+next episode without requiring `start_episode()`.
+
+**Verification.** Rebuilt the release extension. `cargo test` passed; the
+`failed_action_wm` target also passed after adding coverage that the opt-out
+configuration retains terminal brakes. The complete Python suite passed all
+283 tests. Seven #45 runner tests passed before the follow-up change.
+
+**Reset-free Workshop results.** The terminal brake reset recovered most of
+the #45 continuous-stream loss. Same-task probe scores returned close to the
+episodic #44 control, while reversal and return probes remained modestly lower.
+
+| Measure | Episodic #44 | Continuous #45 | Continuous #46 |
+| --- | ---: | ---: | ---: |
+| Phase A training | 9,514/18,432 | 8,923/18,432 | 9,668/18,432 |
+| Phase B training | 12,870/18,432 | 11,455/18,432 | 12,549/18,432 |
+| Phase A return training | 3,588/4,608 | 3,469/4,608 | 3,522/4,608 |
+| A after A probe | 332/360 | 356/360 | 331/360 |
+| B after B probe | 325/360 | 331/360 | 331/360 |
+| A after B probe | 329/360 | 278/360 | 298/360 |
+| A return probe | 334/360 | 313/360 | 324/360 |
+
+**Reset-free Red → Blue Dungeon results.** Red training and Red-after-Blue
+retention recovered substantially from #45, although Red-after-Blue remained
+15 probes below the episodic control.
+
+| Measure | Episodic #44 | Continuous #45 | Continuous #46 |
+| --- | ---: | ---: | ---: |
+| Red training wins | 5,694/12,288 (46.3%) | 3,300/12,288 (26.9%) | 5,618/12,288 (45.7%) |
+| Blue training wins | 7,354/12,288 (59.8%) | 7,209/12,288 (58.7%) | 7,089/12,288 (57.7%) |
+| Red after Red probe | 357/360 (99.2%) | 325/360 (90.3%) | 356/360 (98.9%) |
+| Blue after Blue probe | 252/360 (70.0%) | 256/360 (71.1%) | 247/360 (68.6%) |
+| Red after Blue probe | 204/360 (56.7%) | 94/360 (26.1%) | 189/360 (52.5%) |
+| Blue after Red probe | 29/360 (8.1%) | 30/360 (8.3%) | 13/360 (3.6%) |
+
+**Boundary check.** In the Seed 17 and Seed 29 reset-free traces, negative
+terminal feedback left zero active failure-brake links; the following first
+decisions also began with zero brakes. The `last_sensory_stall` field could
+still show the preceding decision's value before the next observation (Seed 17
+had a stale true value at the Red → Blue boundary), but the first `choose()`
+recomputed it as false. No false stall was observed after that first sensory
+update. Terminal feedback already clears `previous_receptors`, forward pending
+predictions and terminal TD chains.
+
+**Generalization confirmation.** The aggregate improved from #44's
+`geo_mean_norm` of 0.826 to 0.837, with mean normalized score increasing from
+0.839 to 0.853. This is no aggregate regression; signaling adaptation did
+decline from 0.748 to 0.715 and is recorded here rather than hidden by the
+aggregate.
+
+| Metric | Episodic #44 `spiking_vte` | #46 `integrated_default` |
+| --- | ---: | ---: |
+| Sequential speed | 0.782 | 0.794 |
+| Sequential retention | 0.943 | 0.957 |
+| Dungeon acquisition | 0.846 | 0.846 |
+| Dungeon Red-after-Blue retention | 0.567 | 0.567 |
+| Doors adaptation | 0.905 | 0.905 |
+| Signaling adaptation | 0.748 | 0.715 |
+| Uncued foraging net | 41.0 | 59.5 |
+| Cued foraging net | 57.3 | 93.2 |
+| Mean normalized score | 0.839 | 0.853 |
+| Geometric mean of normalized metrics | 0.826 | 0.837 |
+
+**Artifacts:**
+
+- Reset-free Workshop: [exp46_workshop_continuous.jsonl](exp46_workshop_continuous.jsonl)
+- Reset-free Dungeon: [exp46_dungeon_continuous.jsonl](exp46_dungeon_continuous.jsonl)
+- Generalization confirmation: [exp46_tournament_confirm.jsonl](exp46_tournament_confirm.jsonl)

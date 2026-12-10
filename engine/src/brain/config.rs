@@ -35,7 +35,7 @@ pub struct Config {
     pub context_protected_contradiction: bool,
     pub failed_action_brake: f64,
     pub failed_action_decay: f64,
-    /// Clear transient failure brakes on an observed positive reward (opt-in).
+    /// Clear transient failure brakes on positive reward or terminal feedback (opt-in).
     pub failed_action_clear_on_reward: bool,
     pub cue_triggered_replay: bool,
     pub cue_replay_ticks: usize,

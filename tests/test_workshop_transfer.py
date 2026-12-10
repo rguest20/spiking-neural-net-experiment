@@ -1,9 +1,23 @@
 import unittest
 
-from experiments.workshop_transfer import ACTIONS, MOVE_LIMIT, WorkshopEnv
+from experiments.workshop_transfer import ACTIONS, MOVE_LIMIT, WorkshopEnv, play_episode
 
 
 class WorkshopTransferEnvironmentTests(unittest.TestCase):
+    class _BrainStub:
+        def __init__(self):
+            self.events = []
+
+        def start_episode(self):
+            self.events.append(("start_episode",))
+
+        def choose(self, observation, actions, *, learn):
+            self.events.append(("choose", observation, tuple(actions), learn))
+            return None
+
+        def feedback(self, reward, *, terminal):
+            self.events.append(("feedback", reward, terminal))
+
     def solve(self, target):
         env = WorkshopEnv(17)
         env.start_episode(target, episode_id=8)
@@ -79,6 +93,22 @@ class WorkshopTransferEnvironmentTests(unittest.TestCase):
         ingot.step("interact")
         elixir.step("interact")
         self.assertNotEqual(ingot.observe(), elixir.observe())
+
+    def test_no_episode_reset_skips_brain_resets_and_default_matches_explicit_reset(self):
+        default_brain = self._BrainStub()
+        explicit_brain = self._BrainStub()
+        default_result = play_episode(default_brain, WorkshopEnv(83), "ingot", learn=True)
+        explicit_result = play_episode(explicit_brain, WorkshopEnv(83), "ingot", learn=True,
+                                       reset_brain=True)
+        self.assertEqual(default_result, explicit_result)
+        self.assertEqual(default_brain.events, explicit_brain.events)
+        self.assertEqual(sum(event[0] == "start_episode" for event in default_brain.events), 1)
+
+        continuous_brain = self._BrainStub()
+        for episode_id in range(2):
+            play_episode(continuous_brain, WorkshopEnv(83), "ingot", learn=True,
+                         episode_id=episode_id, reset_brain=False)
+        self.assertFalse(any(event[0] == "start_episode" for event in continuous_brain.events))
 
 
 if __name__ == "__main__":

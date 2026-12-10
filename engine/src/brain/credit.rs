@@ -325,7 +325,7 @@ impl Brain {
             self.reward_updates += result?;
             self.register_failed_action(reward, error);
             self.maybe_run_cue_replay(error)?;
-            if reward > 0.0 && self.failed_action_clear_on_reward {
+            if (terminal || reward > 0.0) && self.failed_action_clear_on_reward {
                 let mut system = self.lattice.reward.take().unwrap();
                 system.clear_failure_brakes(&mut self.lattice);
                 self.lattice.reward = Some(system);
