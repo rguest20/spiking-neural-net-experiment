@@ -22,6 +22,11 @@ import spikebrain_engine
 
 
 class RustEngineTest(unittest.TestCase):
+    def test_endogenous_boundary_counter_is_exposed_in_research_views(self):
+        brain = RustSpikingBrain(MENUS, 7, **load_config("autonomous_continuous"))
+        self.assertEqual(brain.counters()["endogenous_boundaries"], 0)
+        self.assertEqual(brain._native.r_brain()["endogenous_boundaries"], 0)
+
     def test_decision_noise_generator_matches_cpython_random(self):
         # Decision noise converts to and from ``random.Random`` state (rng.to_random/from_random).
         for seed in (0, 17, -3, 17 ^ 0x5E175, 2 ** 40 + 1):
@@ -153,6 +158,7 @@ class RustEngineTest(unittest.TestCase):
             "baseline": {"systems": ("reward",), **PREVIOUS_DEFAULTS},
             "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},
             "integrated_default": {**INTEGRATED_DEFAULT},
+            "autonomous_continuous": {**INTEGRATED_DEFAULT, "ignore_terminal_flag": True},
             "spiking_vte": {**INTEGRATED_DEFAULT, "spiking_vte": True},
             "vte_referee": {**INTEGRATED_DEFAULT, "vte_lookahead": True, "spiking_vte": True, "vte_value_gain": 1.0,
                             "vte_change_gain": 0.5, "forward_model_rate": 0.15, "vte_habit_attenuation": 0.7,

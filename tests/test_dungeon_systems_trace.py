@@ -1,6 +1,6 @@
 import unittest
 
-from experiments.dungeon_systems_trace import train
+from experiments.dungeon_systems_trace import panel, train
 
 
 class _ResearchStub:
@@ -12,6 +12,21 @@ class _BrainStub:
         self.research = _ResearchStub()
         self.reset_calls = 0
         self.feedbacks = []
+        self.clones = 0
+        self.rng = self
+
+    def __deepcopy__(self, memo):
+        self.clones += 1
+        clone = type(self)()
+        self.clone_instance = clone
+        memo[id(self)] = clone
+        return clone
+
+    def seed(self, seed):
+        pass
+
+    def counters(self):
+        return {"endogenous_boundaries": 0}
 
     def start_episode(self):
         self.reset_calls += 1
@@ -39,6 +54,15 @@ class DungeonContinuousStreamTests(unittest.TestCase):
         self.assertEqual(continuous.reset_calls, 0)
         self.assertEqual(len(continuous.feedbacks), 3)
         self.assertTrue(all(terminal for _, terminal in continuous.feedbacks))
+
+    def test_uninterrupted_probe_panel_uses_one_clone_without_resets(self):
+        brain = _BrainStub()
+        log = {}
+        panel(brain, 17, "red", False, uninterrupted_probes=True, trial_log=log)
+        self.assertEqual(brain.clones, 1)
+        self.assertEqual(len(log["trials"]), 30)
+        self.assertEqual([item["trial"] for item in log["trials"]], list(range(1, 31)))
+        self.assertEqual(brain.clone_instance.reset_calls, 0)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ STABILITY_PREVIOUS = {
     "failure_jitter_gain": 0.0,
     # Explicitly retain the historical non-VTE behaviour in frozen controls.
     "failed_action_clear_on_reward": False,
+    "ignore_terminal_flag": False,
     "vte_lookahead": False,
     "spiking_vte": False,
     "vte_max_depth": 1,
@@ -151,6 +152,7 @@ def load_config(preset_or_path: str, overrides: dict | None = None) -> dict:
     # constructor default is promoted independently.
     frozen_vte_defaults = {
         "failed_action_clear_on_reward": False,
+        "ignore_terminal_flag": False,
         "vte_lookahead": False,
         "spiking_vte": False,
         "vte_max_depth": 1,

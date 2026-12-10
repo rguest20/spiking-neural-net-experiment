@@ -7713,3 +7713,104 @@ aggregate.
 - Reset-free Workshop: [exp46_workshop_continuous.jsonl](exp46_workshop_continuous.jsonl)
 - Reset-free Dungeon: [exp46_dungeon_continuous.jsonl](exp46_dungeon_continuous.jsonl)
 - Generalization confirmation: [exp46_tournament_confirm.jsonl](exp46_tournament_confirm.jsonl)
+
+## #47: Endogenous Event Segmentation & Uninterrupted Frozen Probes
+
+**Question.** Can the brain infer event boundaries from outcomes, sharp sensory changes and TD value resolution while ignoring the environment’s terminal flag? Do frozen probe results hold when one clone carries transient state through 30 consecutive trials?
+
+**Implementation.** Added opt-in `ignore_terminal_flag` (default `false`) and the `autonomous_continuous` preset (the #46 `integrated_default` settings plus the flag). With the flag enabled, `abs(reward) > 0.1`, receptor overlap below `0.25` after an action, or a TD value drop from above `0.40` to below `0.10` without new reward closes the TD chain and clears failure brakes and pending forward state. External terminal flags are ignored in that mode. The engine exposes an `endogenous_boundaries` counter through `counters()` and `brain_state()`.
+
+Both runners now accept `--uninterrupted-probes`. Each 30-trial panel deep-copies once, skips `start_episode()` between trials, and records each outcome and cumulative accuracy. Workshop uninterrupted frozen probes also send observed feedback with learning disabled, so the clone can consume trial outcomes while its learned weights stay frozen. Other runner modes preserve their previous reset and feedback behavior.
+
+**Verification.** `maturin develop --release`, `cargo test`, and the Python unittest suite passed (286 tests). The focused Rust coverage checks external-terminal ignoring, negative outcome and sensory-discontinuity boundaries, TD value-drop boundaries, and the explicit-false control. Runner tests verify one clone and no `start_episode()` calls across each uninterrupted probe panel; the research views expose `endogenous_boundaries`.
+
+**12-seed results.** Training used `--no-episode-reset`; every probe was one uninterrupted frozen clone. Workshop includes the standard A → B → A-return schedule.
+
+### Workshop Switchyard
+
+| Measure | `integrated_default` (#46) | `autonomous_continuous` (#47) |
+| --- | ---: | ---: |
+| Training A | 9,668/18,432 (52.5%) | 9,513/18,432 (51.6%) |
+| Training B | 12,549/18,432 (68.1%) | 12,824/18,432 (69.6%) |
+| Training A return | 3,522/4,608 (76.4%) | 3,591/4,608 (77.9%) |
+| Probe A after A | 336/360 (93.3%) | 340/360 (94.4%) |
+| Probe B after B | 346/360 (96.1%) | 345/360 (95.8%) |
+| Probe A after B | 328/360 (91.1%) | 343/360 (95.3%) |
+| Probe A return | 346/360 (96.1%) | 351/360 (97.5%) |
+
+### Red → Blue Dungeon
+
+| Measure | `integrated_default` (#46) | `autonomous_continuous` (#47) |
+| --- | ---: | ---: |
+| Red training | 5,618/12,288 (45.7%) | 5,696/12,288 (46.4%) |
+| Blue training | 7,089/12,288 (57.7%) | 7,336/12,288 (59.7%) |
+| Red after Red | 356/360 (98.9%) | 354/360 (98.3%) |
+| Blue after Red | 30/360 (8.3%) | 26/360 (7.2%) |
+| Red after Blue | 174/360 (48.3%) | 206/360 (57.2%) |
+| Blue after Blue | 252/360 (70.0%) | 263/360 (73.1%) |
+
+**Boundary counts.** `integrated_default` recorded zero *endogenous* boundaries because it still accepts the external terminal flag. `autonomous_continuous` recorded 41,475 training boundaries over the 12 Workshop runs (3,456–3,457 per run; 3,456 training episodes per run). Dungeon recorded 24,727 training boundaries (2,050–2,077 per run; mean 2,060.6), including 2,048 primary outcome opportunities and 2–29 additional detections per run. The current counter does not label which trigger caused each event, so those extra events cannot be assigned definitively to sensory discontinuity versus value drop.
+
+In uninterrupted Workshop probes, the autonomous preset recorded 360 boundaries per panel (30 per seed), one after each observed terminal outcome. Dungeon recorded 360 per panel except Red-after-Blue at 405 total, where some sensory discontinuities added boundaries. The control counter remains zero. Probe boundary counts do not indicate weight updates: probes use `learn=False`.
+
+**Uninterrupted probe curves.** Each sequence is mean cumulative accuracy in percent across the 12 seeds, in trial order 1 through 30. The per-trial outcome and cumulative values are also retained in the JSONL artifacts.
+
+Workshop:
+
+| Panel | Preset | Trials 1–30 cumulative accuracy (%) |
+| --- | --- | --- |
+| A_after_A | `integrated_default` | 100.0, 100.0, 100.0, 97.9, 95.0, 95.8, 96.4, 95.8, 96.3, 96.7, 96.2, 95.8, 95.5, 95.8, 95.0, 94.8, 94.6, 94.0, 93.9, 93.8, 93.3, 92.4, 92.4, 92.4, 92.7, 92.6, 92.6, 92.9, 93.1, 93.3 |
+| A_after_A | `autonomous_continuous` | 91.7, 95.8, 94.4, 93.8, 95.0, 95.8, 96.4, 96.9, 97.2, 97.5, 97.0, 97.2, 96.8, 96.4, 96.7, 96.9, 97.1, 97.2, 96.9, 97.1, 97.2, 97.0, 96.7, 96.9, 96.0, 96.2, 96.3, 95.5, 95.1, 94.4 |
+| B_after_B | `integrated_default` | 100.0, 100.0, 97.2, 95.8, 96.7, 95.8, 95.2, 95.8, 96.3, 96.7, 97.0, 97.2, 96.8, 97.0, 96.7, 96.9, 97.1, 97.2, 97.4, 96.7, 96.8, 96.2, 96.0, 95.8, 95.7, 95.8, 96.0, 96.1, 96.3, 96.1 |
+| B_after_B | `autonomous_continuous` | 100.0, 100.0, 100.0, 97.9, 98.3, 98.6, 97.6, 96.9, 97.2, 97.5, 97.7, 97.2, 97.4, 96.4, 96.7, 96.9, 96.6, 95.8, 96.1, 95.8, 96.0, 96.2, 96.4, 96.5, 96.3, 96.2, 96.3, 96.4, 96.3, 95.8 |
+| A_after_B | `integrated_default` | 100.0, 91.7, 94.4, 93.8, 91.7, 90.3, 91.7, 90.6, 91.7, 90.8, 90.9, 89.6, 89.1, 88.7, 88.3, 89.1, 89.7, 90.3, 90.4, 90.8, 91.3, 90.5, 90.2, 90.6, 90.3, 90.1, 90.4, 90.8, 90.8, 91.1 |
+| A_after_B | `autonomous_continuous` | 91.7, 91.7, 88.9, 89.6, 90.0, 90.3, 91.7, 92.7, 92.6, 91.7, 92.4, 93.1, 92.9, 92.9, 93.3, 93.8, 93.6, 93.5, 93.9, 93.8, 93.7, 93.9, 94.2, 94.4, 94.7, 94.9, 94.8, 94.9, 95.1, 95.3 |
+| A_return | `integrated_default` | 100.0, 91.7, 94.4, 95.8, 96.7, 97.2, 97.6, 96.9, 97.2, 96.7, 96.2, 96.5, 96.8, 97.0, 96.7, 96.9, 97.1, 96.8, 96.5, 96.7, 96.0, 95.8, 96.0, 96.2, 96.3, 96.2, 96.3, 96.4, 96.3, 96.1 |
+| A_return | `autonomous_continuous` | 100.0, 100.0, 100.0, 95.8, 95.0, 95.8, 95.2, 95.8, 96.3, 96.7, 97.0, 96.5, 96.8, 95.8, 96.1, 95.8, 96.1, 96.3, 96.5, 96.7, 96.8, 97.0, 97.1, 97.2, 97.3, 97.1, 97.2, 97.3, 97.4, 97.5 |
+
+Dungeon:
+
+| Panel | Preset | Trials 1–30 cumulative accuracy (%) |
+| --- | --- | --- |
+| red_after_red | `integrated_default` | 91.7, 95.8, 97.2, 97.9, 98.3, 98.6, 98.8, 99.0, 97.2, 97.5, 97.7, 97.9, 98.1, 98.2, 98.3, 98.4, 98.5, 98.6, 98.7, 98.8, 98.8, 98.9, 98.9, 99.0, 99.0, 99.0, 99.1, 99.1, 99.1, 98.9 |
+| red_after_red | `autonomous_continuous` | 100.0, 95.8, 97.2, 97.9, 98.3, 98.6, 98.8, 99.0, 99.1, 99.2, 99.2, 99.3, 98.7, 98.8, 98.9, 99.0, 99.0, 99.1, 99.1, 99.2, 99.2, 98.5, 98.6, 98.6, 98.3, 98.4, 98.1, 98.2, 98.3, 98.3 |
+| blue_after_red | `integrated_default` | 0.0, 4.2, 2.8, 2.1, 5.0, 5.6, 4.8, 6.2, 8.3, 7.5, 7.6, 9.0, 9.0, 8.9, 8.3, 7.8, 7.8, 8.3, 7.9, 7.5, 7.1, 6.8, 7.6, 7.6, 7.3, 8.0, 7.7, 7.4, 8.0, 8.3 |
+| blue_after_red | `autonomous_continuous` | 0.0, 8.3, 8.3, 6.2, 6.7, 8.3, 7.1, 7.3, 8.3, 7.5, 8.3, 8.3, 7.7, 8.3, 8.3, 7.8, 7.8, 7.9, 7.5, 7.5, 7.5, 7.2, 7.2, 7.3, 7.0, 7.7, 7.4, 7.1, 7.2, 7.2 |
+| red_after_blue | `integrated_default` | 75.0, 58.3, 50.0, 58.3, 55.0, 50.0, 53.6, 51.0, 47.2, 51.7, 50.0, 49.3, 52.6, 51.8, 50.0, 51.6, 50.5, 49.1, 51.3, 50.8, 49.2, 51.1, 49.6, 49.0, 50.0, 50.0, 48.8, 50.0, 49.1, 48.3 |
+| red_after_blue | `autonomous_continuous` | 91.7, 66.7, 55.6, 64.6, 60.0, 56.9, 61.9, 57.3, 57.4, 60.8, 58.3, 56.9, 59.6, 58.3, 56.1, 58.3, 57.4, 56.5, 58.3, 57.5, 57.1, 58.3, 56.9, 56.6, 58.3, 58.0, 57.1, 58.3, 57.5, 57.2 |
+| blue_after_blue | `integrated_default` | 8.3, 54.2, 69.4, 58.3, 66.7, 72.2, 64.3, 68.8, 72.2, 65.8, 68.9, 71.5, 66.7, 69.0, 71.1, 67.7, 69.6, 71.3, 67.5, 69.2, 70.6, 67.8, 69.2, 70.5, 67.7, 68.9, 70.1, 67.9, 69.0, 70.0 |
+| blue_after_blue | `autonomous_continuous` | 16.7, 58.3, 72.2, 58.3, 66.7, 72.2, 65.5, 69.8, 73.1, 66.7, 69.7, 72.2, 68.6, 70.8, 72.8, 69.3, 71.1, 72.7, 69.7, 71.2, 72.6, 70.5, 71.7, 72.9, 70.7, 71.8, 72.8, 71.1, 72.1, 73.1 |
+
+**Interpretation.** Workshop probe totals were 336/360, 346/360, 328/360 and 346/360 for the #46 control, versus 340/360, 345/360, 343/360 and 351/360 for #47. Dungeon same-task retention was effectively maintained (Red-after-Red 354/360 vs 356/360; Blue-after-Blue 263/360 vs 252/360). Red-after-Blue improved from 174/360 to 206/360; Blue-after-Red remained low (26/360 vs 30/360). Across these aggregate curves, Workshop accuracy stayed broadly stable over repeated trials; Dungeon curves vary with the repeating courtyard/hallway/garden start schedule, so their trial-index changes mix start difficulty with any sequential carry-over. These results show no broad loss from uninterrupted operation, but they do not isolate the causal contribution of each segmentation trigger.
+
+**Artifacts:**
+
+- Workshop results: [exp47_workshop_autonomous.jsonl](exp47_workshop_autonomous.jsonl)
+- Dungeon results: [exp47_dungeon_autonomous.jsonl](exp47_dungeon_autonomous.jsonl)
+
+## #48: Autonomous Continuous Generalization Confirmation
+
+**Question.** Does the #47 `autonomous_continuous` preset preserve single-step and transfer performance across the 12-seed Generalization Tournament strongly enough to promote `ignore_terminal_flag = true` into the shared presets?
+
+**Protocol.** Ran the `confirm` stage on seeds 17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97 and 101, comparing `integrated_default` with `autonomous_continuous`. This completed 168 task/seed jobs across sequential stability, Dungeon, Doors, Signaling and uncued/cued Foraging.
+
+| Metric (raw mean across 12 seeds) | `integrated_default` (#46) | `autonomous_continuous` (#47) | Change |
+| --- | ---: | ---: | ---: |
+| Sequential stability speed | 0.7944 | 0.7904 | -0.0041 |
+| Sequential stability retention | 0.9567 | 0.9421 | -0.0146 |
+| Dungeon acquisition | 0.8458 | 0.8569 | +0.0111 |
+| Dungeon Red-after-Blue retention | 0.5667 | 0.5722 | +0.0056 |
+| Doors adaptation | 0.9045 | 0.9045 | 0.0000 |
+| Signaling adaptation | 0.7155 | 0.7806 | +0.0651 |
+| Uncued Foraging net score | 59.5 | 34.9 | -24.6 |
+| Cued Foraging net score | 93.2 | 81.8 | -11.4 |
+
+| Aggregate | `integrated_default` (#46) | `autonomous_continuous` (#47) |
+| --- | ---: | ---: |
+| Mean normalized score | 0.852904 | 0.845831 |
+| Geometric mean normalized score | **0.837213** | **0.834353** |
+| Worst normalized metric | 0.588867 (sequential speed) | 0.580729 (sequential speed) |
+
+**Promotion outcome: not promoted.** The `autonomous_continuous` geometric mean is below the required `0.835` (and below #46's `0.837213`). Uncued Foraging also declined by 24.6 raw points, while Dungeon acquisition/retention and Signaling improved. Keep `ignore_terminal_flag = false` in `integrated_default` and `vte_referee`; retain `autonomous_continuous` as the opt-in preset.
+
+**Artifact:** [exp48_autonomous_tournament.jsonl](exp48_autonomous_tournament.jsonl)

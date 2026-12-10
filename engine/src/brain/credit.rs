@@ -3,6 +3,24 @@
 use super::*;
 
 impl Brain {
+    /// Close an internally detected event without relying on an environment flag.
+    pub(super) fn close_endogenous_boundary(&mut self) {
+        self.endogenous_boundaries += 1;
+        if let Some(mut system) = self.lattice.reward.take() {
+            system.close_chain();
+            system.clear_failure_brakes(&mut self.lattice);
+            self.lattice.reward = Some(system);
+        }
+        self.clear_forward_pending();
+        self.pending_subgoal_reward = 0.0;
+        self.reward_arrived_since_bootstrap = false;
+        self.last_outcome_motor = None;
+        self.last_chosen_motor = None;
+        self.previous_receptors.clear();
+        self.last_sensory_stall = false;
+        self.last_failure_shortfall = 0.0;
+    }
+
     pub(super) fn remember(&mut self, menu: usize, sources: &[Id], action: Option<Id>) -> Vec<(Edge, f64)> {
         if self.reward_system {
             return Vec::new();
@@ -309,32 +327,41 @@ impl Brain {
         if !reward.is_finite() {
             return err("reward must be finite");
         }
-        if terminal || reward != 0.0 {
+        let outcome_boundary = self.ignore_terminal_flag && reward.abs() > 0.1;
+        let effective_terminal = if self.ignore_terminal_flag { outcome_boundary } else { terminal };
+        if self.ignore_terminal_flag && reward != 0.0 {
+            self.reward_arrived_since_bootstrap = true;
+        }
+        if !self.ignore_terminal_flag && (effective_terminal || reward != 0.0) {
             self.last_chosen_motor = None;
             self.previous_receptors.clear();
         }
-        if terminal {
+        if !self.ignore_terminal_flag && effective_terminal {
             self.clear_forward_pending();
         }
         if self.lattice.developing && self.lattice.reward.is_some() {
             let clock = self.lattice.context_clock;
             let mut system = self.lattice.reward.take().unwrap();
-            let result = system.feedback(&mut self.lattice, reward, clock, terminal);
+            let result = system.feedback(&mut self.lattice, reward, clock, effective_terminal);
             let (learning, error, deferred) = (system.learning, system.last_prediction_error, system.last_deferred);
             self.lattice.reward = Some(system);
             self.reward_updates += result?;
             self.register_failed_action(reward, error);
             self.maybe_run_cue_replay(error)?;
-            if (terminal || reward > 0.0) && self.failed_action_clear_on_reward {
+            let clear_on_feedback = if self.ignore_terminal_flag { outcome_boundary } else { effective_terminal || reward > 0.0 };
+            if clear_on_feedback && self.failed_action_clear_on_reward {
                 let mut system = self.lattice.reward.take().unwrap();
                 system.clear_failure_brakes(&mut self.lattice);
                 self.lattice.reward = Some(system);
             }
-            if terminal && self.failed_action_enabled() {
+            if effective_terminal && self.failed_action_enabled() {
                 self.last_outcome_motor = None;
                 if !learning {
                     self.lattice.reward.as_mut().unwrap().td_value = None;
                 }
+            }
+            if outcome_boundary {
+                self.close_endogenous_boundary();
             }
             if deferred {
                 // The decision chain continues; its comparison happens at the next decision.
@@ -349,12 +376,15 @@ impl Brain {
             return Ok(());
         }
         let trace = self.eligibility.items();
-        self.reward_updates += self.reward(&trace, reward, terminal, true)? as i64;
-        if terminal {
+        self.reward_updates += self.reward(&trace, reward, effective_terminal, true)? as i64;
+        if effective_terminal {
             if self.terminal_homeostasis && reward != 0.0 {
                 self.adapt_terminal_bias(reward);
             }
             self.eligibility.clear();
+        }
+        if outcome_boundary {
+            self.close_endogenous_boundary();
         }
         Ok(())
     }

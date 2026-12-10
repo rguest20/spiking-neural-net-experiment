@@ -46,7 +46,7 @@ impl Brain {
         }
         let acted = self.last_chosen_motor.is_some();
         let subgoal = self.subgoal_dopamine_gain > 0.0;
-        if self.failed_action_enabled() {
+        if self.failed_action_enabled() || self.ignore_terminal_flag {
             self.observe_sensory_stall(&stimulus);
         } else if subgoal {
             self.track_receptors(&stimulus);
@@ -285,20 +285,38 @@ impl Brain {
         Ok(())
     }
 
+    fn detect_value_resolution_boundary(&mut self, previous: Option<f64>, reward_arrived: bool) {
+        let current = self.lattice.reward.as_ref().and_then(|reward| reward.td_value);
+        if self.ignore_terminal_flag
+            && !reward_arrived
+            && previous.is_some_and(|value| value > 0.40)
+            && current.is_some_and(|value| value < 0.10)
+        {
+            self.close_endogenous_boundary();
+        }
+        self.reward_arrived_since_bootstrap = false;
+    }
+
     pub fn motor_step(&mut self, menu: usize, learn: bool) -> Result<Option<usize>> {
         self.check_menu(menu)?;
         self.last_decision_learning = learn;
         self.last_conflict_spiked = false;
         if self.reward_td {
             if learn {
+                let previous = self.lattice.reward.as_ref().and_then(|reward| reward.td_value);
+                let reward_arrived = self.reward_arrived_since_bootstrap;
                 self.bootstrap()?;
-            } else if self.failed_action_enabled() {
+                self.detect_value_resolution_boundary(previous, reward_arrived);
+            } else if self.failed_action_enabled() || self.ignore_terminal_flag {
                 let mut reward = self.lattice.reward.take().unwrap();
+                let previous = reward.td_value;
+                let reward_arrived = self.reward_arrived_since_bootstrap;
                 let error = reward.observe_td_readonly(&self.lattice, &self.lattice.spikes);
                 self.lattice.reward = Some(reward);
                 if let Some(error) = error {
                     self.register_failed_action(0.0, error);
                 }
+                self.detect_value_resolution_boundary(previous, reward_arrived);
             }
         }
         let motors = self.controllers[menu].clone();
@@ -369,6 +387,10 @@ impl Brain {
         let Some(motor) = self.last_chosen_motor.take() else { return };
         let overlap = Self::receptor_cosine(&self.previous_receptors, &self.current_receptors);
         self.last_sensory_overlap = Some(overlap);
+        if self.ignore_terminal_flag && !self.previous_receptors.is_empty() && overlap < 0.25 {
+            self.close_endogenous_boundary();
+            return;
+        }
         if overlap >= 0.78 {
             self.last_sensory_stall = true;
             self.apply_failure_shortfall(motor, 0.5);

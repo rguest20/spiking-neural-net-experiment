@@ -37,6 +37,10 @@ pub struct Config {
     pub failed_action_decay: f64,
     /// Clear transient failure brakes on positive reward or terminal feedback (opt-in).
     pub failed_action_clear_on_reward: bool,
+    /// Infer event boundaries from brain state while ignoring external terminal flags.
+    pub ignore_terminal_flag: bool,
+    /// Close an event when an expected positive outcome is omitted; zero disables it.
+    pub endogenous_omission_threshold: f64,
     pub cue_triggered_replay: bool,
     pub cue_replay_ticks: usize,
     pub cue_replay_cooldown: i64,
@@ -122,6 +126,8 @@ impl Default for Config {
             failed_action_brake: 0.0,
             failed_action_decay: 0.90,
             failed_action_clear_on_reward: false,
+            ignore_terminal_flag: false,
+            endogenous_omission_threshold: 0.0,
             cue_triggered_replay: false,
             cue_replay_ticks: 4,
             cue_replay_cooldown: 16,
@@ -305,6 +311,7 @@ impl Config {
             return err("context-protected contradiction requires temporal context");
         }
         nonnegative("failed_action_brake", self.failed_action_brake)?;
+        nonnegative("endogenous_omission_threshold", self.endogenous_omission_threshold)?;
         unit("failed_action_decay", self.failed_action_decay)?;
         if self.failed_action_clear_on_reward && !reward {
             return err("positive-reward brake reset requires the neural reward system");

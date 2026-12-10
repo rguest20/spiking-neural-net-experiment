@@ -147,6 +147,103 @@ fn terminal_outcome_clears_brakes_when_enabled_but_neutral_feedback_does_not() {
 }
 
 #[test]
+fn endogenous_segmentation_ignores_external_terminal_and_uses_outcome_or_scene_change() {
+    let seed_brakes = |brain: &mut Brain| {
+        let sources = brain.last_decision_sources.clone();
+        let motors = brain.controllers[0].clone();
+        let mut system = brain.lattice.reward.take().unwrap();
+        for motor in motors {
+            system.update_failure_brake(&mut brain.lattice, &sources, motor, Some(1.0));
+        }
+        brain.lattice.reward = Some(system);
+    };
+    let brake_sum = |brain: &Brain| {
+        brain.lattice.nodes.iter().flat_map(|node| &node.links)
+            .map(|link| link.failure_brake).sum::<f64>()
+    };
+
+    let mut ignored_terminal = setup();
+    ignored_terminal.ignore_terminal_flag = true;
+    ignored_terminal.choose(&features(&["core"]), 0, false).unwrap();
+    seed_brakes(&mut ignored_terminal);
+    let td_before = ignored_terminal.lattice.reward.as_ref().unwrap().td_value;
+    assert!(td_before.is_some());
+    let brakes_before = brake_sum(&ignored_terminal);
+    ignored_terminal.feedback(0.0, true).unwrap();
+    assert_eq!(ignored_terminal.lattice.reward.as_ref().unwrap().td_value, td_before);
+    assert_eq!(brake_sum(&ignored_terminal), brakes_before);
+    assert_eq!(ignored_terminal.endogenous_boundaries, 0);
+
+    let mut outcome = setup();
+    outcome.ignore_terminal_flag = true;
+    outcome.choose(&features(&["core"]), 0, false).unwrap();
+    seed_brakes(&mut outcome);
+    outcome.feedback(-1.0, false).unwrap();
+    assert_eq!(outcome.endogenous_boundaries, 1);
+    assert!(outcome.lattice.reward.as_ref().unwrap().td_value.is_none());
+    assert_eq!(brake_sum(&outcome), 0.0);
+    assert!(outcome.lattice.reward.as_ref().unwrap().braked_links.is_empty());
+
+    let mut discontinuity = setup();
+    discontinuity.ignore_terminal_flag = true;
+    discontinuity
+        .encode(&features(&["extra:a", "extra:b", "extra:c", "extra:d", "extra:e", "extra:f"]), 0, true)
+        .unwrap();
+    discontinuity
+        .choose(&features(&["core", "clutter:a", "clutter:b", "extra:a", "extra:b", "extra:c", "extra:d", "extra:e", "extra:f"]), 0, false)
+        .unwrap();
+    seed_brakes(&mut discontinuity);
+    assert!(discontinuity.lattice.reward.as_ref().unwrap().td_value.is_some());
+    discontinuity.sense(&features(&["different"]), 0, true).unwrap();
+    assert_eq!(discontinuity.endogenous_boundaries, 1);
+    assert!(discontinuity.lattice.reward.as_ref().unwrap().td_value.is_none());
+    assert_eq!(brake_sum(&discontinuity), 0.0);
+    assert!(discontinuity.lattice.reward.as_ref().unwrap().braked_links.is_empty());
+}
+
+#[test]
+fn explicit_false_terminal_mode_matches_legacy_feedback_state() {
+    let mut legacy = setup();
+    let mut explicit = setup();
+    explicit.ignore_terminal_flag = false;
+    for brain in [&mut legacy, &mut explicit] {
+        brain.choose(&features(&["core"]), 0, false).unwrap();
+        brain.feedback(0.0, true).unwrap();
+    }
+    assert_eq!(legacy.lattice.context_clock, explicit.lattice.context_clock);
+    assert_eq!(legacy.lattice.spikes, explicit.lattice.spikes);
+    assert_eq!(long_term_weights(&legacy), long_term_weights(&explicit));
+    assert_eq!(legacy.rng.state(), explicit.rng.state());
+    assert_eq!(legacy.endogenous_boundaries, explicit.endogenous_boundaries);
+    assert_eq!(legacy.lattice.reward.as_ref().unwrap().td_value,
+               explicit.lattice.reward.as_ref().unwrap().td_value);
+}
+
+#[test]
+fn endogenous_value_drop_closes_a_stale_td_chain_without_reward() {
+    let mut brain = setup();
+    brain.ignore_terminal_flag = true;
+    brain.choose(&features(&["core"]), 0, false).unwrap();
+    let sources = brain.last_decision_sources.clone();
+    let motors = brain.controllers[0].clone();
+    let mut system = brain.lattice.reward.take().unwrap();
+    for motor in motors {
+        system.update_failure_brake(&mut brain.lattice, &sources, motor, Some(1.0));
+    }
+    system.td_value = Some(0.5);
+    brain.lattice.reward = Some(system);
+    brain.lattice.spikes.clear();
+
+    brain.motor_step(0, false).unwrap();
+
+    assert_eq!(brain.endogenous_boundaries, 1);
+    assert!(brain.lattice.reward.as_ref().unwrap().td_value.is_none());
+    assert!(brain.lattice.reward.as_ref().unwrap().braked_links.is_empty());
+    assert!(brain.lattice.nodes.iter().flat_map(|node| &node.links)
+        .all(|link| link.failure_brake == 0.0));
+}
+
+#[test]
 fn explicit_failure_shifts_action_despite_changed_clutter() {
     let mut brain = setup();
     let original = features(&["core", "clutter:a"]);

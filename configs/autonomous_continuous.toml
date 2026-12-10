@@ -1,0 +1,39 @@
+# Autonomous continuous preset (#47), extending #46 with endogenous event
+# segmentation while ignoring external terminal flags.
+associative = true
+systems = ["short-term", "reward", "replay", "prediction"]
+predictive_associations = true
+inhibitory_readout = true
+conjunctions = true
+reward_attention = true
+reward_fast_gain = 10.0
+conjunction_fast_consolidation = 0.1
+sensory_memory = 12
+memory_action_reset = true
+
+synaptic_inertia = 64.0
+synaptic_asymmetry = false
+competence_gated_inertia = true
+temporal_context = true
+uncertainty_pause = true
+context_gated_plasticity = true
+event_uncertainty = true
+
+failed_action_brake = 3.5
+failed_action_decay = 0.985
+failed_action_clear_on_reward = true
+ignore_terminal_flag = true
+failure_jitter_gain = 0.35
+
+vte_lookahead = true
+spiking_vte = true
+vte_max_depth = 6
+vte_value_gain = 1.0
+vte_change_gain = 0.5
+forward_model_rate = 0.15
+vte_habit_attenuation = 0.70
+
+reward_td = true
+td_discount = 1.0
+exploration = "local-homeostatic"
+tonic_motor_drive = true
