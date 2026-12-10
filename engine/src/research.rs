@@ -515,6 +515,9 @@ pub fn brain_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Bound<'py, P
         exposures.set_item(pos_of(brain, s), v)?;
     }
     d.set_item("exposures", exposures)?;
+    d.set_item("pending_subgoal_reward", brain.pending_subgoal_reward)?;
+    d.set_item("subgoal_pulses_fired", brain.subgoal_pulses_fired)?;
+    d.set_item("subgoal_reward_total", brain.subgoal_reward_total)?;
     match &brain.conjunction_growth {
         Some(g) => d.set_item("conjunction_growth", growth_dict(py, brain, g)?)?,
         None => d.set_item("conjunction_growth", py.None())?,

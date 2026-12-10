@@ -444,3 +444,95 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     Future investigation should measure why the mean contact is low and test
     a pathway-level neural familiarity signal without triggering on one
     isolated strong synapse.
+
+35. **Held-out workshop switchyard transfer.** Evaluate the frozen `baseline`,
+    `biological_64`, `integrated_default` and `vte_referee` TOML presets, plus
+    a uniform random action control, on a deterministic four-area crafting
+    switchyard. Train 1,536 episodes on ingot, 1,536 on elixir after an
+    unannounced contract change, and 384 after returning to ingot. Use 12
+    held-out seeds, 30 frozen probes per phase measure and log training wins,
+    post-phase transfer/retention, probe solution lengths and resolved preset
+    TOML. Keep this on the existing presets without parameter tuning. The
+    specification names both a four-room environment and five connected
+    locations (including the guild counter); implement every named location
+    as an environment node and document the count discrepancy.
+
+    *Tested (#35).* Frozen probes produced 0/360 wins on all measures for all
+    four neural presets. `vte_referee` had 18/18,432 Phase A training wins,
+    6/18,432 in B and 1/4,608 after return, with no probe wins. Random scored
+    10/8/7/6 wins across the four probes, above the nominal zero expectation
+    because each episode permits 40 moves. The regime shift is not labeled, but
+    the target-associated raw material is observable after pickup, so this
+    measures route/workflow transfer after that environmental cue. See
+    [results](EXPERIMENTS.md#35-held-out-workshop-switchyard-transfer).
+    Future work should diagnose acquisition failure and design a follow-up
+    where the product change can only be inferred through outcome feedback.
+
+36. **Endogenous controllable-subgoal dopamine.** Add an opt-in, actor-only
+    TD pulse for newly appeared sensory relays that the forward model already
+    predicts after the brain's own action (precision ≥ 0.70) and that are
+    still rarely experienced. Compare against a matched TD-only control.
+
+    *Tested (#36).* TD alone solved the workshop: 360/278/169/314 of 360,
+    against 0/360 for `vte_referee`. Adding the pulse lowered B after B to
+    194/360 and the tournament geometric mean to 0.7664, versus 0.7898 for
+    TD only and 0.7834 for #30. Pulses mostly rewarded routine room
+    re-entries. Precision and rarity are anti-correlated for real milestones.
+    See [results](EXPERIMENTS.md#36-endogenous-controllable-subgoal-dopamine).
+
+37. **Promote TD bootstrapping into the referee preset.** Evaluate
+    `vte_referee + reward_td` (the #36 control) as a candidate default. Use
+    an independent seed set, the full tournament and the workshop, plus an
+    ablation that keeps TD but disables lookahead. This checks whether the
+    workshop gain needs the forward model at all. Also inspect why 2/12 seeds
+    still collapse in workshop phase B.
+
+    *Tested and promoted (#37).* Pooled 24-seed geometric means:
+    `vte_referee_td` 0.7891, `vte_referee` 0.7188, `td_brake_no_vte` 0.7126.
+    Workshop A after A was 720/720. TD is now set in `vte_referee.toml` and
+    `integrated_default.toml`. Lookahead matters only for dungeon retention
+    and workshop phase-B transfer. Open questions:
+    - why TD lowers signaling revision (0.974 → 0.782);
+    - why phase B still collapses on 5 of 24 seeds.
+    See [results](EXPERIMENTS.md#37-promoting-td-bootstrapping-into-the-referee-preset).
+
+38. **Surprise-weighted subgoal dopamine.** If subgoal dopamine is revisited,
+    gate on the *change* in precision for the transition just taken (local
+    learning progress), not on absolute precision × exposure rarity. Pulses
+    would then fade once a transition is mastered, rather than continuing to
+    reward routine moves. Test with a matched TD-only control and phase-B
+    reversal speed as the primary risk metric.
+
+39. **Localise workshop interference at the first divergent action.** In #37,
+    five of 24 referee seeds scored 30/30 on both contracts after B. Five
+    others scored zero on B. The latter gathered herb in 4,755 B training
+    episodes, crafted elixir in 171 and delivered it in 16.
+
+    A diagnostic replay of referee seeds 71, 101 and 203 reproduced their
+    recorded frozen A-after-A, B-after-B and A-after-B win counts. At the
+    first central-hall decision carrying ore after B, seed 71 went west
+    30/30 times. Swapping only ore for herb on a frozen copy with identical
+    history, ambient input and decision noise changed all 30 choices to
+    south. Seed 101 took the forge route north on 21/30 first choices and
+    eventually delivered on all 30. The mean cosine similarity of the two
+    cue patterns at this decision was 0.969 for seed 71 and 0.967 for seed
+    101. Seed 203 never gathered either ingredient in its post-B probes.
+    These selected cases locate behavioural failures. The cue swap affects
+    every route from sensory input to action, so it cannot attribute the
+    choice to temporal context alone.
+
+    Probe both contracts from frozen copies after each training block in
+    matched A→B and B→A schedules. Include single-contract controls at the
+    same training budget. Record pickup, first hall choice with material,
+    crafting and delivery. Compare the same ore decision before and after B,
+    measuring active contacts' context gains and contributions to the
+    competing motors. Use a frozen-copy intervention that sets only the
+    temporal readout gain to unity to isolate its effect on choice. Track
+    acquisition-time plasticity separately.
+
+    If context selectivity limits the choice, test sparse competition among
+    sensory context units. If the cue changes the choice but training has
+    weakened the old cue-to-motor pathway, test protection of previously
+    reinforced contacts during learning from dissimilar input. Select the
+    mechanism on diagnostic seeds, then assess both acquisition and retention
+    on fresh seeds with matched training and the existing tournament.

@@ -6768,3 +6768,345 @@ Artifacts:
 
 - [Max-contact three-arm confirmation](cue_replay_maxstable_confirm.jsonl).
 - [Seed 29/101 max-contact trace](cue_replay_maxstable_trace.jsonl).
+
+## 35. Held-out workshop switchyard transfer
+
+Evaluated the frozen `baseline`, `biological_64`, `integrated_default` and
+`vte_referee` presets without tuning, alongside a uniform random-action
+control. The deterministic Python environment uses six actions, a 40-move
+limit, a central-hall start and the five named connected locations
+(`storeroom`, `central_hall`, `forge`, `alembic`, `guild_counter`). This follows
+all listed locations in the task specification, which calls the layout
+four-room while naming five nodes. Each observation contains room, inventory,
+station readiness and three seeded ambient tokens. The hidden contract is not
+an observation token; the storeroom's selected raw material becomes visible in
+`holding` after `interact`.
+
+Each seed received 1,536 ingot-contract episodes, then 1,536 elixir-contract
+episodes after an unannounced switch, then 384 ingot episodes after returning
+to A. Frozen probes used independent copies and 30 episodes for each of
+`A_after_A`, `B_after_B`, `A_after_B` and `A_return`, totaling 360 probes per
+measure. Named preset loading pins each TOML preset's omitted VTE settings to
+its historical neutral values; only `vte_referee` enables its configured VTE
+stack. No TOML or engine source files were changed for the experiment.
+
+### Twelve-seed results
+
+| Preset | Train A | Train B | Train A return | A after A | B after B | A after B | A return |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Random | 450/18,432 | 381/18,432 | 118/4,608 | 10/360 | 8/360 | 7/360 | 6/360 |
+| `baseline` | 2/18,432 | 0/18,432 | 0/4,608 | 0/360 | 0/360 | 0/360 | 0/360 |
+| `biological_64` | 2/18,432 | 0/18,432 | 0/4,608 | 0/360 | 0/360 | 0/360 | 0/360 |
+| `integrated_default` | 1/18,432 | 0/18,432 | 0/4,608 | 0/360 | 0/360 | 0/360 | 0/360 |
+| `vte_referee` | 18/18,432 | 6/18,432 | 1/4,608 | 0/360 | 0/360 | 0/360 | 0/360 |
+
+Random frozen wins averaged 32.2, 27.4, 32.0 and 33.8 moves for the four probe
+measures, respectively. No frozen preset probe won, so winning-probe mean
+steps are undefined for all four neural conditions. Training success was
+extremely sparse for each preset. `vte_referee` accumulated the most Phase A
+training wins (18) and six in B, but this did not transfer to any frozen probe;
+return training added one win and likewise yielded no frozen A return success.
+This is evidence that the presets do not yet generalize to the held-out
+multi-step workshop task under this schedule, not evidence that the VTE referee
+improves transfer. Random action wins exceed the nominal 0/360 expectation
+because repeated 40-move attempts can stumble into the required action path.
+
+The environment supplies the raw ingredient associated with the active hidden
+contract when `interact` is used in the storeroom. Its identity is observable
+immediately afterward through `holding`; therefore, the contract shift is
+unannounced but becomes inferable from this environmental outcome. The task
+tests route and crafting transfer after that observation, not transfer in the
+absence of any post-switch cue. Further work should increase acquisition
+without leaking the contract before the learner has an opportunity to act.
+
+Validation: the five fast environment tests pass, including both exact
+eight-move solutions, terminal reward rules, timeout and seeded observations.
+The full Python suite passes 281 tests; Rust tests pass 114 tests.
+
+Artifact: [12-seed workshop transfer results](workshop_transfer.jsonl).
+
+## 36. Endogenous controllable-subgoal dopamine
+
+**Question.** Can an endogenous dopamine-like pulse let the brain self-reward
+intermediate milestones in the held-out workshop (#35), without environment
+reward shaping? The pulse fires on unexpected but controllable sensory changes
+(Redgrave & Gurney, 2006). All presets scored 0/360 there under sparse
+terminal reward.
+
+### Mechanism (opt-in `subgoal_dopamine_gain`, default 0.0)
+
+**Trigger.** When an observation follows the brain's own motor choice, with
+learning enabled, the brain considers each sensory relay that is active now
+but was not active on the previous observation (bias channel excluded).
+
+**Gates.**
+- *Controllability:* the relay's per-feature predictability precision from
+  the existing conjunctive forward model must be at least 0.70. It counts as
+  0 until the relay has been an actual forward-model target in at least two
+  transitions.
+- *Rarity:* `1 / (1 + exposures / 8)`, using the existing per-relay exposure
+  counts.
+
+**Pulse.** `min(gain × max(precision × rarity), 0.50)`. It is added to the
+next TD error as actor-only intrinsic reward. The critic target, and
+therefore `V(s)`, is unchanged.
+
+**Housekeeping.** The pending pulse is cleared by episode start, activity
+reset, context ablation and pending-credit cancellation. The forward model now
+counts actual target observations. Telemetry: `subgoal_pulses_fired` and
+`subgoal_reward_total` in `counters()`; the pending pulse in `brain_state()`.
+
+**Requirements.** Reward and prediction systems, `reward_td`, and
+`vte_lookahead`; the forward model only exists with lookahead.
+
+**What is neural and what is engineered.** Precision, exposures and the
+receptor comparison are local quantities the brain already maintains. The
+gates, thresholds, rarity constant and cap are hand-set constants, not
+learned. No task knowledge, hidden state or milestone identity is supplied.
+
+**Preset.** `configs/subgoal_referee.toml` is `vte_referee` plus
+`reward_td = true` plus gain 0.35. `vte_referee` leaves TD off, and the pulse
+needs TD. The matched control `subgoal_referee_off` is the same preset with
+gain 0.0, i.e. TD only. This separates the pulse from the confound of
+enabling TD.
+
+**Tests.** `engine/tests/subgoal_dopamine.rs` covers:
+- A controllable A→M milestone builds precision ≥ 0.70 and fires pulses.
+- A twin comparison shows the TD error differs by exactly the pulse, the
+  A→chosen-action actor contact gains, and the critic value of A is
+  identical.
+- A p = 0.5 flicker token stays below 0.70 precision and fires 0 pulses.
+- Golden trajectory hashes, captured before the change, are bit-identical for
+  `integrated_default`, `vte_referee`, `vte_referee + reward_td` and
+  `subgoal_referee` at zero gain.
+- Configuration validation.
+
+Rust: all tests pass. Python: 281 tests pass.
+
+### Twelve-seed workshop switchyard (seeds 17–101, 30 frozen probes per seed and measure)
+
+| Preset | Train A | Train B | Train A return | A after A | B after B | A after B | A return |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Random | 450/18,432 | 381/18,432 | 118/4,608 | 10/360 | 8/360 | 7/360 | 6/360 |
+| `integrated_default` | 1/18,432 | 0/18,432 | 0/4,608 | 0/360 | 0/360 | 0/360 | 0/360 |
+| `vte_referee` | 18/18,432 | 6/18,432 | 1/4,608 | 0/360 | 0/360 | 0/360 | 0/360 |
+| `subgoal_referee` | 10,259/18,432 | 6,833/18,432 | 3,741/4,608 | 352/360 | 194/360 | 202/360 | 319/360 |
+| `subgoal_referee_off` (TD only) | 10,949/18,432 | 10,055/18,432 | 3,612/4,608 | **360/360** | **278/360** | 169/360 | 314/360 |
+
+**Episode milestones in training.** These are read-only environment
+instrumentation, counted as episodes reaching each stage (gathered, crafted,
+delivered). They were never given to the learner.
+
+| Preset | A | B | A return |
+| --- | --- | --- | --- |
+| `vte_referee` | 6,649 / 395 / 18 | 6,668 / 167 / 6 | 1,599 / 43 / 1 |
+| `subgoal_referee` | 16,169 / 12,428 / 10,259 | 16,688 / 7,964 / 6,833 | 4,483 / 4,174 / 3,741 |
+| `subgoal_referee_off` | 16,496 / 13,132 / 10,949 | 16,684 / 11,541 / 10,055 | 4,534 / 4,123 / 3,612 |
+
+**Seed 17 trace** (gathered / crafted / delivered by phase):
+- `vte_referee`: 1,423/43/3, then 1,523/14/0, then 377/3/0.
+- `subgoal_referee`: 1,360/1,080/885, then 1,432/765/690, then 379/350/309.
+  Probes 30/27/18/30.
+- `subgoal_referee_off`: 1,419/1,176/964, then 1,482/1,208/1,078, then
+  374/340/299. Probes 30/30/2/29.
+
+Mean winning probe length was about 11–13 moves in A and 11–13 in B, against
+an 8-move optimum and about 32 for random.
+
+**Pulse telemetry.** Across the 12 seeds `subgoal_referee` fired 274,176
+pulses in A, 334,074 in B and 71,652 in A return. The total intrinsic reward
+was only about 30 per seed in A (about 0.02 per episode), 5–8 in B and about
+1 in A return.
+
+A seed 17 diagnostic matched pulses to the tokens that newly appeared:
+- Room, station and holding tokens (room entries, `station:ready`,
+  `holding:ore`) triggered them.
+- No pulse coincided with only ambient clutter appearing.
+- Rarity habituates fast. The mean pulse fell from about 0.005 in the first
+  256 episodes to about 0.0005 by 1,000 episodes.
+- Most pulses reward ordinary hallway re-entries; the bottleneck tokens are
+  not singled out.
+
+### Twelve-seed generalization tournament (confirm stage)
+
+| Candidate | Seq speed | Seq retention | Dungeon RaR / BaB | Red after Blue | Doors | Signaling | Foraging | Cued | geo_mean_norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `vte_referee` | 0.807 | 0.907 | 0.826 | 0.450 | 0.717 | 0.983 | 28.3 | 17.5 | 0.78341 |
+| `subgoal_referee` | 0.840 | 0.907 | 0.779 | 0.375 | 0.809 | 0.767 | 33.3 | 29.8 | 0.76635 |
+| `subgoal_referee_off` | 0.840 | 0.907 | 0.826 | 0.450 | 0.809 | 0.767 | 33.3 | 29.8 | **0.78980** |
+
+`vte_referee` reproduces #30's 0.7834 exactly.
+
+### Interpretation
+
+The workshop breakthrough comes from enabling TD bootstrapping, not from
+subgoal dopamine. With terminal-only reward, the TD critic propagates value
+back through the 8-step chain. The matched TD-only control reaches 360/360
+after A, versus 0/360 for `vte_referee`.
+
+Adding the pulse made matters worse:
+- **Workshop phase B:** 194 vs 278 of 360. Five of 12 seeds collapsed in B,
+  against 2 of 12 for the control.
+- **Tournament dungeon:** Red after Blue fell from 0.450 to 0.375.
+- **Overall:** the tournament geometric mean fell from 0.790 to 0.766, below
+  #30's 0.7834.
+
+The only better results were A after B (202 vs 169) and A return
+(319 vs 314), both within seed variance. The tournament's other tasks are
+identical between the two arms. The dungeon task already enables TD for every
+candidate, and the other tasks gain TD through the preset, so all of the
+TD-only control's improvement over `vte_referee` comes from TD alone. This is
+a confound in the requested comparison.
+
+A likely reason for the failure: the gate rewards any predictable, rare-ish
+newly appeared relay, so its main effect is to reinforce early, frequently
+taken room transitions. That adds actor inertia to the phase-A routes and so
+slows reversal after the contract switch. Milestones such as
+`holding:ingot` are rare only while they are also unpredictable. By the time
+precision reaches 0.70, their exposure count has usually grown, so they
+receive small pulses. Precision and rarity are anti-correlated for exactly
+the states this mechanism was meant to find.
+
+**Status.** Opt-in and not promoted. `subgoal_dopamine_gain = 0` remains
+bit-identical to the previous engine. A separate, untested question is
+whether `reward_td = true` should become part of `vte_referee`. The TD-only
+control improves the tournament (+0.0064) and solves the workshop.
+
+**Artifacts:**
+- [workshop results](workshop_subgoal.jsonl)
+- [tournament confirmation](subgoal_tournament_confirm.jsonl)
+
+## 37. Promoting TD bootstrapping into the referee preset
+
+**Question.** In #36, the TD-only control (`subgoal_referee` with gain 0)
+solved the workshop and raised the tournament score. This experiment asks
+whether that result replicates on fresh seeds, and how much of it depends on
+covert VTE lookahead rather than TD plus the brake. No Rust source changed.
+
+**New presets.** Both keep `subgoal_dopamine_gain = 0`:
+- `configs/vte_referee_td.toml`: `vte_referee` (#30) plus `reward_td = true`
+  and `td_discount = 1.0`.
+- `configs/td_brake_no_vte.toml`: the same, but with `vte_lookahead = false`
+  and `vte_habit_attenuation = 0.0`. This is the lookahead ablation. It keeps
+  TD, the failure brake (decay 0.985, cleared on reward) and jitter.
+
+**Cohorts.**
+- Original: seeds 17–101 (12 seeds).
+- Fresh, never used for tuning: seeds 201–212 (12 seeds).
+
+`integrated_default` and `vte_referee` were added to the original-cohort runs
+so the pooled tables are complete. The pooled values use the tournament's own
+`summarise` on all 24 seeds' metrics (metric means over 24 seeds, then
+normalized geometric mean).
+
+### Generalization tournament (confirm budget)
+
+| Candidate | Cohort | Seq speed | Seq retention | Dungeon RaR/BaB | Red after Blue | Doors | Signaling | Foraging | Cued | geo_mean_norm |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (pre-#37) | original | 0.938 | 0.985 | 0.804 | 0.028 | 0.717 | 0.999 | 38.3 | 50.3 | 0.6081 |
+| | fresh | 0.931 | 0.979 | 0.812 | 0.022 | 0.405 | 0.976 | 20.3 | 34.9 | 0.4657 |
+| | **pooled 24** | 0.935 | 0.982 | 0.808 | 0.025 | 0.561 | 0.988 | 29.3 | 42.6 | **0.5543** |
+| `vte_referee` (TD off) | original | 0.807 | 0.907 | 0.826 | 0.450 | 0.717 | 0.983 | 28.3 | 17.5 | 0.7834 |
+| | fresh | 0.778 | 0.910 | 0.793 | 0.369 | 0.405 | 0.965 | 26.9 | 20.8 | 0.6081 |
+| | **pooled 24** | 0.792 | 0.909 | 0.810 | 0.410 | 0.561 | 0.974 | 27.6 | 19.2 | **0.7188** |
+| `td_brake_no_vte` | original | 0.840 | 0.907 | 0.801 | 0.208 | 0.809 | 0.767 | 33.3 | 29.8 | 0.7146 |
+| | fresh | 0.832 | 0.906 | 0.811 | 0.156 | 0.885 | 0.796 | 43.7 | 25.4 | 0.7080 |
+| | **pooled 24** | 0.836 | 0.907 | 0.806 | 0.182 | 0.847 | 0.782 | 38.5 | 27.6 | **0.7126** |
+| `vte_referee_td` | original | 0.840 | 0.907 | 0.826 | 0.450 | 0.809 | 0.767 | 33.3 | 29.8 | 0.7898 |
+| | fresh | 0.832 | 0.906 | 0.793 | 0.369 | 0.885 | 0.796 | 43.7 | 25.4 | 0.7867 |
+| | **pooled 24** | 0.836 | 0.907 | 0.810 | 0.410 | 0.847 | 0.782 | 38.5 | 27.6 | **0.7891** |
+
+### Workshop switchyard (frozen probe wins out of 720; 12 seeds per cohort)
+
+| Preset | A after A | B after B | A after B | A return | Training wins A / B / A return (of 36,864 / 36,864 / 9,216) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Random | 22 | 18 | 17 | 18 | 845 / 791 / 217 |
+| `integrated_default` (pre-#37) | 0 | 0 | 0 | 0 | 3 / 0 / 0 |
+| `vte_referee` (TD off) | 0 | 0 | 0 | 0 | 19 / 7 / 1 |
+| `td_brake_no_vte` | 720 | 508 | 302 | 595 | 23,141 / 18,577 / 6,548 |
+| `vte_referee_td` | **720** | **548** | **348** | 592 | 22,332 / 18,589 / 6,895 |
+
+By cohort (each out of 360):
+
+| Preset | Original | Fresh |
+| --- | --- | --- |
+| `td_brake_no_vte` | 360 / 269 / 131 / 316 | 360 / 239 / 171 / 279 |
+| `vte_referee_td` | 360 / 278 / 169 / 314 | 360 / 270 / 179 / 278 |
+
+Phase B collapsed (B after B = 0) on 5 of 24 seeds for `vte_referee_td` and
+7 of 24 for `td_brake_no_vte`.
+
+### Interpretation
+
+**TD is the main effect.**
+- **Workshop:** frozen A after A goes from 0 to 720/720 with either TD arm,
+  and 22/720 for random.
+- **Tournament:** TD lifts doors adaptation (0.561 → 0.847), both foraging
+  tasks and sequence speed. It lowers signaling revision (0.974 → 0.782).
+- **Dungeon:** the tournament's dungeon task already enables TD for every
+  candidate, so dungeon scores do not depend on the preset's `reward_td`.
+
+**Lookahead.** The covert VTE lookahead is inert in every non-dungeon
+tournament task: `td_brake_no_vte` and `vte_referee_td` are identical there.
+Its whole tournament contribution is dungeon retention (Red after Blue
+0.182 → 0.410), which is why the ablation's geometric mean drops to 0.713.
+In the workshop, lookahead adds modestly to phase-B and A-after-B transfer
+(+40 and +46 of 720) and makes phase-B collapse less frequent, with equal
+acquisition.
+
+**Replication.** `vte_referee_td` was nearly unchanged on the fresh cohort
+(0.7867 vs 0.7898). By contrast, `vte_referee` without TD fell to 0.608
+because its doors score collapsed on these seeds. The #30 original-cohort
+0.7834 therefore overstated `vte_referee`'s out-of-sample reliability.
+
+**What is neural.** TD bootstrapping is the brain's own critic: its
+reward-prediction error drives the actor. No environment shaping or task
+knowledge is added. The VTE sweep remains engineered orchestration over
+learned synapses, as documented in #30.
+
+### Promotion
+
+**Rule met.** Pooled `vte_referee_td` scores 0.7891, above `vte_referee` at
+0.7188 and `td_brake_no_vte` at 0.7126, and also wins each cohort separately.
+Workshop A after A is 720/720, at least 330/360 per cohort.
+
+**Changes made.**
+- `reward_td = true` and `td_discount = 1.0` were added to
+  `configs/vte_referee.toml` and `configs/integrated_default.toml`.
+- `configs/integrated_previous.toml` is untouched.
+- The implicit Python constructor fallback (`resolve_options`) still leaves
+  `reward_td = False`. Changing it would silently alter every historical
+  runner and regression fixture. The constructor default therefore equals
+  `vte_referee` with `reward_td = false`, which a test now pins.
+- The preset tests (`config_presets.rs`, `test_rust_engine.py`) were updated.
+- The #36 golden-hash test pins `reward_td = false` to reproduce the
+  pre-promotion presets. It also confirms that the promoted `vte_referee`
+  equals the previously captured `vte_referee + reward_td` trajectory.
+
+**Untested combination.** `integrated_default` plus TD was not an arm of the
+promotion rule, so it was checked after promotion on all 24 seeds:
+- **Tournament:** geometric mean 0.6220, up from 0.5543. Its dungeon
+  retention stays at 0.025, its worst metric, because the dungeon harness
+  already used TD.
+- **Workshop:** A after A 697, B after B 303, A after B 15, A return 362
+  (of 720), up from 0/720 on every measure.
+
+It improves on its predecessor but remains far below `vte_referee` on
+retention and transfer.
+
+**Validation.** `cargo test` passes 118 tests and the Python suite passes 281.
+
+**Limitations.**
+- Phase B still collapses on about 20–30% of seeds.
+- A after B (forward transfer back to the old contract after B training)
+  stays below half.
+- Signaling revision regresses under TD. That was not investigated here.
+
+**Artifacts:**
+- [original tournament](exp37_orig_tournament.jsonl)
+- [fresh tournament](exp37_fresh_tournament.jsonl)
+- [pooled summaries](exp37_pooled_tournament.jsonl)
+- [original workshop](exp37_orig_workshop.jsonl)
+- [fresh workshop](exp37_fresh_workshop.jsonl)
+- [post-promotion integrated_default tournament](exp37_promoted_integrated_tournament.jsonl)
+- [post-promotion integrated_default workshop](exp37_promoted_integrated_workshop.jsonl)

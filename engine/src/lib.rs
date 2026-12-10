@@ -79,7 +79,7 @@ mod python {
             td_discount, novelty_gain, novelty_value, frustration_gain, frustration_decay,
             frustration_mode, learned_memory_release, memory_keep_refresh, memory_release_scope,
             local_gate_noise, vte_lookahead, vte_max_depth, vte_value_gain, vte_change_gain, forward_model_rate,
-            vte_habit_attenuation,
+            vte_habit_attenuation, subgoal_dopamine_gain,
         )
     }
 
@@ -230,6 +230,8 @@ mod python {
             out.set_item("volatility", reward.map_or(0.0, |r| r.volatility()))?;
             out.set_item("td_updates", reward.map_or(0, |r| r.td_updates))?;
             out.set_item("critic_updates", reward.map_or(0, |r| r.critic_updates))?;
+            out.set_item("subgoal_pulses_fired", b.subgoal_pulses_fired)?;
+            out.set_item("subgoal_reward_total", b.subgoal_reward_total)?;
             Ok(out)
         }
 

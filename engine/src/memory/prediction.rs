@@ -42,12 +42,20 @@ pub struct ForwardModel {
     pub updates: i64,
     /// Learned transitions per (pre-action feature cell, efference cell) conjunction.
     pub visits: BTreeMap<(Id, Id), u32>,
+    /// Learned forward transitions in which each feature cell was actually observed next.
+    pub observed: BTreeMap<Id, u32>,
 }
 
 impl ForwardModel {
     /// Predictability of a feature cell, from its own prediction-error history.
     pub fn precision(&self, feature: Id) -> f64 {
         1.0 / (1.0 + 8.0 * self.error_var.get(&feature).copied().unwrap_or(INITIAL_ERROR_VAR))
+    }
+
+    /// Precision of a feature cell once it has followed at least `min_observed` learned
+    /// transitions; zero before then, so first-seen features are not yet predictable.
+    pub fn experienced_precision(&self, feature: Id, min_observed: u32) -> f64 {
+        if self.observed.get(&feature).copied().unwrap_or(0) < min_observed { 0.0 } else { self.precision(feature) }
     }
 
     /// Summed conjunctive drive onto each next feature cell, bounded to [0, 1]. When none
@@ -85,6 +93,10 @@ impl ForwardModel {
     /// efference copy's marginal prediction; updates each target's error variance.
     fn learn(&mut self, features: &[Id], efference: Id, actual: &BTreeSet<Id>) {
         let rate = self.rate;
+        for &target in actual {
+            let count = self.observed.entry(target).or_insert(0);
+            *count = count.saturating_add(1);
+        }
         let marginal = self.marginal.get(&efference).cloned().unwrap_or_default();
         if !features.is_empty() {
             let predicted = self.predict(features, efference);

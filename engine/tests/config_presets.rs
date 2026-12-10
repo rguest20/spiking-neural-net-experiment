@@ -53,6 +53,19 @@ fn every_preset_matches_its_reference_config() {
     referee.failed_action_decay = 0.985;
     referee.failed_action_clear_on_reward = true;
     referee.cue_triggered_replay = false;
+    // #37 promoted TD bootstrapping into vte_referee and integrated_default.
+    let mut integrated_td = dungeon.clone();
+    integrated_td.reward_td = true;
+    integrated_td.td_discount = 1.0;
+    let mut referee_td = referee.clone();
+    referee_td.reward_td = true;
+    referee_td.td_discount = 1.0;
+    let mut td_no_vte = referee_td.clone();
+    td_no_vte.vte_lookahead = false;
+    td_no_vte.vte_habit_attenuation = 0.0;
+    let mut subgoal = referee.clone();
+    subgoal.reward_td = true;
+    subgoal.subgoal_dopamine_gain = 0.35;
     let mut cue_replay = referee.clone();
     cue_replay.cue_triggered_replay = true;
 
@@ -67,8 +80,11 @@ fn every_preset_matches_its_reference_config() {
         ("baseline.toml", baseline),
         ("integrated_previous.toml", integrated),
         // The tournament winner (bio64_brake_jitter) is the promoted default.
-        ("integrated_default.toml", dungeon.clone()),
-        ("vte_referee.toml", referee),
+        ("integrated_default.toml", integrated_td),
+        ("vte_referee.toml", referee_td.clone()),
+        ("subgoal_referee.toml", subgoal),
+        ("vte_referee_td.toml", referee_td),
+        ("td_brake_no_vte.toml", td_no_vte),
         ("cue_replay.toml", cue_replay),
         ("theta_sweep_decay90.toml", theta_decay90),
         ("decay985_depth1.toml", decay985_depth1),

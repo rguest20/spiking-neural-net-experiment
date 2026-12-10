@@ -82,6 +82,9 @@ pub struct Config {
     pub vte_habit_attenuation: f64,
     /// Delta-rule rate of conjunctive forward synapses ((feature, efference) -> next feature).
     pub forward_model_rate: f64,
+    /// Actor-only phasic dopamine for newly appeared, forward-predictable and rarely
+    /// experienced sensory relays after the brain's own action. Zero disables it.
+    pub subgoal_dopamine_gain: f64,
 }
 
 impl Default for Config {
@@ -152,6 +155,7 @@ impl Default for Config {
             vte_change_gain: 0.0,
             vte_habit_attenuation: 0.0,
             forward_model_rate: 0.15,
+            subgoal_dopamine_gain: 0.0,
         }
     }
 }
@@ -395,6 +399,15 @@ impl Config {
         }
         if self.vte_lookahead && !(self.associative && reward && self.systems.iter().any(|s| s == "prediction")) {
             return err("VTE lookahead requires associative recurrence and the reward and prediction systems");
+        }
+        nonnegative("subgoal_dopamine_gain", self.subgoal_dopamine_gain)?;
+        if self.subgoal_dopamine_gain > 0.0 {
+            if !(reward && self.systems.iter().any(|s| s == "prediction") && self.reward_td) {
+                return err("subgoal dopamine requires the reward and prediction systems and temporal-difference learning");
+            }
+            if !self.vte_lookahead {
+                return err("subgoal dopamine reads forward-model precision, which requires VTE lookahead");
+            }
         }
         Ok(())
     }

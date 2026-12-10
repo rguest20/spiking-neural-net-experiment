@@ -11,6 +11,7 @@ impl Brain {
 
     /// Discard credit for an interrupted experience without inventing an outcome.
     pub fn cancel_pending_credit(&mut self) {
+        self.pending_subgoal_reward = 0.0;
         self.eligibility.clear();
         if let Some(system) = self.lattice.reward.as_mut() {
             system.cancel_credit();
@@ -22,6 +23,7 @@ impl Brain {
     }
 
     pub fn reset_activity(&mut self) {
+        self.pending_subgoal_reward = 0.0;
         self.lattice.reset_activity();
         self.clear_failure_observation();
         self.clear_forward_pending();
@@ -34,6 +36,7 @@ impl Brain {
     }
 
     pub fn start_episode(&mut self) {
+        self.pending_subgoal_reward = 0.0;
         self.clear_failure_observation();
         self.clear_forward_pending();
         if self.failed_action_enabled() {
@@ -48,6 +51,7 @@ impl Brain {
     }
 
     pub fn ablate_context(&mut self) {
+        self.pending_subgoal_reward = 0.0;
         self.decision_drive.clear();
         self.clear_failure_observation();
         self.reset_action_recency();

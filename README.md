@@ -98,6 +98,17 @@ orchestration over learned synapses. Other presets keep depth one and the
 legacy reward-reset behavior; `vte_max_depth` accepts integers 1 through 12.
 Episode starts already clear failure brakes; the new reward-reset option
 clears all transient brakes on positive feedback without resetting neural activity.
+Since experiment #37, the named `vte_referee` and `integrated_default` presets also set
+`reward_td = true` (`td_discount = 1.0`); the implicit Python constructor fallback still
+leaves TD off, so historical runners are unchanged. `integrated_previous` is untouched
+(see [EXPERIMENTS.md](EXPERIMENTS.md#37-promoting-td-bootstrapping-into-the-referee-preset)).
+`vte_referee_td` (now identical to `vte_referee`) and the lookahead ablation
+`td_brake_no_vte` are kept so #37 can be reproduced by name.
+`subgoal_referee` is `vte_referee` plus `reward_td = true` and an opt-in, actor-only
+`subgoal_dopamine_gain = 0.35` pulse for newly appeared, forward-predictable, rarely seen
+relays after the brain's own action. It is experimental and not promoted: a matched
+TD-only control scored better (see
+[EXPERIMENTS.md](EXPERIMENTS.md#36-endogenous-controllable-subgoal-dopamine)).
 `--config` accepts several presets, which run as separate conditions.
 `experiments.sensorimotor_detour` also accepts `--config`, `--conditions` and
 `--override`; without them it runs the legacy aversive baseline/recurrent pair.

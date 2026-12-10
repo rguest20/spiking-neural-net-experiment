@@ -3,12 +3,43 @@
 
 use super::*;
 
+const SUBGOAL_MIN_OBSERVED: u32 = 2;
+const SUBGOAL_MIN_PRECISION: f64 = 0.70;
+const SUBGOAL_MAX_PULSE: f64 = 0.50;
+
 impl Brain {
     /// A fixed, isolated coincidence monitor; allocating it consumes no random draws.
     pub(super) fn allocate_conflict_cell(&mut self, menu: usize) -> Result<()> {
         let cell = Node::new((-14, menu as i32), Kind::Conflict, vec![]);
         self.conflict_cells.push(self.lattice.add_node(cell)?);
         Ok(())
+    }
+
+    /// Controllable-subgoal salience of the observation that followed the brain's own action.
+    ///
+    /// Each newly appeared, non-bias sensory relay is scored by its forward-model precision
+    /// (zero until it has followed `SUBGOAL_MIN_OBSERVED` learned transitions, and ignored below
+    /// `SUBGOAL_MIN_PRECISION`) times its rarity `1 / (1 + exposures / 8)`. The pulse is the gain
+    /// times the strongest salience, capped. Only local precision and habituation are read.
+    pub(super) fn controllable_subgoal_pulse(&self) -> f64 {
+        let Some(prediction) = self.lattice.prediction.as_ref() else { return 0.0 };
+        let Some(model) = prediction.forward.as_ref() else { return 0.0 };
+        let bias = self.shared_index.get(&[][..]).map(|id| &self.receptor_copies[id]);
+        let mut strongest = 0.0;
+        for &sensor in &self.current_receptors {
+            if self.previous_receptors.binary_search(&sensor).is_ok() || bias.is_some_and(|copies| copies.contains(&sensor)) {
+                continue;
+            }
+            let Some(relay) = self.lattice.id((-1, self.lattice.pos(sensor).1)) else { continue };
+            let Some(feature) = prediction.feature_node(relay) else { continue };
+            let precision = model.experienced_precision(feature, SUBGOAL_MIN_OBSERVED);
+            if precision < SUBGOAL_MIN_PRECISION {
+                continue;
+            }
+            let rarity = 1.0 / (1.0 + self.exposures.get(&relay).copied().unwrap_or(0) as f64 / 8.0);
+            strongest = pmax(strongest, precision * rarity);
+        }
+        pmin(self.subgoal_dopamine_gain * strongest, SUBGOAL_MAX_PULSE)
     }
 
     // ----- sensory channels ------------------------------------------------

@@ -2,6 +2,7 @@
 # (bio64_brake_jitter, EXPERIMENTS.md). biological_64 plus the synaptic
 # failed-action brake and failure jitter; identical to dungeon_brake_3_5.
 # The previous default is integrated_previous.
+# Experiment #37 promoted temporal-difference bootstrapping into this preset.
 associative = true
 systems = ["short-term", "reward", "replay", "prediction"]
 predictive_associations = true
@@ -24,3 +25,6 @@ event_uncertainty = true
 failed_action_brake = 3.5
 failed_action_decay = 0.90
 failure_jitter_gain = 0.35
+
+reward_td = true
+td_discount = 1.0

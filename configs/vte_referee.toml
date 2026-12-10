@@ -2,6 +2,7 @@
 # reliability-gated referee (vte_habit_attenuation). Covert scores act only when the
 # forward model is reliable and the habit is uncertain (pause or conflict spike).
 # Adaptive read-only sweeps stop on low precision, stalls or valued landmarks.
+# Experiment #37 promoted temporal-difference bootstrapping (24-seed rule met).
 associative = true
 systems = ["short-term", "reward", "replay", "prediction"]
 predictive_associations = true
@@ -32,3 +33,6 @@ vte_value_gain = 1.0
 vte_change_gain = 0.5
 forward_model_rate = 0.15
 vte_habit_attenuation = 0.70
+
+reward_td = true
+td_discount = 1.0

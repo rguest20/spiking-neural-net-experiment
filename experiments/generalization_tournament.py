@@ -47,6 +47,8 @@ CANDIDATES = {
     "bio64_vte_brake_arbiter": ("vte_brake", {"vte_habit_attenuation": 0.65}),
     # Referee ablation: same lookahead and gains, raw (unarbitrated) VTE bias.
     "vte_referee_off": ("vte_referee", {"vte_habit_attenuation": 0.0}),
+    # Subgoal-dopamine ablation: identical TD referee with the endogenous pulse silenced.
+    "subgoal_referee_off": ("subgoal_referee", {"subgoal_dopamine_gain": 0.0}),
 }
 STAGES = {
     "screen": {"seeds": (17, 29, 47, 59, 61, 67), "stability_trials": 2048, "dungeon_episodes": 1024},

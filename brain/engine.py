@@ -48,7 +48,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     failed_action_brake=None, failed_action_decay=None, failed_action_clear_on_reward=_UNSET,
                     failure_jitter_gain=None,
                     vte_lookahead=_UNSET, vte_max_depth=_UNSET, vte_value_gain=_UNSET, vte_change_gain=_UNSET,
-                    forward_model_rate=0.15, vte_habit_attenuation=_UNSET,
+                    forward_model_rate=0.15, vte_habit_attenuation=_UNSET, subgoal_dopamine_gain=0.0,
                     cue_triggered_replay=False, cue_replay_ticks=4, cue_replay_cooldown=16,
                     cue_replay_stabilization=0.002,
                     readout_decay=None, predictive_associations=True, inhibitory_readout=None,
@@ -199,6 +199,12 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("vte_habit_attenuation requires VTE lookahead")
     if vte_lookahead and not {"reward", "prediction"} <= set(systems):
         raise ValueError("VTE lookahead requires the reward and prediction systems")
+    if not _real(subgoal_dopamine_gain) or subgoal_dopamine_gain < 0:
+        raise ValueError("subgoal_dopamine_gain must be finite and nonnegative")
+    if subgoal_dopamine_gain > 0 and not ({"reward", "prediction"} <= set(systems) and reward_td is True):
+        raise ValueError("subgoal dopamine requires the reward and prediction systems and temporal-difference learning")
+    if subgoal_dopamine_gain > 0 and not vte_lookahead:
+        raise ValueError("subgoal dopamine reads forward-model precision, which requires VTE lookahead")
     if not isinstance(event_uncertainty, bool):
         raise ValueError("event_uncertainty must be a boolean")
     if not isinstance(synaptic_asymmetry, bool):
@@ -326,6 +332,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "vte_max_depth": vte_max_depth,
         "vte_change_gain": float(vte_change_gain), "forward_model_rate": float(forward_model_rate),
         "vte_habit_attenuation": float(vte_habit_attenuation),
+        "subgoal_dopamine_gain": float(subgoal_dopamine_gain),
         "cue_triggered_replay": cue_triggered_replay,
         "cue_replay_ticks": cue_replay_ticks,
         "cue_replay_cooldown": cue_replay_cooldown,

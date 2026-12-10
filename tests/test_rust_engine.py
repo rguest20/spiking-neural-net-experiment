@@ -148,15 +148,21 @@ class RustEngineTest(unittest.TestCase):
         cases = {
             "baseline": {"systems": ("reward",), **PREVIOUS_DEFAULTS},
             "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},
-            "integrated_default": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"]},
+            "integrated_default": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"],
+                                   "reward_td": True, "td_discount": 1.0},
             "vte_referee": {**INTEGRATED_DEFAULT, "vte_lookahead": True, "vte_value_gain": 1.0,
                             "vte_change_gain": 0.5, "forward_model_rate": 0.15, "vte_habit_attenuation": 0.7,
-                            "vte_max_depth": 6, "failed_action_decay": 0.985, "failed_action_clear_on_reward": True},
+                            "vte_max_depth": 6, "failed_action_decay": 0.985, "failed_action_clear_on_reward": True,
+                            "reward_td": True, "td_discount": 1.0},
             "cue_replay": {**INTEGRATED_DEFAULT, "vte_lookahead": True, "vte_value_gain": 1.0,
                            "vte_change_gain": 0.5, "forward_model_rate": 0.15, "vte_habit_attenuation": 0.7,
                            "vte_max_depth": 6, "failed_action_decay": 0.985,
                            "failed_action_clear_on_reward": True, "cue_triggered_replay": True,
                            "cue_replay_ticks": 4, "cue_replay_cooldown": 16, "cue_replay_stabilization": 0.002},
+            "subgoal_referee": {**INTEGRATED_DEFAULT, "reward_td": True, "subgoal_dopamine_gain": 0.35},
+            "vte_referee_td": {**INTEGRATED_DEFAULT, "reward_td": True, "td_discount": 1.0},
+            "td_brake_no_vte": {**INTEGRATED_DEFAULT, "reward_td": True, "td_discount": 1.0,
+                                "vte_lookahead": False, "vte_habit_attenuation": 0.0},
             "biological_64": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["full-biological-64"]},
             "dungeon_brake_3_5": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"]},
             "vte_lookahead": {"systems": FULL, **STABILITY_PREVIOUS, **CONDITIONS["full-biological-64"],
@@ -176,14 +182,19 @@ class RustEngineTest(unittest.TestCase):
 
     def test_reward_enabled_brains_default_to_the_vte_referee_options(self):
         promoted = RustSpikingBrain(MENUS, 29, associative=True, systems=FULL).config_toml()
-        self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **load_config("vte_referee")).config_toml())
+        # #37 promoted TD into the named vte_referee preset only; the implicit constructor
+        # fallback keeps reward_td off so historical runners are unchanged.
+        self.assertEqual(promoted, RustSpikingBrain(
+            MENUS, 29, **load_config("vte_referee", {"reward_td": False})).config_toml())
+        self.assertTrue(tomllib.loads(
+            RustSpikingBrain(MENUS, 29, **load_config("vte_referee")).config_toml())["reward_td"])
         self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **INTEGRATED_DEFAULT).config_toml())
         self.assertEqual(INTEGRATED_OPTIONS["failed_action_brake"], 3.5)
         # The named integrated preset is frozen and remains suitable as a comparison arm.
         integrated = RustSpikingBrain(MENUS, 29, **load_config("integrated_default")).config_toml()
         integrated_expected = RustSpikingBrain(
             MENUS, 29, systems=FULL,
-            **{**STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"]}
+            **{**STABILITY_PREVIOUS, **CONDITIONS["d2-nogo-brake-3.5"]}, reward_td=True, td_discount=1.0
         ).config_toml()
         self.assertEqual(integrated, integrated_expected)
         previous = RustSpikingBrain(MENUS, 29, associative=True, systems=FULL, **INTEGRATED_PREVIOUS_OPTIONS)

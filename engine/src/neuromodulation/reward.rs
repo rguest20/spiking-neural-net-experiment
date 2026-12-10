@@ -823,12 +823,14 @@ impl RewardSystem {
         error
     }
 
-    pub fn bootstrap(&mut self, lattice: &mut Lattice, tick: i64, sources: &[Id], intrinsic: f64, intrinsic_value: bool, decision_edges: &[Edge]) -> Result<i64> {
+    /// `actor_intrinsic` enters the TD error that teaches the actor but never the critic's target.
+    pub fn bootstrap(&mut self, lattice: &mut Lattice, tick: i64, sources: &[Id], intrinsic: f64, intrinsic_value: bool,
+                     actor_intrinsic: f64, decision_edges: &[Edge]) -> Result<i64> {
         self.last_compared = false;
         if !self.td || !self.learning {
             return Ok(0);
         }
-        if !intrinsic.is_finite() {
+        if !intrinsic.is_finite() || !actor_intrinsic.is_finite() {
             return err("intrinsic reward must be finite");
         }
         let pred = self.value_of(lattice, sources);
@@ -837,7 +839,7 @@ impl RewardSystem {
         if let Some(previous) = self.td_value {
             let target = self.td_discount * value;
             let outcome = std::mem::take(&mut self.td_pending);
-            self.last_td_error = intrinsic + outcome + target - previous;
+            self.last_td_error = intrinsic + actor_intrinsic + outcome + target - previous;
             self.last_compared = true;
             if self.uncertainty_pause && !self.event_uncertainty {
                 self.observe_prediction_error(self.last_td_error);

@@ -38,8 +38,18 @@ impl Brain {
         if !continuous {
             self.lattice.reset_activity();
         }
+        let acted = self.last_chosen_motor.is_some();
+        let subgoal = self.subgoal_dopamine_gain > 0.0;
         if self.failed_action_enabled() {
             self.observe_sensory_stall(&stimulus);
+        } else if subgoal {
+            self.track_receptors(&stimulus);
+            self.last_chosen_motor = None;
+        }
+        // Read before this transition trains the forward model: the milestone must
+        // already have been predictable from earlier experience.
+        if subgoal && learn && acted {
+            self.pending_subgoal_reward = self.controllable_subgoal_pulse();
         }
         if self.vte_lookahead && !stimulus.is_empty() {
             let features = self.observed_features(&stimulus);
@@ -231,8 +241,14 @@ impl Brain {
         let clock = self.lattice.context_clock;
         let spikes = self.lattice.spikes.clone();
         let edges = self.decision_edges.clone();
+        // Subgoal dopamine teaches the actor only; the critic keeps tracking external outcomes.
+        let subgoal = std::mem::take(&mut self.pending_subgoal_reward);
         let mut system = self.lattice.reward.take().unwrap();
-        let result = system.bootstrap(&mut self.lattice, clock, &spikes, intrinsic, self.novelty_value, &edges);
+        let result = system.bootstrap(&mut self.lattice, clock, &spikes, intrinsic, self.novelty_value, subgoal, &edges);
+        if subgoal > 0.0 && system.last_compared {
+            self.subgoal_pulses_fired += 1;
+            self.subgoal_reward_total += subgoal;
+        }
         let shortfall = system.last_shortfall;
         let compared = system.last_compared;
         let td_error = system.last_td_error;
@@ -297,6 +313,8 @@ impl Brain {
         if self.failed_action_enabled() {
             self.last_chosen_motor = action.map(|index| motors[index]);
             self.last_outcome_motor = self.last_chosen_motor;
+        } else if self.subgoal_dopamine_gain > 0.0 {
+            self.last_chosen_motor = action.map(|index| motors[index]);
         }
         if learn && self.frustration_gain != 0.0 {
             match action {
@@ -328,12 +346,17 @@ impl Brain {
         self.failed_action_brake > 0.0 || self.failure_jitter_gain > 0.0
     }
 
-    pub(super) fn observe_sensory_stall(&mut self, stimulus: &[Id]) {
+    /// Keep the previous and current observed receptor sets, sorted and deduplicated.
+    pub(super) fn track_receptors(&mut self, stimulus: &[Id]) {
         std::mem::swap(&mut self.previous_receptors, &mut self.current_receptors);
         self.current_receptors.clear();
         self.current_receptors.extend_from_slice(stimulus);
         self.current_receptors.sort_unstable();
         self.current_receptors.dedup();
+    }
+
+    pub(super) fn observe_sensory_stall(&mut self, stimulus: &[Id]) {
+        self.track_receptors(stimulus);
 
         self.last_sensory_stall = false;
         self.last_sensory_overlap = None;

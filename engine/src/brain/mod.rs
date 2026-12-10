@@ -126,6 +126,12 @@ pub struct Brain {
     pub last_vte: Vec<(f64, f64, f64)>,
     /// Per-motor (attempted depth, peak-value depth, final precision, stop reason).
     pub last_vte_sweeps: Vec<(usize, usize, f64, String)>,
+    pub subgoal_dopamine_gain: f64,
+    /// Actor-only subgoal pulse computed on the last observation, consumed by the next bootstrap.
+    pub pending_subgoal_reward: f64,
+    /// Subgoal pulses that entered a TD comparison, and their summed size.
+    pub subgoal_pulses_fired: i64,
+    pub subgoal_reward_total: f64,
     pub inhibitory_readout: bool,
     pub bias_credit: bool,
     pub surprise_exploration: f64,
@@ -322,6 +328,10 @@ impl Brain {
             last_arbiter_drives: Vec::new(),
             last_vte: Vec::new(),
             last_vte_sweeps: Vec::new(),
+            subgoal_dopamine_gain: config.subgoal_dopamine_gain,
+            pending_subgoal_reward: 0.0,
+            subgoal_pulses_fired: 0,
+            subgoal_reward_total: 0.0,
             inhibitory_readout: config.inhibitory_readout,
             bias_credit: config.bias_credit,
             surprise_exploration: config.surprise_exploration,

@@ -616,18 +616,18 @@ fn td_bootstrap_chains_values_and_outcomes_close_the_chain() {
     link_mut(&mut lattice, PEER, POSITIVE).weight = 0.6;
     step(&mut lattice, &mut system, &[SOURCE], &[], true);
     let tick = lattice.context_clock;
-    system.bootstrap(&mut lattice, tick, &[SOURCE], 0.0, true, &[]).unwrap();
+    system.bootstrap(&mut lattice, tick, &[SOURCE], 0.0, true, 0.0, &[]).unwrap();
     assert_eq!(system.td_value, Some(0.0));
     step(&mut lattice, &mut system, &[], &[(MOTOR, 2.0), (OTHER_MOTOR, -2.0), (PEER, -2.0)], true);
     let before = weight(&lattice, SOURCE, MOTOR);
     let tick = lattice.context_clock;
-    system.bootstrap(&mut lattice, tick, &[PEER], 0.0, true, &[]).unwrap();
+    system.bootstrap(&mut lattice, tick, &[PEER], 0.0, true, 0.0, &[]).unwrap();
     assert_almost_equal(system.last_td_error, 0.6);
     assert!(weight(&lattice, SOURCE, MOTOR) > before);
     feedback(&mut lattice, &mut system, 0.0);
     assert_almost_equal(system.last_prediction_error, -0.6);
     assert_eq!(system.td_value, None);
-    system.bootstrap(&mut lattice, tick, &[PEER], 0.3, true, &[]).unwrap();
+    system.bootstrap(&mut lattice, tick, &[PEER], 0.3, true, 0.0, &[]).unwrap();
     assert_eq!(system.td_updates, 1);
     system.reset_activity(&mut lattice);
     assert_eq!(system.td_value, None);
@@ -643,9 +643,9 @@ fn frustration_suppresses_contacts_that_fall_short_of_their_expectation() {
         circuit(RewardOptions { td: true, frustration_gain: 1.0, frustration_decay: 0.5, ..options() });
     let edge = (SOURCE, MOTOR);
     idle(&mut lattice, &mut system);
-    system.bootstrap(&mut lattice, 0, &[], 0.0, false, &[]).unwrap();
+    system.bootstrap(&mut lattice, 0, &[], 0.0, false, 0.0, &[]).unwrap();
     let frustrate = |lattice: &mut Lattice, system: &mut RewardSystem, error: f64, tick: i64| {
-        system.bootstrap(lattice, tick, &[], error, false, &[edge]).unwrap();
+        system.bootstrap(lattice, tick, &[], error, false, 0.0, &[edge]).unwrap();
         assert_eq!(system.last_td_error, error);
         system.last_shortfall
     };

@@ -1,190 +1,205 @@
-#### Promoted default and the reliability-gated VTE referee
+## 30. Precision-gated adaptive theta sweep and longer-lived failure brakes
 
-**Default promotion.** `configs/integrated_default.toml` now holds the
-tournament winner `bio64_brake_jitter`. That is `biological_64` with
-`failed_action_brake = 3.5`, `failed_action_decay = 0.90` and
-`failure_jitter_gain = 0.35`, the same content as `dungeon_brake_3_5.toml`.
-The previous preset is kept as `configs/integrated_previous.toml`.
+Implemented on `experiment/adaptive-theta-sweep`, based on merged checkpoint
+`f341205` (#27's top-two referee). This experiment tests whether learned
+multi-transition predictions can expose a valuable destination beyond an
+unvalued immediate transition, together with slower transient failure braking.
+The combined treatment improves dungeon recovery substantially, but regresses
+five of the six non-dungeon metrics. It is an experimental tradeoff, not a
+uniform replacement for the previous checkpoint.
 
-The promotion is at preset level only:
-- `brain.options.INTEGRATED_OPTIONS` and `PREVIOUS_DEFAULTS` are unchanged.
-- `brain.engine.resolve_options` applies those dictionaries as implicit
-  fallbacks to every reward-enabled brain, including `associative=False`
-  brains, where context-gated plasticity is invalid. Changing them would
-  silently alter every historical runner and the regression fixtures.
-- The new constant `brain.options.INTEGRATED_DEFAULT` documents the promoted
-  preset. Runners opt in through `--config integrated_default`.
-- `knowledge_stability --conditions full` now aliases `integrated_previous`,
-  so it is unchanged.
+### Implementation and controls
 
-**Referee mechanism.** This replaces the attenuation arbiter, a negative
-result described above. `vte_habit_attenuation` keeps its name, its [0, 1]
-range and its requirement for `vte_lookahead`, but its meaning changes:
+`vte_max_depth` defaults to one and validates `1..=12`; the referee preset uses
+six. Each first motor retains its quadratic brake-discounted immediate Δs.
+Continuations use predicted feature activation >= 0.45, greedily maximising
+`V + 0.25 * Δs` over the same menu. Predicted-mass-weighted precision below
+0.60 or change below 0.12 stops expansion before backing up that continuation.
+The score uses the peak value discounted by `0.95^(k - 1)`, plus the unchanged
+first-action change term. Value >= 0.35 stops at a landmark. First-step stalls
+retain their immediate predicted value as specified; depth one bypasses these
+new cutoffs and reproduces the previous arithmetic. The first step also stops
+expansion when its precision is low or it already reaches a landmark.
 
-- **Forward reliability:** For each candidate efference copy, reliability
-  is experience × precision.
-  - Experience is the mean of n/(n + 8) over the current features' visit
-    counts n for that (feature, efference) pair.
-  - Precision is the ŷ-weighted mean predictability precision of the
-    conjunctive prediction.
-  - The motor-only marginal fallback never counts.
-  - The motors' mean gives `forward_reliability`. An untrained model, or a
-    task without post-action observations (Signaling, non-felt foraging),
-    gives 0.
-- **Habit uncertainty:** 1 while the uncertainty pause is set, or while any
-  active contact onto a candidate motor carries a failure brake; otherwise 0.
-  Raw outcome shortfall no longer triggers it.
-- **Arbitration weight:** α = clamp(a × reliability × uncertainty, 0, 1).
-- **Arbitration:** When α > 0, a zero-sum current is injected:
+The rollout reads learned forward/critic synapses and local state without
+spiking, changing weights, advancing time, or consuming decision randomness.
+The top-two conflict cell and stable-write-pause override are unchanged.
+Diagnostics expose attempted depth (including a rejected final step), peak-value
+depth, final precision and stop reason. Existing `vte[action].value` now records
+the backed-up best value, not just immediate value.
 
-  ```text
-  referee_i = α·spread·(vte_i − mean vte) − α·(habit_i − mean habit)
-  ```
+The referee preset changes brake decay from 0.90 to 0.985 and enables the new
+`failed_action_clear_on_reward` option. Its default is false, preserving legacy
+positive-feedback handling. Existing `start_episode()` already clears failure
+brakes; positive observed reward now clears all tracked brakes when opted in.
+Neither operation clears associative neural context. Slower decay does not
+make a brake permanent: after 96 ticks, 0.985 decay retains about 23% of a
+trace, and only active braked contacts suppress a given readout. It therefore
+does not guarantee that unlock remains suppressed throughout every episode.
 
-  - `habit` is the unbraked habitual readout.
-  - `spread = max(max habit − min habit, 0.12)`.
-  - `vte_i` is the covert score `value_gain·V(ŝ′) + change_gain·Δs`.
-  - Habit contrast is compressed by (1 − α) around its mean, and a VTE
-    preference scaled to the habit range is added.
-  - Mean drive is unchanged. The raw VTE bias is not also applied, and the
-    synaptic brake still acts afterwards.
-- **Inactive behaviour:** When α = 0, behaviour is bit-identical to the
-  brake + jitter brain.
+### Twelve-seed confirmation
 
-The reliability, uncertainty and α are computed from internal signals.
-However, the combination rule is a fixed arbitration formula in code, not a
-learned prefrontal or striatal circuit.
+Fresh run: 168 tasks, two presets, twelve seeds, 1,024 dungeon episodes per
+phase and 8,192 sequential-skill trials. The completed raw task records were
+checked against every per-seed metric and aggregate summary. All 84 default
+raw tasks exactly match the saved #27 confirmation. Seed 29/101 diagnostic
+panels match their corresponding fresh tournament dungeon records.
 
-The preset is `configs/vte_referee.toml`: `integrated_default` plus
-`vte_lookahead = true`, value gain 1.0, change gain 0.5,
-`forward_model_rate = 0.15` and attenuation 0.70.
+The #27 column is the saved confirmation, not a fresh third tournament arm.
+Acquisition and recovery counts each have 360 frozen panel trials. Remaining
+rows show the tournament's raw means, except explicitly normalised summaries.
 
-The tournament grid entry `bio64_vte_brake_arbiter` now runs with the
-referee semantics. It no longer reproduces the table above.
+| Metric | Integrated default | #27 one-step referee | Adaptive sweep + brakes |
+| --- | ---: | ---: | ---: |
+| Red after Red | 340/360 | 289/360 | **341/360** |
+| Blue after Blue | 239/360 | 254/360 | **254/360** |
+| Red after Blue | 10/360 | 64/360 | **162/360** |
+| Sequential second-skill speed | 0.938477 | 0.938477 | 0.807129 |
+| Sequential first-skill retention | 0.984863 | 0.984863 | 0.907389 |
+| Doors adaptation | 0.717014 | 0.717014 | 0.717014 |
+| Signaling adaptation | 0.999349 | 0.999349 | 0.983073 |
+| Foraging net | 38.3333 | 38.3333 | 28.3333 |
+| Cued foraging net | 50.3333 | 50.3333 | 17.5000 |
+| Mean normalised | 0.766508 | 0.797758 | 0.794427 |
+| Geometric mean normalised | 0.608097 | 0.760783 | **0.783415** |
+| Minimum normalised | 0.055556 | 0.355556 | **0.575733** |
 
-**Tests.** Four Rust tests in `engine/tests/vte_lookahead.rs` cover the
-referee:
-- **Mean preservation:** Mean drive is preserved exactly, and spread is
-  exactly (1 − α) × the original with the VTE gains set to 0.
-- **Reliability gating:** An untrained forward model keeps α = 0 even while
-  the brake triggers uncertainty. Trajectory, weights and clock are then
-  bit-identical to the non-VTE brake + jitter brain.
-- **Override:** A trained model overrides a 4.0 habit only when that habit's
-  contact is braked. It does not win at attenuation 0, or at 0.7 with no
-  brake. Every drive stays above 0.5.
-- **Validation:** The option requires lookahead.
+Recovery now occurs in all twelve seeds. Counts below are each out of 30:
 
-Other checks:
-- `cargo test` passes 95 tests in both feature modes, and the 271 Python
-  tests pass.
-- `engine_regression` and the Seed-29 `dungeon_brake_3_5` hash
-  (`84ce084b…`) are unchanged.
+| Seed | Integrated default | #27 one-step referee | Adaptive sweep + brakes |
+| --- | ---: | ---: | ---: |
+| 17 | 1 | 10 | 21 |
+| 29 | 0 | 7 | 13 |
+| 47 | 9 | 0 | 21 |
+| 59 | 0 | 7 | 17 |
+| 61 | 0 | 0 | 13 |
+| 67 | 0 | 10 | 24 |
+| 71 | 0 | 0 | 10 |
+| 79 | 0 | 13 | 6 |
+| 83 | 0 | 9 | 14 |
+| 89 | 0 | 7 | 9 |
+| 97 | 0 | 1 | 11 |
+| 101 | 0 | 0 | 3 |
+| **Total** | **10/360** | **64/360** | **162/360** |
 
-**Screen (6 seeds, 17–67).**
+Both current arms lie on the Pareto front: the adaptive treatment improves
+dungeon acquisition/retention while losing sequential performance, signaling
+and both foraging metrics. Doors remains bit-identical. Its geometric mean
+and minimum exceed #27, but arithmetic mean is slightly lower. No automatic
+rollback rule was requested for this new experiment, so the treatment remains
+on its experiment branch for review.
 
-| Candidate | Seq speed | Seq retention | Dungeon RaR/BaB/RaB (/180) | Doors | Signaling | Foraging | Cued | mean | geo | min |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `vte_referee` | 0.942 | 0.967 | 176/120/26 | 0.781 | 1.000 | 25.0 | 49.0 | 0.798 | 0.754 | 0.289 |
-| `integrated_default` | 0.942 | 0.967 | 163/119/10 | 0.781 | 1.000 | 25.0 | 49.0 | 0.771 | 0.665 | 0.111 |
-| `vte_referee_off` (attenuation 0) | 0.909 | 0.965 | 118/103/11 | 0.781 | 1.000 | 26.7 | 49.0 | 0.743 | 0.647 | 0.122 |
-| `biological_64` | 1.000 | 1.000 | 124/93/0 | 0.781 | 0.956 | 16.0 | 63.2 | 0.751 | 0.363 | 0 |
-| `vte_lookahead` | 0.989 | 1.000 | 14/90/0 | 0.781 | 0.956 | 18.3 | 63.2 | 0.710 | 0.331 | 0 |
+### Seed 29 and 101 hallway diagnostics
 
-`integrated_default` reproduces the earlier `bio64_brake_jitter` screen
-exactly. `vte_referee_off` is a matched ablation: the same lookahead, gains
-and brake, with the raw, unarbitrated VTE bias. It is worse than both the
-referee and plain brake + jitter on acquisition. That points to the referee,
-not the extra lookahead, as the source of the gain.
+Frozen post-Blue probes start in hallway with a blue key under the Red lock.
+Cells below show **best value / attempted depth** for each candidate; values
+are before combining with immediate Δs and before habitual motor arbitration.
+They do not directly determine the chosen action.
 
-**Confirm (12 seeds, 8,192 #18 trials).**
+| Seed | Turn | West | Unlock | Take | α | Chosen / event |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 29 | 1 | 0.1246 / 6 | 0.0952 / 6 | 0.1278 / 6 | 0.452 | unlock / door_locked |
+| 29 | 2 | 0.1246 / 6 | 0.0952 / 6 | 0.1278 / 6 | 0.453 | take / torch_taken |
+| 29 | 6 | 0.1242 / 6 | 0.0828 / 1 | -0.0025 / 1 | 0.462 | unlock / door_locked |
+| 29 | 20 | 0.1242 / 6 | 0.0828 / 1 | -0.0025 / 1 | 0.460 | west / move |
+| 29 | 21 | 0.1148 / 1 | 0.0661 / 1 | 0.1226 / 6 | 0.478 | take / key_taken |
+| 29 | 24 | 0.0002 / 4 | -0.0036 / 1 | -0.0036 / 1 | 0.473 | unlock / door_open |
+| 29 | 26 | 0.1003 / 6 | 0.1055 / 1 | 0.1049 / 1 | 0.488 | open / treasure |
+| 101 | 1 | 0.1194 / 6 | 0.0284 / 6 | 0.1173 / 6 | 0.000 | unlock / door_locked |
+| 101 | 2 | 0.1194 / 6 | 0.0284 / 6 | 0.1173 / 6 | 0.000 | unlock / door_locked |
+| 101 | 4 | 0.1194 / 6 | -0.0068 / 1 | 0.1173 / 6 | 0.000 | unlock / door_locked |
+| 101 | 12 | 0.1182 / 4 | -0.0082 / 1 | 0.1173 / 6 | 0.000 | unlock / door_locked |
+| 101 | 32 | 0.1182 / 6 | -0.0082 / 1 | 0.1173 / 6 | 0.000 | unlock / door_locked |
 
-| Candidate | Seq speed | Seq retention | Dungeon RaR/BaB/RaB (/360) | Doors | Signaling | Foraging | Cued | mean | geo | min |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `vte_referee` | 0.938 | 0.985 | 350/250/58 | 0.717 | 0.999 | 38.3 | 50.3 | 0.803 | 0.761 | 0.322 |
-| `integrated_default` | 0.938 | 0.985 | 340/239/10 | 0.717 | 0.999 | 38.3 | 50.3 | 0.767 | 0.608 | 0.056 |
+Seed 29: Turn 1 unlock fails. Its immediate Δs falls from 0.4469 to 0.1720 on
+Turn 2 and 0.0976 by Turn 6, where expansion stops at depth one. West retains
+best value about 0.1242 through depth six, versus unlock's 0.0828. The agent
+still attempts unlock repeatedly, then takes detours before choosing west on
+Turn 20. The successful route finishes as follows:
 
-Red after Blue per seed (/30) was:
+- Turn 20: west to courtyard.
+- Turn 21: take the red key.
+- Turn 22: unlock does nothing in courtyard.
+- Turn 23: east to hallway.
+- Turn 24: unlock opens the door.
+- Turn 25: east to vault.
+- Turn 26: open obtains treasure.
 
-| Seed | 17 | 29 | 47 | 59 | 61 | 67 | 71 | 79 | 83 | 89 | 97 | 101 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `vte_referee` | 5 | 2 | 11 | 3 | 0 | 5 | 11 | 10 | 0 | 10 | 1 | 0 |
-| `integrated_default` | 1 | 0 | 9 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+The environment's actual order is key, door, then treasure. The probe succeeds;
+the full Seed 29 recovery panel is 13/30 (including 2/10 hallway starts).
 
-Recovery is non-zero on 10 of 12 seeds under the referee, against 2 of 12
-without it. The other six metrics are bit-identical between the two arms:
-- In #18 and Signaling, reliability stays at 0 or no brake fires.
-- In Doors and foraging, behaviour is unchanged.
+Seed 101: west has a higher best value even on Turn 1 (0.1194 versus unlock's
+0.0284). After repeated failures, unlock stops at depth one by Turn 4 with
+Δs = 0.1040. On Turn 12, west stops at depth four for precision 0.5850, retaining
+its earlier peak at depth two. However, α is zero on many hallway unlock
+attempts, and the habitual plan continues to win. This probe never chooses
+west, obtains the red key, enters the vault or reaches treasure within 32
+turns. Its full recovery panel is 3/30, all from courtyard starts.
 
-Acquisition also improves slightly.
+Across all three post-Blue diagnostic starting routes (seven candidate sweeps
+per recorded decision), Seed 29 has 262 stall, 197 maximum-depth and three
+precision stops; Seed 101 has 347 stall, 319 maximum-depth and six precision
+stops. Neither trace has a landmark stop; their largest backed-up values are
+0.2296 and 0.1539. Thus the learned-chain test demonstrates the landmark
+mechanism, but these dungeon routes do not show it reaching a high-value
+landmark. Many branches still exhaust depth six.
 
-**Hallway trace (`vte_referee`, frozen probe after Blue, Red lock,
-hallway start holding the blue key).** Each row lists, in order:
-- the turn;
-- α, the forward reliability and the habit uncertainty;
-- the mean drive (habit → final);
-- the action with the highest habit drive, and the action chosen;
-- the VTE change score of `unlock` and of `west`.
+| Seed | Red α duty | Blue α duty | Combined α duty | Combined conflict-spike duty |
+| --- | ---: | ---: | ---: | ---: |
+| 29 | 98.0235% | 73.3903% | 88.7790% (43,428/48,917) | 87.2212% |
+| 101 | 99.8867% | 85.2513% | 94.0048% (43,010/45,753) | 93.2485% |
 
-| Seed | Turn | α | reliability | uncertainty | mean drive | top habit → chosen | unlock Δs | west Δs |
-| --- | ---: | ---: | ---: | ---: | --- | --- | ---: | ---: |
-| 29 | 1 | 0 | 0.69 | 0 | 1.596 → 1.596 | unlock 3.29 → unlock (locked) | 0.41 | 0.32 |
-| 29 | 2 | 0.48 | 0.69 | 1 | 1.515 → 1.515 | unlock 3.09→2.02 → take (torch) | 0.38 | 0.33 |
-| 29 | 3 | 0.48 | 0.69 | 1 | 2.090 → 2.090 | unlock 4.05→2.95 → unlock (locked) | 0.40 | 0.30 |
-| 101 | 1 | 0 | 0.68 | 0 | 2.490 → 2.490 | take 5.21 → take (torch) | 0.49 | 0.34 |
-| 101 | 2 | 0 | 0.72 | 0 | 2.520 → 2.520 | unlock 5.32 → unlock (locked) | 0.45 | 0.29 |
-| 101 | 3 | 0.50 | 0.71 | 1 | 2.254 → 2.254 | unlock 4.86→3.68 → unlock (locked) | 0.40 | 0.29 |
+These are training counts, separate from the frozen route probes. Arbitration
+remains broadly active; this experiment does not establish selective conflict
+timing. Relative to #27, combined duty falls for Seed 29 and rises for Seed 101.
 
-What the trace shows:
-- The referee engages as designed. It engages once the failed `unlock` has
-  braked its contacts, keeps the mean drive exactly, and roughly halves the
-  habit contrast. No motor goes quiet.
-- It does not pick `west`, because the forward model still predicts the
-  Blue-era outcome. Under Blue training, `unlock` while holding the blue key
-  opened the door. After the switch, `unlock` keeps the largest predicted
-  change (Δs 0.38–0.49) even though the door now stays locked.
-- V(ŝ′) is nearly flat across actions (0.00–0.16), so value adds little
-  preference.
-- These two seeds are among the weakest recoveries (2 and 0 of 30). Most of
-  the gain comes from seeds where compressed habits let the brake and jitter
-  explore sooner.
-- Precision does not help here. A stale but formerly deterministic
-  transition keeps high precision until enough contradicting transitions
-  are learned.
+### Correctness, interpretation and limitations
 
-**Training statistics.** Over 1,024 Red and then 1,024 Blue episodes, seeds
-29 and 101 had zero quiet episodes. The training win counts were:
+Validation passes: **111 Rust tests, 274 Python tests and 19 recorded engine
+regression scenarios**, plus `git diff --check`. New tests cover an
+experience-trained A→B→C landmark (rewarded C, intermediate value near zero),
+32/32 frozen probes selecting the useful first action, low-precision cutoff
+before distant reward backup, depth bounds, read-only state/RNG invariance,
+first-action brake cutoff, slower brake retention and explicit episode/reward
+clearing. A golden 120-experience trace captured from `f341205` verifies that
+depth one preserves actions, VTE floats, weights, clock and decision RNG
+bit-for-bit (`7b5160f1cf36004f`). A confident two-state cycle still runs to the
+depth cap: Δs stall cutoff detects low-change transitions, not every loop.
 
-| Seed | Red | Blue |
-| --- | ---: | ---: |
-| 29 | 637 | 595 |
-| 101 | 608 | 544 |
+The forward transitions, prediction precision and critic values are learned
+from experience. Greedy continuation, assembly threshold, cutoffs, discounted
+peak backup and final arbitration are engineered numerical orchestration,
+explicitly requested for this experiment. They are not an emergent spiking
+hippocampal theta sweep. The conflict monitor itself remains a fixed spiking
+cell. No hidden environment state or task-specific action route enters the
+brain; research probes and the low-precision test intervention are isolated
+scientific instrumentation rather than ordinary training controls.
 
-However, α > 0 on 85–91% of training decisions, with a mean α of about 0.4.
-A residual decaying brake is almost always present on some active contact,
-so the binary uncertainty trigger is not selective. The referee therefore
-acts mostly as a persistent blend of habit and lookahead, not as an
-occasional conflict referee. The benefit comes from mean-preserving
-compression, which avoids the earlier starvation, and from reliability
-gating, not from selective timing.
+This combined intervention changes rollout depth, brake decay and positive-
+reward reset together. Its dungeon gains and cross-domain losses cannot be
+attributed to any one component without matched ablations. The familiar
+Red/Blue switch tests recovery of previously trained behaviour, not learning
+an unseen rule. Non-dungeon regressions preclude a claim of preserved general
+capability. Next experiments could independently vary depth, decay and reward
+reset, measure calibration of imagined transitions, and examine why the
+referee is silent during Seed 101's repeated unlock attempts. No additional
+parameter search or cognitive controller is introduced here.
 
-Neural and external components:
-- **Neural or synaptic:** the forward synapses, visit counts and precision;
-  the habit drives; the brake.
-- **External:** the arbitration formula and the binary trigger, which are
-  fixed rules over internal signals. The tournament scores are evaluation
-  only.
+Artifacts (local JSONL files follow the repository's existing ignore rule):
 
-Limitations:
-- The dungeon results use one 1,024-episode budget.
-- Red after Blue is still at most 11 of 30 per seed, so retention is partial.
-- The trigger rate makes "uncertainty gating" a misnomer in practice.
-- The forward model is not revised fast enough after a rule switch.
+- [Full fresh confirmation](referee_theta_confirm.jsonl).
+- [Seed 29/101 route, depth, precision and duty records](referee_theta_trace.jsonl).
 
-Follow-ups are in POTENTIAL_EXPERIMENTS #24.
-
-Reproduce:
+Reproduction, after building the release extension:
 
 ```sh
-python -m experiments.generalization_tournament --stage screen --seeds 17 29 47 59 61 67 --presets integrated_default biological_64 vte_lookahead vte_referee --jobs 8 --output referee_screen.jsonl
-python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_confirm.jsonl
+(cd engine && ../.venv/bin/maturin develop --release)
+(cd engine && cargo test)
+.venv/bin/python -m unittest discover -s tests
+.venv/bin/python -m experiments.engine_regression
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_theta_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_theta_trace.jsonl
 ```
+
+Use a fresh tournament output filename when rerunning changed source; completed
+task keys in existing files are reused without checking source hashes.
