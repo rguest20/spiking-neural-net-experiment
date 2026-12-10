@@ -518,6 +518,8 @@ pub fn brain_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Bound<'py, P
     }
     d.set_item("exposures", exposures)?;
     d.set_item("pending_subgoal_reward", brain.pending_subgoal_reward)?;
+    d.set_item("endogenous_boundaries", brain.endogenous_boundaries)?;
+    d.set_item("endogenous_omission_boundaries", brain.endogenous_omission_boundaries)?;
     d.set_item("subgoal_pulses_fired", brain.subgoal_pulses_fired)?;
     d.set_item("subgoal_reward_total", brain.subgoal_reward_total)?;
     match &brain.conjunction_growth {

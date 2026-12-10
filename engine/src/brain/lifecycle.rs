@@ -37,6 +37,7 @@ impl Brain {
 
     pub fn start_episode(&mut self) {
         self.pending_subgoal_reward = 0.0;
+        self.reward_arrived_since_bootstrap = false;
         self.clear_failure_observation();
         self.clear_forward_pending();
         if self.failed_action_enabled() {

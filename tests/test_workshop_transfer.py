@@ -1,12 +1,27 @@
 import unittest
 
-from experiments.workshop_transfer import ACTIONS, MOVE_LIMIT, WorkshopEnv, play_episode
+from experiments.workshop_transfer import ACTIONS, MOVE_LIMIT, WorkshopEnv, play_episode, probe
 
 
 class WorkshopTransferEnvironmentTests(unittest.TestCase):
     class _BrainStub:
         def __init__(self):
             self.events = []
+            self.clones = 0
+            self.rng = self
+
+        def __deepcopy__(self, memo):
+            self.clones += 1
+            clone = type(self)()
+            clone.events = self.events
+            memo[id(self)] = clone
+            return clone
+
+        def seed(self, seed):
+            self.events.append(("seed", seed))
+
+        def counters(self):
+            return {"endogenous_boundaries": 0}
 
         def start_episode(self):
             self.events.append(("start_episode",))
@@ -109,6 +124,15 @@ class WorkshopTransferEnvironmentTests(unittest.TestCase):
             play_episode(continuous_brain, WorkshopEnv(83), "ingot", learn=True,
                          episode_id=episode_id, reset_brain=False)
         self.assertFalse(any(event[0] == "start_episode" for event in continuous_brain.events))
+
+    def test_uninterrupted_probe_uses_one_frozen_clone_for_all_30_trials(self):
+        brain = self._BrainStub()
+        result = probe(brain, 83, "ingot", episode_base=1_000_000, uninterrupted=True)
+        self.assertEqual(brain.clones, 1)
+        self.assertEqual(len(result["trial_accuracy"]), 30)
+        self.assertEqual([item["trial"] for item in result["trial_accuracy"]], list(range(1, 31)))
+        self.assertFalse(any(event[0] == "start_episode" for event in brain.events))
+        self.assertEqual(sum(event[0] == "feedback" for event in brain.events), 30 * MOVE_LIMIT)
 
 
 if __name__ == "__main__":

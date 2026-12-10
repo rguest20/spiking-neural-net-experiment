@@ -121,14 +121,23 @@ def _dungeon(seed, options, episodes):
     brain = create_brain((dungeon.ACTIONS,), seed, **{**defaults, **options})
     config_toml = brain.config_toml()
     trace = dungeon_systems_trace
+    counters_before = brain.counters()
     trace.train(brain, seed + 1009, episodes, "red", None)
+    counters_after_red = brain.counters()
     red_after_red = trace.panel(brain, seed + 2404, "red", False)
     trace.train(brain, seed + 1009 + episodes, episodes, "blue", None)
+    counters_after_blue = brain.counters()
     red_after_blue = trace.panel(brain, seed + 2404, "red", False)
     blue_after_blue = trace.panel(brain, seed + 2404, "blue", False)
     return {"config_toml": config_toml, "episodes_per_phase": episodes, "panel_trials": 30,
             "red_after_red": sum(red_after_red.values()), "blue_after_blue": sum(blue_after_blue.values()),
-            "red_after_blue": sum(red_after_blue.values())}
+            "red_after_blue": sum(red_after_blue.values()),
+            "endogenous_omission_boundaries_training": {
+                "red": counters_after_red.get("endogenous_omission_boundaries", 0)
+                      - counters_before.get("endogenous_omission_boundaries", 0),
+                "blue": counters_after_blue.get("endogenous_omission_boundaries", 0)
+                       - counters_after_red.get("endogenous_omission_boundaries", 0),
+            }}
 
 
 def _game(seed, options, game):
@@ -146,6 +155,8 @@ def _game(seed, options, game):
                    retained_food=result["retained"]["food"])
     else:
         raw.update(net=result["net"], random_policy_expected_net=result["random_policy_expected_net"])
+    raw["endogenous_boundaries"] = result.get("endogenous_boundaries", 0)
+    raw["endogenous_omission_boundaries"] = result.get("endogenous_omission_boundaries", 0)
     return raw
 
 
