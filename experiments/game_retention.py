@@ -202,7 +202,10 @@ def _run_trial(game, condition, seed, episodes, options):
                                       brain=brain)
     header = {"type": "metadata", "game": game, "condition": condition, "seed": seed,
               "config_toml": brain.config_toml()}
-    return header, {**result, "game": game, "condition": condition, "seed": seed}
+    counters = brain.counters()
+    return header, {**result, "game": game, "condition": condition, "seed": seed,
+                    "endogenous_boundaries": counters.get("endogenous_boundaries", 0),
+                    "endogenous_omission_boundaries": counters.get("endogenous_omission_boundaries", 0)}
 
 
 def main():

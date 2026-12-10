@@ -44,6 +44,7 @@ fn invalid_configurations_are_rejected() {
     rejects("learned release with fixed action reset", |c| { *c = td_config(1); c.learned_memory_release = true; });
     rejects("local release without a learned gate", |c| { *c = td_config(1); c.memory_release_scope = "local".into(); });
     rejects("non-finite TD discount", |c| { *c = td_config(1); c.td_discount = f64::NAN; });
+    rejects("negative endogenous omission threshold", |c| c.endogenous_omission_threshold = -0.1);
     assert!(Brain::new(plain_config()).is_ok());
     assert!(Brain::new(td_config(1)).is_ok());
 }

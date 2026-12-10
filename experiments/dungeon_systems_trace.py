@@ -149,6 +149,7 @@ def panel(brain, seed, lock, unfamiliar, *, uninterrupted_probes=False, trial_lo
     probe = deepcopy(brain)
     probe.rng.seed(seed + 1000)
     boundary_start = int(probe.counters().get("endogenous_boundaries", 0))
+    omission_start = int(probe.counters().get("endogenous_omission_boundaries", 0))
     wins = dict.fromkeys(START_NAMES, 0)
     starts = (dungeon.Scene(), dungeon.Scene("hallway", "blue"), dungeon.Scene("garden", "blue"))
     trials = []
@@ -177,10 +178,15 @@ def panel(brain, seed, lock, unfamiliar, *, uninterrupted_probes=False, trial_lo
                                "won": bool(won),
                                "cumulative_accuracy": cumulative_wins / trial_number,
                                "endogenous_boundaries": int(probe.counters().get("endogenous_boundaries", 0))
-                               - boundary_start})
+                               - boundary_start,
+                               "endogenous_omission_boundaries": int(probe.counters().get(
+                                   "endogenous_omission_boundaries", 0)) - omission_start})
     if trial_log is not None:
         trial_log["endogenous_boundaries"] = (
             int(probe.counters().get("endogenous_boundaries", 0)) - boundary_start
+        )
+        trial_log["endogenous_omission_boundaries"] = (
+            int(probe.counters().get("endogenous_omission_boundaries", 0)) - omission_start
         )
         trial_log["trials"] = trials
     return wins
@@ -396,6 +402,7 @@ def _run_trial(condition, seed, episodes, options, no_episode_reset=False,
     red_arbiter = {"steps": 0, "active_steps": 0}
     blue_arbiter = {"steps": 0, "active_steps": 0}
     red_boundary_start = int(brain.counters().get("endogenous_boundaries", 0))
+    red_omission_start = int(brain.counters().get("endogenous_omission_boundaries", 0))
     diagnostic = seed in (17, 29, 101, 108)
     red_boundaries, blue_boundaries = [], []
     red_training = train(brain, seed + 1009, episodes, "red", spec.get("idle"),
@@ -403,6 +410,7 @@ def _run_trial(condition, seed, episodes, options, no_episode_reset=False,
                          no_episode_reset=no_episode_reset,
                          boundary_diagnostics=red_boundaries if diagnostic else None)
     red_endogenous_boundaries = int(brain.counters().get("endogenous_boundaries", 0)) - red_boundary_start
+    red_omission_boundaries = int(brain.counters().get("endogenous_omission_boundaries", 0)) - red_omission_start
     after_red = deepcopy(brain)
     red_probe_log, blue_before_log = ({} if uninterrupted_probes else None), ({} if uninterrupted_probes else None)
     red_before_blue = panel(after_red, seed + 2404, "red", False,
@@ -418,11 +426,13 @@ def _run_trial(condition, seed, episodes, options, no_episode_reset=False,
     replay_after_red = replay_stats(brain)
 
     blue_boundary_start = int(brain.counters().get("endogenous_boundaries", 0))
+    blue_omission_start = int(brain.counters().get("endogenous_omission_boundaries", 0))
     blue_training = train(brain, seed + 1009 + episodes, episodes, "blue", spec.get("idle"),
                           blue_arbiter if diagnostic else None,
                           no_episode_reset=no_episode_reset,
                           boundary_diagnostics=blue_boundaries if diagnostic else None)
     blue_endogenous_boundaries = int(brain.counters().get("endogenous_boundaries", 0)) - blue_boundary_start
+    blue_omission_boundaries = int(brain.counters().get("endogenous_omission_boundaries", 0)) - blue_omission_start
     red_after_blue_log, blue_after_blue_log = ({} if uninterrupted_probes else None), ({} if uninterrupted_probes else None)
     red_after_blue = panel(brain, seed + 2404, "red", False,
                            uninterrupted_probes=uninterrupted_probes,
@@ -438,6 +448,9 @@ def _run_trial(condition, seed, episodes, options, no_episode_reset=False,
               "endogenous_boundaries_training": {"red": red_endogenous_boundaries,
                                                   "blue": blue_endogenous_boundaries,
                                                   "total": red_endogenous_boundaries + blue_endogenous_boundaries},
+              "endogenous_omission_boundaries_training": {"red": red_omission_boundaries,
+                                                          "blue": blue_omission_boundaries,
+                                                          "total": red_omission_boundaries + blue_omission_boundaries},
               "red_training": red_training, "blue_training": blue_training,
               "familiar_red_after_red": red_before_blue,
               "familiar_blue_after_red": blue_before,

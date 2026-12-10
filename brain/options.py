@@ -22,6 +22,7 @@ STABILITY_PREVIOUS = {
     # Explicitly retain the historical non-VTE behaviour in frozen controls.
     "failed_action_clear_on_reward": False,
     "ignore_terminal_flag": False,
+    "endogenous_omission_threshold": 0.0,
     "vte_lookahead": False,
     "spiking_vte": False,
     "vte_max_depth": 1,
@@ -93,6 +94,8 @@ INTEGRATED_DEFAULT = {
     "predictive_associations": True,
     **INTEGRATED_OPTIONS,
     **VTE_REFEREE_OPTIONS,
+    "ignore_terminal_flag": True,
+    "endogenous_omission_threshold": 0.15,
     "reward_td": True,
     "td_discount": 1.0,
     "exploration": "local-homeostatic",
@@ -153,6 +156,7 @@ def load_config(preset_or_path: str, overrides: dict | None = None) -> dict:
     frozen_vte_defaults = {
         "failed_action_clear_on_reward": False,
         "ignore_terminal_flag": False,
+        "endogenous_omission_threshold": 0.0,
         "vte_lookahead": False,
         "spiking_vte": False,
         "vte_max_depth": 1,

@@ -22,6 +22,8 @@ event_uncertainty = true
 failed_action_brake = 3.5
 failed_action_decay = 0.985
 failed_action_clear_on_reward = true
+ignore_terminal_flag = true
+endogenous_omission_threshold = 0.15
 failure_jitter_gain = 0.35
 
 vte_lookahead = true

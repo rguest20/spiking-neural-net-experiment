@@ -327,8 +327,21 @@ impl Brain {
         if !reward.is_finite() {
             return err("reward must be finite");
         }
+        let pre_feedback_value = if self.ignore_terminal_flag {
+            self.lattice.reward.as_ref().and_then(|system| system.td_value)
+        } else {
+            None
+        };
+        let omission_boundary = self.ignore_terminal_flag
+            && reward <= 0.0
+            && self.endogenous_omission_threshold > 0.0
+            && pre_feedback_value.is_some_and(|value| value > self.endogenous_omission_threshold);
         let outcome_boundary = self.ignore_terminal_flag && reward.abs() > 0.1;
-        let effective_terminal = if self.ignore_terminal_flag { outcome_boundary } else { terminal };
+        let internal_boundary = outcome_boundary || omission_boundary;
+        if omission_boundary {
+            self.endogenous_omission_boundaries += 1;
+        }
+        let effective_terminal = if self.ignore_terminal_flag { internal_boundary } else { terminal };
         if self.ignore_terminal_flag && reward != 0.0 {
             self.reward_arrived_since_bootstrap = true;
         }
@@ -348,7 +361,7 @@ impl Brain {
             self.reward_updates += result?;
             self.register_failed_action(reward, error);
             self.maybe_run_cue_replay(error)?;
-            let clear_on_feedback = if self.ignore_terminal_flag { outcome_boundary } else { effective_terminal || reward > 0.0 };
+            let clear_on_feedback = if self.ignore_terminal_flag { internal_boundary } else { effective_terminal || reward > 0.0 };
             if clear_on_feedback && self.failed_action_clear_on_reward {
                 let mut system = self.lattice.reward.take().unwrap();
                 system.clear_failure_brakes(&mut self.lattice);
@@ -360,7 +373,7 @@ impl Brain {
                     self.lattice.reward.as_mut().unwrap().td_value = None;
                 }
             }
-            if outcome_boundary {
+            if internal_boundary {
                 self.close_endogenous_boundary();
             }
             if deferred {
@@ -383,7 +396,7 @@ impl Brain {
             }
             self.eligibility.clear();
         }
-        if outcome_boundary {
+        if internal_boundary {
             self.close_endogenous_boundary();
         }
         Ok(())

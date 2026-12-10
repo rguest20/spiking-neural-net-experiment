@@ -244,6 +244,48 @@ fn endogenous_value_drop_closes_a_stale_td_chain_without_reward() {
 }
 
 #[test]
+fn unexpected_reward_omission_closes_only_a_high_value_event() {
+    let seed_brakes = |brain: &mut Brain| {
+        let sources = brain.last_decision_sources.clone();
+        let motor = brain.controllers[0][0];
+        let mut system = brain.lattice.reward.take().unwrap();
+        system.update_failure_brake(&mut brain.lattice, &sources, motor, Some(1.0));
+        brain.lattice.reward = Some(system);
+    };
+    let brake_sum = |brain: &Brain| {
+        brain.lattice.nodes.iter().flat_map(|node| &node.links)
+            .map(|link| link.failure_brake).sum::<f64>()
+    };
+
+    let mut expected = setup();
+    expected.ignore_terminal_flag = true;
+    expected.endogenous_omission_threshold = 0.25;
+    expected.choose(&features(&["core"]), 0, false).unwrap();
+    seed_brakes(&mut expected);
+    expected.lattice.reward.as_mut().unwrap().td_value = Some(0.5);
+    assert!(brake_sum(&expected) > 0.0);
+    expected.feedback(0.0, false).unwrap();
+    assert_eq!(expected.endogenous_boundaries, 1);
+    assert_eq!(expected.endogenous_omission_boundaries, 1);
+    assert!(expected.lattice.reward.as_ref().unwrap().td_value.is_none());
+    assert_eq!(brake_sum(&expected), 0.0);
+    assert!(expected.last_chosen_motor.is_none());
+
+    let mut unexpected = setup();
+    unexpected.ignore_terminal_flag = true;
+    unexpected.endogenous_omission_threshold = 0.25;
+    unexpected.choose(&features(&["core"]), 0, false).unwrap();
+    seed_brakes(&mut unexpected);
+    unexpected.lattice.reward.as_mut().unwrap().td_value = Some(0.1);
+    let brakes_before = brake_sum(&unexpected);
+    unexpected.feedback(0.0, false).unwrap();
+    assert_eq!(unexpected.endogenous_boundaries, 0);
+    assert_eq!(unexpected.endogenous_omission_boundaries, 0);
+    assert_eq!(unexpected.lattice.reward.as_ref().unwrap().td_value, Some(0.1));
+    assert!(brake_sum(&unexpected) >= brakes_before);
+}
+
+#[test]
 fn explicit_failure_shifts_action_despite_changed_clutter() {
     let mut brain = setup();
     let original = features(&["core", "clutter:a"]);

@@ -127,6 +127,9 @@ class RustEngineTest(unittest.TestCase):
         for value in (-0.1, float("nan"), "bad"):
             with self.subTest(stabilization=value), self.assertRaises(ValueError):
                 RustSpikingBrain(MENUS, 1, cue_replay_stabilization=value)
+        for value in (-0.1, float("nan"), "bad"):
+            with self.subTest(omission_threshold=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 1, endogenous_omission_threshold=value)
         with self.assertRaises(ValueError):
             RustSpikingBrain(MENUS, 1, cue_triggered_replay=True)
         config = resolve_options(MENUS, 1, systems=FULL, associative=True,
@@ -139,6 +142,7 @@ class RustEngineTest(unittest.TestCase):
         """The extension boundary reports invalid use as ValueError, never a Rust panic."""
         base = resolve_options(MENUS, 1)
         for overrides in ({"menus": []}, {"menus": [0]}, {"relay_copies": 0}, {"plasticity": "bogus"},
+                          {"endogenous_omission_threshold": -0.1},
                           {"systems": ["reward"], "associative": False},
                           {"associative": True, "systems": ["short-term"], "sensory_memory": 4}):
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
@@ -153,13 +157,15 @@ class RustEngineTest(unittest.TestCase):
 
     def test_toml_presets_match_legacy_python_construction(self):
         configs = Path(__file__).resolve().parents[1] / "configs"
-        pre_spiking = {**INTEGRATED_DEFAULT, "spiking_vte": False}
+        pre_spiking = {**INTEGRATED_DEFAULT, "spiking_vte": False,
+                       "ignore_terminal_flag": False, "endogenous_omission_threshold": 0.0}
         cases = {
             "baseline": {"systems": ("reward",), **PREVIOUS_DEFAULTS},
             "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},
             "integrated_default": {**INTEGRATED_DEFAULT},
-            "autonomous_continuous": {**INTEGRATED_DEFAULT, "ignore_terminal_flag": True},
-            "spiking_vte": {**INTEGRATED_DEFAULT, "spiking_vte": True},
+            "autonomous_continuous": {**INTEGRATED_DEFAULT, "ignore_terminal_flag": True,
+                                      "endogenous_omission_threshold": 0.15},
+            "spiking_vte": {**pre_spiking, "spiking_vte": True},
             "vte_referee": {**INTEGRATED_DEFAULT, "vte_lookahead": True, "spiking_vte": True, "vte_value_gain": 1.0,
                             "vte_change_gain": 0.5, "forward_model_rate": 0.15, "vte_habit_attenuation": 0.7,
                             "vte_max_depth": 6, "failed_action_decay": 0.985, "failed_action_clear_on_reward": True,
@@ -199,6 +205,7 @@ class RustEngineTest(unittest.TestCase):
         self.assertTrue(tomllib.loads(
             RustSpikingBrain(MENUS, 29, **load_config("vte_referee")).config_toml())["reward_td"])
         implicit_options = {**INTEGRATED_DEFAULT, "spiking_vte": False, "reward_td": False,
+                            "ignore_terminal_flag": False, "endogenous_omission_threshold": 0.0,
                             "exploration": "standard", "tonic_motor_drive": False}
         self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **implicit_options).config_toml())
         self.assertEqual(INTEGRATED_OPTIONS["failed_action_brake"], 3.5)

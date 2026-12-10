@@ -7814,3 +7814,47 @@ Dungeon:
 **Promotion outcome: not promoted.** The `autonomous_continuous` geometric mean is below the required `0.835` (and below #46's `0.837213`). Uncued Foraging also declined by 24.6 raw points, while Dungeon acquisition/retention and Signaling improved. Keep `ignore_terminal_flag = false` in `integrated_default` and `vte_referee`; retain `autonomous_continuous` as the opt-in preset.
 
 **Artifact:** [exp48_autonomous_tournament.jsonl](exp48_autonomous_tournament.jsonl)
+
+## #49: Unexpected Reward Omission for Endogenous Segmentation
+
+**Question.** Can an unexpectedly absent positive outcome close an endogenous event when the observation itself does not change, as in depleted Foraging patches?
+
+**Mechanism.** Added `endogenous_omission_threshold` (default `0.0`, disabled). When `ignore_terminal_flag = true`, the engine compares the pre-feedback TD value with the configured threshold. A non-positive reward closes the event only when the pre-feedback value is above the threshold. The engine reports `endogenous_omission_boundaries` separately from total endogenous boundaries. This is a general reward-prediction signal; the environment still supplies only its ordinary reward. The unit test covers both high- and low-expectation zero-reward feedback.
+
+**Four-seed threshold screen.** Screened thresholds 0.15, 0.25 and 0.35 on seeds 17, 29, 47 and 59, including the Generalization Tournament's Dungeon task (1,024 Red and 1,024 Blue episodes per seed). Threshold 0.15 ranked first and improved both Foraging measures over the autonomous zero-threshold candidate. The autonomous screen candidates had the same Dungeon and Signaling performance; threshold 0.15 yielded 48.8 uncued and 97.5 cued Foraging net points, compared with 34.0 and 90.2 at threshold 0.0. Thresholds 0.25 and 0.35 yielded 31.2/88.5 and 37.2/81.2 respectively. The 0.15 candidate's screen geometric mean was 0.855 versus 0.847 for threshold 0.0 and 0.802 for `integrated_default`.
+
+| Four-seed screen measure | `integrated_default` | Autonomous, 0.0 | Autonomous, 0.15 | Autonomous, 0.25 | Autonomous, 0.35 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sequential stability speed | 0.765 | 0.822 | 0.822 | 0.822 | 0.822 |
+| Sequential stability retention | 0.938 | 0.938 | 0.938 | 0.938 | 0.938 |
+| Dungeon acquisition | 0.838 | 0.858 | 0.858 | 0.858 | 0.858 |
+| Dungeon Red-after-Blue | 0.633 | 0.658 | 0.658 | 0.658 | 0.658 |
+| Doors adaptation | 0.979 | 0.979 | 0.979 | 0.979 | 0.979 |
+| Signaling adaptation | 0.594 | 0.732 | 0.732 | 0.732 | 0.732 |
+| Uncued Foraging net | 59.0 | 34.0 | 48.8 | 31.2 | 37.2 |
+| Cued Foraging net | 102.5 | 90.2 | 97.5 | 88.5 | 81.2 |
+| Geometric mean normalized | 0.802 | 0.847 | **0.855** | 0.845 | 0.849 |
+
+At threshold 0.15, omission boundaries averaged 115.5 in uncued Foraging and 161.0 in cued Foraging across these four runs. Dungeon training recorded a mean 97.0 Red-phase and 80.8 Blue-phase omission boundaries per seed. The counter therefore confirms that the event fires in Foraging and also fires in Dungeon; it is not specific to patch depletion. Dungeon task scores matched the other autonomous thresholds in this screen, so these additional boundaries did not produce a measurable four-seed Dungeon regression.
+
+**12-seed confirmation.** Compared `integrated_default` with the autonomous preset at threshold 0.15 on seeds 17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97 and 101.
+
+| Metric (raw mean across 12 seeds) | `integrated_default` | Autonomous, 0.15 | Change |
+| --- | ---: | ---: | ---: |
+| Sequential stability speed | 0.7944 | 0.7904 | -0.0041 |
+| Sequential stability retention | 0.9567 | 0.9421 | -0.0146 |
+| Dungeon acquisition | 0.8458 | 0.8569 | +0.0111 |
+| Dungeon Red-after-Blue retention | 0.5667 | 0.5722 | +0.0056 |
+| Doors adaptation | 0.9045 | 0.9045 | 0.0000 |
+| Signaling adaptation | 0.7155 | 0.7806 | +0.0651 |
+| Uncued Foraging net | 59.5 | 41.0 | -18.5 |
+| Cued Foraging net | 93.2 | 94.9 | +1.8 |
+| Mean normalized score | 0.852904 | 0.849452 | -0.003452 |
+| Geometric mean normalized | 0.837213 | **0.837735** | +0.000522 |
+| Worst normalized metric | 0.588867 (sequential speed) | 0.580729 (sequential speed) | -0.008138 |
+
+**Promotion outcome: promoted.** The confirmed geometric mean clears the 0.8375 threshold. Uncued Foraging remains 18.5 points below the control, but improves by 6.1 points over #48's 34.9; cued Foraging improves by 13.1 points over #48's 81.8. No metric collapsed: the worst normalized value is sequential stability speed, close to the control. These results meet the specified rule, so `ignore_terminal_flag = true` and `endogenous_omission_threshold = 0.15` are now set in `integrated_default`, `vte_referee`, `INTEGRATED_DEFAULT`, and the synced `autonomous_continuous` preset. The Python and Rust reference-config tests were updated. The ordinary constructor fallback and earlier controls retain the disabled omission threshold.
+
+In the 12-seed tournament, training recorded 1,328 omission boundaries in uncued Foraging (110.7 per seed), 1,897 in cued Foraging (158.1 per seed), and 1,122 Red-phase plus 1,019 Blue-phase Dungeon boundaries (93.5 and 84.9 per seed). `integrated_default` recorded zero because it had the feature disabled during this comparison. The Dungeon counts confirm some firing beyond Foraging corridors; causal attribution within Dungeon is not available from this counter alone.
+
+**Artifacts:** [Four-seed screen](exp49_omission_screen.jsonl), [12-seed confirmation](exp49_omission_tournament.jsonl).

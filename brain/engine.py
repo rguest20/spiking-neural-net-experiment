@@ -47,6 +47,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     context_protected_contradiction=False,
                     failed_action_brake=None, failed_action_decay=None, failed_action_clear_on_reward=_UNSET,
                     ignore_terminal_flag=False,
+                    endogenous_omission_threshold=0.0,
                     failure_jitter_gain=None,
                     vte_lookahead=_UNSET, spiking_vte=False, vte_max_depth=_UNSET, vte_value_gain=_UNSET, vte_change_gain=_UNSET,
                     forward_model_rate=0.15, vte_habit_attenuation=_UNSET, tonic_motor_drive=False,
@@ -136,6 +137,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         failed_action_clear_on_reward = vte_referee_default
     if not isinstance(ignore_terminal_flag, bool):
         raise ValueError("ignore_terminal_flag must be a boolean")
+    if not _real(endogenous_omission_threshold) or endogenous_omission_threshold < 0.0:
+        raise ValueError("endogenous_omission_threshold must be finite and nonnegative")
     if vte_lookahead is _UNSET:
         vte_lookahead = vte_referee_default
     if vte_max_depth is _UNSET:
@@ -338,6 +341,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "failed_action_decay": float(failed_action_decay),
         "failed_action_clear_on_reward": failed_action_clear_on_reward,
         "ignore_terminal_flag": ignore_terminal_flag,
+        "endogenous_omission_threshold": float(endogenous_omission_threshold),
         "failure_jitter_gain": float(failure_jitter_gain),
         "vte_lookahead": vte_lookahead, "spiking_vte": spiking_vte,
         "vte_value_gain": float(vte_value_gain),
