@@ -779,6 +779,7 @@ mod tests {
             .unwrap();
         config.seed = 29;
         config.dendritic_branches = 1;
+        config.endogenous_omissions_require_same_action = false;
         let mut brain = Brain::new(config).unwrap();
         let cues = [["hall".into()], ["door".into()]];
         let mut hash = 0xcbf29ce484222325_u64;

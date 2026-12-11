@@ -53,6 +53,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     endogenous_omission_threshold=0.0,
                     endogenous_peak_drop_threshold=0.0,
                     endogenous_consecutive_omissions=0,
+                    endogenous_omissions_require_same_action=_UNSET,
                     failure_jitter_gain=None,
                     vte_lookahead=_UNSET, spiking_vte=False, vte_max_depth=_UNSET, vte_rollout_depth=_UNSET,
                     vte_value_gain=_UNSET, vte_change_gain=_UNSET,
@@ -123,6 +124,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
     # choice would make invalid (temporal context with asymmetric inertia, context-gated
     # plasticity without context) fall back to their previous, disabled values instead.
     defaults = INTEGRATED_OPTIONS if "reward" in systems else PREVIOUS_DEFAULTS
+    if endogenous_omissions_require_same_action is _UNSET:
+        endogenous_omissions_require_same_action = defaults["endogenous_omissions_require_same_action"]
     if synaptic_asymmetry is None:
         synaptic_asymmetry = defaults["synaptic_asymmetry"]
     gates = PREVIOUS_DEFAULTS if synaptic_asymmetry is True else defaults
@@ -211,6 +214,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("vte_lookahead must be a boolean")
     if not isinstance(vte_stall_uncertainty, bool):
         raise ValueError("vte_stall_uncertainty must be a boolean")
+    if not isinstance(endogenous_omissions_require_same_action, bool):
+        raise ValueError("endogenous_omissions_require_same_action must be a boolean")
     if not isinstance(spiking_vte, bool):
         raise ValueError("spiking_vte must be a boolean")
     if spiking_vte and not vte_lookahead:
@@ -375,6 +380,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "endogenous_omission_threshold": float(endogenous_omission_threshold),
         "endogenous_peak_drop_threshold": float(endogenous_peak_drop_threshold),
         "endogenous_consecutive_omissions": endogenous_consecutive_omissions,
+        "endogenous_omissions_require_same_action": endogenous_omissions_require_same_action,
         "failure_jitter_gain": float(failure_jitter_gain),
         "vte_lookahead": vte_lookahead, "spiking_vte": spiking_vte,
         "vte_value_gain": float(vte_value_gain),

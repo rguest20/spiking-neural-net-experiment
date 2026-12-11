@@ -8787,3 +8787,85 @@ shows no new chain or spatial skill.
 **Artifacts:** [four-seed screen](results/exp87_screen.jsonl),
 [twelve-seed confirmation](results/exp87_confirm.jsonl), and
 [twelve-seed Cognitive Suite](results/exp87_cognitive_suite.jsonl).
+
+## #89 Action-streak consecutive omissions
+
+**Question.** Can requiring repeated non-positive outcomes to follow the same
+motor action preserve #50's passive-loop segmentation while keeping
+multi-step TD chains open when actions vary?
+
+**Change.** Added `endogenous_omissions_require_same_action`, default false.
+When enabled, `Brain::feedback` advances the consecutive-omission streak only
+when `last_outcome_motor` matches the previous omission motor. A different
+motor starts the streak at one. Positive reward, endogenous boundary closure,
+episode start, activity reset and context ablation clear the remembered motor.
+The disabled path retains the unconditional legacy increment. Rust tests cover
+legacy motor-independent closure, closure on a repeated motor, and no closure
+across an alternating `motor_0 -> motor_1 -> motor_0` sequence. The new rule is
+a general event segmentation mechanism over the brain's own action identity;
+it does not read environment state.
+
+**Twelve-seed Cognitive Suite.** Seeds 17, 29, 47, 59, 61, 67, 71, 79, 83,
+89, 97 and 101.
+
+| Metric | #87 `integrated_default` | `action_streak_omissions` | Change |
+| --- | ---: | ---: | ---: |
+| Risk–Reward safe choice | 1.000 | 1.000 | equal |
+| Risk–Reward reversal safe | 1.000 | 1.000 | equal |
+| Risk–Reward net reward | 119.829 | 119.829 | equal |
+| Causal Chain enter / safe pace / success | 0.322 / 0.667 / 0.322 | 0.508 / 1.000 / 0.508 | improved |
+| Spatial baseline goal | 0.046 | 0.071 | improved |
+| Spatial detour goal | 0.000 | 0.000 | unchanged |
+| Shortcut adoption | 0.000 | 0.000 | unchanged |
+| Mean spatial steps | 17.759 | 17.292 | lower |
+
+The suite gate passed on higher Causal Chain success and baseline spatial
+completion. The detour and shortcut phases still had no successful completion.
+
+**Four-seed screen.** Seeds 17, 29, 47 and 59; `integrated_default` is the
+#87 control. The candidate exactly matched every reported tournament score.
+
+| Metric | #87 control | `action_streak_omissions` |
+| --- | ---: | ---: |
+| Geo mean normalized | 0.874876 | 0.874876 |
+| Dungeon acquisition | 0.9000 | 0.9000 |
+| Red-after-Blue | 94/120 (0.7833) | 94/120 (0.7833) |
+| Foraging uncued / cued | 57.75 / 113.25 | 57.75 / 113.25 |
+| Doors / Signaling | 0.9792 / 0.7109 | 0.9792 / 0.7109 |
+| Sequential speed / retention | 0.8667 / 0.9414 | 0.8667 / 0.9414 |
+
+The screen exceeded the required geo threshold at full precision
+(0.8748760436), preserved Foraging, and matched the remaining specified
+metrics, so the conditional 12-seed confirmation proceeded.
+
+**Twelve-seed confirmation.** Seeds 17, 29, 47, 59, 61, 67, 71, 79, 83,
+89, 97 and 101. The candidate again exactly matched the #87 control.
+
+| Metric | #87 control | `action_streak_omissions` |
+| --- | ---: | ---: |
+| Geo mean normalized | 0.8655210685 | 0.8655210685 |
+| Dungeon acquisition | 0.893056 | 0.893056 |
+| Red-after-Blue | 261/360 (0.7250) | 261/360 (0.7250) |
+| Foraging uncued / cued | 50.75 / 97.1667 | 50.75 / 97.1667 |
+| Doors / Signaling | 0.911458 / 0.789063 | 0.911458 / 0.789063 |
+| Sequential speed / retention | 0.826986 / 0.952474 | 0.826986 / 0.952474 |
+
+**Promotion decision: promote `endogenous_omissions_require_same_action = true`.**
+The Cognitive Suite improved, confirmation geo mean met the 0.865521 threshold,
+and Foraging and Dungeon matched #87 with no tournament regression. The option
+is enabled in `configs/integrated_default.toml`, `configs/vte_referee.toml`,
+`configs/autonomous_continuous.toml`, and the integrated/referee options in
+`brain/options.py`. All `experiments.engine_regression` scenarios pass.
+
+**Neural versus external and limits.** The action identity is an internal motor
+signal, while the same-action threshold and boundary rule are hand-set
+orchestration over that signal. The Cognitive Suite improvement is evidence of
+better multi-step continuity in this benchmark, not a general proof of
+reasoning. Spatial detour completion and shortcut adoption remained zero.
+
+**Verification.** 154 Rust tests, 298 Python tests, `experiments.engine_regression`,
+and `git diff --check` pass.
+
+**Artifacts:** [12-seed Cognitive Suite](results/exp89_cognitive_suite.jsonl),
+[four-seed screen](results/exp89_screen.jsonl), and
+[12-seed confirmation](results/exp89_confirm.jsonl).

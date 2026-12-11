@@ -73,6 +73,7 @@ fn every_preset_matches_its_reference_config() {
     referee_local_tonic.ignore_terminal_flag = true;
     referee_local_tonic.endogenous_omission_threshold = 0.15;
     referee_local_tonic.endogenous_consecutive_omissions = 2;
+    referee_local_tonic.endogenous_omissions_require_same_action = true;
     referee_local_tonic.vte_rollout_depth = 2;
     let mut spiking_vte = referee_local_tonic.clone();
     spiking_vte.spiking_vte = true;
@@ -80,6 +81,7 @@ fn every_preset_matches_its_reference_config() {
     spiking_vte.ignore_terminal_flag = false;
     spiking_vte.endogenous_omission_threshold = 0.0;
     spiking_vte.endogenous_consecutive_omissions = 0;
+    spiking_vte.endogenous_omissions_require_same_action = false;
     spiking_vte.vte_rollout_depth = 1;
     // #80 promotes three gated regime compartments into the named default presets only.
     referee_local_tonic.dendritic_branches = 3;
