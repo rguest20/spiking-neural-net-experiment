@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1017">
+  <title>Spikebrain · Learning in motion</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1017;--panel:#111a24;--panel2:#151f2b;--line:#243342;--muted:#91a1b2;--text:#edf4f8;--mint:#86f0c2;--blue:#84baff;--red:#ff8e9b;--gold:#efca7c}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#1c3440 0,transparent 52%),var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
+    button,select{font:inherit;color:inherit}button{cursor:pointer}.shell{max-width:1280px;margin:auto;padding:28px 28px 54px}.topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:46px}.brand{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:750;letter-spacing:.1em;text-transform:uppercase}.brandmark{width:31px;height:31px;border:1px solid #5b927f;border-radius:10px;position:relative;transform:rotate(45deg);background:#18332e}.brandmark:before,.brandmark:after{content:"";position:absolute;background:var(--mint);border-radius:50%;width:5px;height:5px;top:8px;left:8px;box-shadow:10px 0 #9de1ff,0 10px #b9a3ff,10px 10px #f0c477}.eyebrow{color:var(--mint);text-transform:uppercase;letter-spacing:.15em;font-size:11px;font-weight:700}.local{border:1px solid var(--line);color:var(--muted);border-radius:99px;padding:7px 12px;font-size:12px}.hero{display:grid;grid-template-columns:1fr auto;gap:30px;align-items:end;margin-bottom:28px}.hero h1{font-size:clamp(32px,5vw,55px);letter-spacing:-.055em;line-height:1.03;margin:10px 0 12px;font-weight:640}.hero p{max-width:660px;color:#aab8c7;margin:0;font-size:16px}.hero-tag{border:1px solid #304653;background:#12232c;color:#b7d8d3;border-radius:13px;padding:13px 16px;max-width:235px;font-size:12px;line-height:1.45}.hero-tag strong{display:block;color:var(--mint);font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:5px}
+    .toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:rgba(17,26,36,.8);border:1px solid var(--line);padding:12px;border-radius:16px;margin-bottom:18px}.field{display:flex;gap:9px;align-items:center;color:var(--muted);font-size:12px}.field select{background:#0d151e;border:1px solid #2b3d4c;border-radius:9px;padding:9px 30px 9px 11px}.spacer{flex:1}.button{background:var(--mint);border:0;color:#082017;border-radius:10px;padding:10px 15px;font-weight:750}.button:hover{filter:brightness(1.07)}.button.secondary{background:#1a2935;color:#deebf3;border:1px solid #304657}.button:disabled{opacity:.5;cursor:wait}.keyhint{color:var(--muted);font-size:12px;padding:0 5px}
+    .grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,.85fr);gap:18px;align-items:stretch}.card{background:linear-gradient(150deg,rgba(22,33,45,.97),rgba(15,23,32,.97));border:1px solid var(--line);border-radius:18px;overflow:hidden}.cardhead{display:flex;align-items:center;justify-content:space-between;padding:17px 20px 14px;border-bottom:1px solid #202e3a}.cardtitle{font-size:13px;font-weight:700}.cardmeta{color:var(--muted);font-size:12px}.stage{padding:20px;min-height:330px}.stage-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}.round{font-size:12px;color:var(--muted)}.round strong{color:var(--text);font-size:13px}.signal{display:flex;gap:7px;align-items:center;color:#b6c3ce;font-size:12px}.dot{width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 12px #efca7c66}.party{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.traveler{position:relative;background:#101a23;border:1px solid #2a3a46;border-radius:14px;padding:17px 16px}.traveler-label{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.1em;margin-bottom:13px}.trait-list{display:grid;grid-template-columns:1fr 1fr;gap:10px}.trait{font-size:11px;color:#8395a5}.trait b{display:block;color:#e0e9ef;font-weight:550;font-size:13px;margin-top:1px}.stage-empty{height:250px;display:grid;place-content:center;text-align:center;color:var(--muted)}.stage-empty .glyph{font-size:32px;margin-bottom:8px;color:#496c6a}.result{display:flex;align-items:center;gap:10px;margin-top:16px;padding:11px 13px;border-radius:11px;background:#17232c;border:1px solid #263944;min-height:47px}.result.good{border-color:#28654d;background:#11271f}.result.bad{border-color:#653842;background:#29191e}.result-icon{font-size:16px}.result-text{font-size:13px}.result-text span{color:var(--muted)}.history{display:flex;gap:5px;margin-top:14px;min-height:8px}.history i{display:block;width:13px;height:5px;border-radius:5px;background:#33414c}.history i.good{background:#65d5a3}.history i.bad{background:#ef7183}.history-label{color:var(--muted);font-size:10px;margin-top:5px}
+    .side{display:grid;grid-template-rows:auto 1fr;gap:18px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px}.metric{padding:12px;background:#101922;border:1px solid #24323e;border-radius:12px}.metric span{display:block;color:var(--muted);font-size:11px}.metric strong{display:block;font-size:22px;font-weight:600;letter-spacing:-.04em;margin-top:2px}.metric em{font-style:normal;font-size:11px;color:#9cb0c0;margin-left:3px}.chartwrap{padding:15px 16px 17px}.chartlabel{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin:2px 0 8px}.barrow{display:grid;grid-template-columns:51px 1fr 48px;align-items:center;gap:9px;margin:12px 0}.barname{font-size:12px}.track{height:7px;background:#25333f;border-radius:8px;overflow:hidden}.fill{height:100%;width:0%;background:linear-gradient(90deg,#5cbf9b,var(--mint));border-radius:8px;transition:width .35s}.barvalue{text-align:right;color:#b8c6d1;font-variant-numeric:tabular-nums;font-size:11px}.neural{display:grid;grid-template-columns:120px 1fr;gap:14px;align-items:center;padding:4px 17px 17px}.activity{height:115px;border:1px solid #263945;border-radius:12px;position:relative;overflow:hidden;background:radial-gradient(ellipse at center,#18313a,#101a23 68%)}.activity:before{content:"";position:absolute;inset:0;background-image:linear-gradient(#38505b22 1px,transparent 1px),linear-gradient(90deg,#38505b22 1px,transparent 1px);background-size:20px 20px}.neuron{position:absolute;width:5px;height:5px;border-radius:50%;background:#a9e8dc;box-shadow:0 0 9px #86f0c2;opacity:.8;animation:pulse 1.6s infinite alternate}.neuron:nth-child(3n){background:#91baff;box-shadow:0 0 9px #84baff;animation-delay:.45s}.neuron:nth-child(4n){background:#e6c98f;box-shadow:0 0 9px #efca7c;animation-delay:.8s}@keyframes pulse{to{opacity:.2;transform:scale(.65)}}.neuron-stats{font-size:11px;color:var(--muted);line-height:1.85}.neuron-stats strong{color:#e2edf2;font-weight:600}.explain{grid-column:1/-1;border-top:1px solid #202e3a;padding:15px 19px 17px;color:#9babb9;font-size:12px;line-height:1.6}.explain b{color:#dbe7ed;font-weight:600}.foot{display:flex;justify-content:space-between;gap:20px;color:#708191;font-size:11px;margin:17px 4px 0}.reveal{color:var(--mint);background:none;border:0;padding:0;font:inherit;text-decoration:underline;text-underline-offset:3px}.rule{color:#e6cc91;margin-left:8px}
+    @media(max-width:860px){.grid{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr;grid-template-rows:1fr}.hero{grid-template-columns:1fr}.hero-tag{max-width:100%}}
+    @media(max-width:590px){.shell{padding:18px 14px 35px}.topbar{margin-bottom:30px}.side{grid-template-columns:1fr}.toolbar{gap:9px}.spacer{display:none}.toolbar .button{flex:1}.party{grid-template-columns:1fr}.stage{padding:15px}.hero h1{font-size:38px}.foot{flex-direction:column}}
+    .routecard{margin-top:18px}.routewrap{overflow-x:auto;padding:14px 18px 8px}.route-svg{display:block;max-width:none}.route-svg text{font-family:inherit}.route-head{fill:#8fa4b2;font-size:10px;letter-spacing:1.2px;font-weight:700}.route-count{fill:#8fa4b2;font-size:10px}.route-edge{stroke:#5a9383;stroke-width:1.7;opacity:.72}.route-node{stroke:#d7eee4;stroke-width:1.4}.route-name{fill:#d9e7ed;font-size:10px}.route-empty{padding:30px;text-align:center;color:var(--muted);font-size:13px}.route-legend{display:flex;gap:15px;flex-wrap:wrap;padding:6px 20px 14px;color:#99aab7;font-size:11px}.route-legend span{display:flex;align-items:center;gap:6px}.swatch{width:7px;height:7px;border-radius:50%;display:inline-block}.route-note{border-top:1px solid #202e3a;padding:12px 19px 15px;color:#8294a3;font-size:11px;line-height:1.55}
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar"><div class="brand"><span class="brandmark"></span><span>Spikebrain</span></div><div class="local">LOCAL EXPERIMENT</div></header>
+    <section class="hero">
+      <div><div class="eyebrow">A learner, not a script</div><h1>Watch experience<br>change the brain.</h1><p>Each round, the brain sees a party of travelers, chooses a gate, and receives a simple outcome. Its rule is hidden inside the environment.</p></div>
+      <div class="hero-tag"><strong>What you’re seeing</strong>One shared spiking brain learning through ordinary experience. It may learn, struggle, or fail.</div>
+    </section>
+    <section class="toolbar" aria-label="Demo controls">
+      <label class="field" for="level">Task <select id="level"><option value="1">Level 1 · one trait</option><option value="2" selected>Level 2 · two traits</option><option value="3">Level 3 · conflicting cues</option><option value="4">Level 4 · compare travelers</option><option value="5">Level 5 · compare travelers</option><option value="6">Level 6 · compare travelers</option></select></label>
+      <button class="button secondary" id="reset">New brain</button><span class="spacer"></span>
+      <button class="button secondary" id="batch">Train 10 rounds</button><button class="button" id="next">Next round <span aria-hidden="true">→</span></button>
+      <span class="keyhint" id="seedLabel">seed 17</span>
+    </section>
+    <section class="grid">
+      <article class="card">
+        <div class="cardhead"><div><div class="cardtitle">The crossing</div><div class="cardmeta" id="taskMeta">Level 2 · two sensory traits</div></div><div class="signal"><i class="dot"></i> hidden rule</div></div>
+        <div class="stage" id="stage"><div class="stage-empty"><div class="glyph">⌁</div><div>Loading the first observation…</div></div></div>
+      </article>
+      <div class="side">
+        <article class="card">
+          <div class="cardhead"><div class="cardtitle">Learning so far</div><div class="cardmeta">outcomes, not hints</div></div>
+          <div class="metrics">
+            <div class="metric"><span>Experience</span><strong id="trials">0 <em>rounds</em></strong></div>
+            <div class="metric"><span>Training success</span><strong id="training">—</strong></div>
+            <div class="metric"><span>Held-out probe</span><strong id="heldout">—</strong></div>
+            <div class="metric"><span>Synapses</span><strong id="synapses">0</strong></div>
+          </div>
+          <div class="chartwrap"><div class="chartlabel"><span>Action drive at decision</span><span>read-only</span></div>
+            <div class="barrow"><span class="barname">☀ Sun</span><div class="track"><div class="fill" id="sunbar"></div></div><span class="barvalue" id="sunvalue">0.00</span></div>
+            <div class="barrow"><span class="barname">☾ Moon</span><div class="track"><div class="fill" id="moonbar"></div></div><span class="barvalue" id="moonvalue">0.00</span></div>
+          </div>
+          <div class="neural"><div class="activity" id="activity" aria-label="Recent neural activity"></div><div class="neuron-stats"><strong id="neurons">0</strong> neurons<br><strong id="channels">0</strong> sensory channels<br><strong id="spikes">0</strong> active spikes</div></div>
+          <div class="explain"><b>Reading the display.</b> The bars and activity are read-only snapshots. The held-out score uses unseen examples on a copied brain with learning disabled.</div>
+        </article>
+        <article class="card">
+          <div class="cardhead"><div class="cardtitle">How the loop works</div><div class="cardmeta">one interaction at a time</div></div>
+          <div class="explain" style="border:0;padding-top:13px"><b>1 · Observe</b> raw traveler traits enter through the normal sensory interface.<br><b>2 · Choose</b> neural activity competes between Sun and Moon.<br><b>3 · Experience</b> the environment returns +1 for accepted or −1 for rejected.<br><br>No rule, correct gate, or hidden state is sent to the brain.</div>
+        </article>
+      </div>
+    </section>
+    <article class="card routecard">
+      <div class="cardhead"><div><div class="cardtitle">Spike route</div><div class="cardmeta">observed propagation on the most recent decision</div></div><div class="cardmeta" id="routeMeta">waiting for a decision</div></div>
+      <div class="routewrap" id="routeView"><div class="route-empty">Take a round to record the spikes and active synapses.</div></div>
+      <div class="route-legend"><span><i class="swatch" style="background:#86f0c2"></i>Sensory cells</span><span><i class="swatch" style="background:#84baff"></i>Relay cells</span><span><i class="swatch" style="background:#efca7c"></i>Action cells</span><span>Lines show active synapses between consecutive spike groups.</span></div>
+      <div class="route-note">Read-only per-tick recording from the brain’s actual decision. The route shows cells that fired and contacts that carried drive from previously spiking cells; it is an observation of this decision, not a diagram of every connection in the network.</div>
+    </article>
+    <footer class="foot"><span>Rule Crossing environment · shared growing sensory vocabulary</span><span><button class="reveal" id="reveal">Reveal environment rule</button><span class="rule" id="rule"></span></span></footer>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let busy = false;
+    let seed = 17;
+    let recent = [];
+    const levelNames = {1:"one trait",2:"two traits",3:"conflicting cues",4:"compare travelers",5:"compare travelers",6:"compare travelers"};
+    async function api(path, body) {
+      const response = await fetch(path, body ? {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)} : {});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Request failed");
+      return data;
+    }
+    function partyHtml(party) {
+      if (!party) return "";
+      return `<div class="party">${party.map((traveler,i)=>`<div class="traveler"><div class="traveler-label">Traveler ${i+1}</div><div class="trait-list">${Object.entries(traveler).map(([key,value])=>`<div class="trait">${key}<b>${value}</b></div>`).join("")}</div></div>`).join("")}</div>`;
+    }
+    function renderRoute(route, hasDecision) {
+      if (!hasDecision) {
+        $("routeMeta").textContent = "waiting for a decision";
+        $("routeView").innerHTML = `<div class="route-empty">Take a round to record the spikes and active synapses.</div>`;
+        return;
+      }
+      if (!route) {
+        $("routeMeta").textContent = "server restart needed";
+        $("routeView").innerHTML = `<div class="route-empty">This server was started before spike-route recording was added. Stop it with Ctrl+C, restart with <code>.venv/bin/python -m demo</code>, then take another round.</div>`;
+        return;
+      }
+      const ticks = route?.ticks || [];
+      if (!ticks.length) {
+        $("routeMeta").textContent = "no recorded activity";
+        $("routeView").innerHTML = `<div class="route-empty">No spikes were recorded for the last decision.</div>`;
+        return;
+      }
+      const column = 230, left = 76, width = Math.max(560, left*2 + ticks.length*column);
+      const maxNodes = Math.max(1,...ticks.map(t=>t.nodes.length));
+      const height = Math.max(205, 86 + maxNodes*34);
+      const xs = ticks.map((_,i)=>left+i*column);
+      const positions = new Map();
+      ticks.forEach((tick,i)=>{
+        const n=tick.nodes.length;
+        tick.nodes.forEach((item,j)=>positions.set(`${i}:${item.position.join(":")}`,{x:xs[i],y:80+(j+1)*(height-112)/(n+1),item}));
+      });
+      const edges=[];
+      ticks.forEach((tick,i)=>{
+        if(i===0)return;
+        tick.edges.forEach(edge=>{
+          const a=positions.get(`${i-1}:${edge.from.join(":")}`), b=positions.get(`${i}:${edge.to.join(":")}`);
+          if(a&&b) edges.push(`<line class="route-edge" marker-end="url(#route-arrow)" x1="${a.x+7}" y1="${a.y}" x2="${b.x-8}" y2="${b.y}"/>`);
+        });
+      });
+      const headings=ticks.map((tick,i)=>{
+        const kinds=new Set(tick.nodes.map(n=>n.kind));
+        const label=kinds.has("sensory")?"SENSORY":kinds.has("motor")?"ACTION":kinds.has("relay")?"RELAY": "NEURAL";
+        return `<text class="route-head" x="${xs[i]}" y="23" text-anchor="middle">TICK ${tick.tick} · ${label}</text><text class="route-count" x="${xs[i]}" y="41" text-anchor="middle">${tick.nodes.length} cells fired</text>`;
+      });
+      const colors={sensory:"#86f0c2",relay:"#84baff",motor:"#efca7c",neuron:"#c1a8ff"};
+      const nodes=[];
+      ticks.forEach((tick,i)=>tick.nodes.forEach((item,j)=>{
+        const p=positions.get(`${i}:${item.position.join(":")}`), color=colors[item.kind]||colors.neuron;
+        const short=item.label.length>23?item.label.slice(0,21)+"…":item.label;
+        nodes.push(`<g><title>${escapeHtml(item.label)} · ${item.position.join(", ")}</title><circle class="route-node" cx="${p.x}" cy="${p.y}" r="6" fill="${color}"/><text class="route-name" x="${p.x+12}" y="${p.y+3}">${escapeHtml(short)}</text></g>`);
+      }));
+      $("routeMeta").textContent = `${ticks.length} ticks · ${ticks.reduce((n,t)=>n+t.edges.length,0)} active connections`;
+      $("routeView").innerHTML = `<svg class="route-svg" role="img" aria-label="Spike propagation through ${ticks.length} recorded ticks" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><marker id="route-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#5a9383"/></marker></defs>${headings.join("")}${edges.join("")}${nodes.join("")}</svg>`;
+    }
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch]));
+    }
+    function render(data) {
+      const level = Number(data.level);
+      $("level").value = String(level);
+      $("taskMeta").textContent = `Level ${level} · ${levelNames[level]}`;
+      $("seedLabel").textContent = `seed ${data.seed}`;
+      $("trials").innerHTML = `${data.trials} <em>rounds</em>`;
+      $("training").textContent = data.training_accuracy == null ? "—" : `${Math.round(data.training_accuracy*100)}%`;
+      $("heldout").textContent = `${data.evaluation.correct}/${data.evaluation.total}`;
+      $("synapses").textContent = data.neural.synapses.toLocaleString();
+      $("neurons").textContent = data.neural.neurons.toLocaleString();
+      $("channels").textContent = data.neural.sensory_channels.toLocaleString();
+      $("spikes").textContent = data.neural.active_spikes.toLocaleString();
+      const party = data.last_trial?.party;
+      if (!party) {
+        $("stage").innerHTML = `<div class="stage-empty"><div class="glyph">⌁</div><div>Choose <b>Next round</b> to see the brain act.</div></div>`;
+      } else {
+        const t = data.last_trial;
+        const result = t.accepted ? `<div class="result good"><span class="result-icon">✓</span><div class="result-text">The party crossed. <span>Reward +1</span></div></div>` : `<div class="result bad"><span class="result-icon">×</span><div class="result-text">The party was turned away. <span>Reward −1</span></div></div>`;
+        $("stage").innerHTML = `<div class="stage-top"><div class="round"><strong>Round ${t.trial}</strong> · visible sensory input</div><div class="signal">Action: <b>${t.action || "no gate"}</b></div></div>${partyHtml(party)}${result}<div class="history-label">RECENT OUTCOMES</div><div class="history">${recent.map(ok=>`<i class="${ok?"good":"bad"}"></i>`).join("")}</div>`;
+      }
+      const drives = data.neural.motor_drive || {};
+      const values = [Number(drives.sun || 0), Number(drives.moon || 0)];
+      const max = Math.max(...values.map(Math.abs), .000001);
+      [["sun",values[0]],["moon",values[1]]].forEach(([key,value])=>{
+        $(key+"bar").style.width = `${Math.min(100,Math.abs(value)/max*100)}%`;
+        $(key+"value").textContent = Number(value).toFixed(2);
+      });
+      const positions = data.neural.spikes || [];
+      $("activity").innerHTML = positions.slice(0,36).map((p,i)=>{
+        const x = ((Number(p[0]||0)*37 + Number(p[1]||0)*19 + i*23) % 92) + 3;
+        const y = ((Number(p[1]||0)*31 + Number(p[2]||0)*17 + i*29) % 82) + 8;
+        return `<i class="neuron" style="left:${x}%;top:${y}%"></i>`;
+      }).join("");
+      $("rule").textContent = data.rule ? ` · ${data.rule}` : "";
+      $("reveal").hidden = Boolean(data.rule);
+      renderRoute(data.last_trial?.route, Boolean(data.last_trial));
+    }
+    async function step() {
+      const data = await api("/api/step", {});
+      if (data.last_trial) { recent.push(data.last_trial.accepted); recent = recent.slice(-18); }
+      render(data);
+    }
+    async function withBusy(fn) {
+      if (busy) return;
+      busy = true; ["next","batch","reset"].forEach(id=>$(id).disabled=true);
+      try { await fn(); } catch (error) { alert(error.message); }
+      finally { busy=false; ["next","batch","reset"].forEach(id=>$(id).disabled=false); }
+    }
+    $("next").addEventListener("click",()=>withBusy(step));
+    $("batch").addEventListener("click",()=>withBusy(async()=>{for(let i=0;i<10;i++) await step();}));
+    $("reset").addEventListener("click",()=>withBusy(async()=>{
+      seed += 1; recent=[];
+      const data=await api("/api/reset",{level:Number($("level").value),seed});
+      $("rule").textContent=""; render(data);
+    }));
+    $("level").addEventListener("change",()=>$("reset").click());
+    $("reveal").addEventListener("click",()=>withBusy(async()=>render(await api("/api/reveal",{}))));
+    api("/api/state").then(render).catch(error=>{$("stage").textContent=error.message;});
+  </script>
+</body>
+</html>
