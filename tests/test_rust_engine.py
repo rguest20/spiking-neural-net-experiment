@@ -117,6 +117,16 @@ class RustEngineTest(unittest.TestCase):
         ).config_toml())
         self.assertEqual(parsed["dendritic_competence_threshold"], 0.20)
 
+    def test_dendritic_require_volatility_defaults_validates_and_round_trips(self):
+        self.assertIs(resolve_options(MENUS, 29)["dendritic_require_volatility"], False)
+        with self.assertRaises(ValueError):
+            RustSpikingBrain(MENUS, 29, dendritic_require_volatility=1)
+        parsed = tomllib.loads(RustSpikingBrain(
+            MENUS, 29, systems=FULL, associative=True, dendritic_branches=3,
+            dendritic_competence_threshold=0.20, dendritic_require_volatility=True,
+        ).config_toml())
+        self.assertIs(parsed["dendritic_require_volatility"], True)
+
     def test_vte_referee_is_default_for_associative_reward_prediction_brains(self):
         defaults = resolve_options(MENUS, 29, systems=FULL, associative=True)
         referee = load_config("vte_referee")

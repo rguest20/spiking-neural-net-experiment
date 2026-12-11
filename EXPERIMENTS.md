@@ -8051,3 +8051,112 @@ The #72 gate test now tags its contact, and the frozen-switch test now checks st
 **Interpretation.** Requiring a mastered contact before recruitment seems to reduce false recruitment in three-branch mode. Red-after-Blue retention improved further, and Sequential retention and Signaling did not regress. This is a four-seed result and does not show generalisation. The acquisition cost persists across #69, #72 and #73, which suggests it does not come from when regimes switch. The cause is more likely the extra branches themselves: each new branch starts from zero stable strength, and the labile and fast traces are shared. The cued-Foraging drop rests mostly on one seed and needs more seeds before it can be attributed to the mechanism.
 
 **Artifact:** [four-seed screen](results/exp73_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #74 — Warm-Started Dendritic Branch Recruitment
+
+**Base checkpoint.** Committed #73 as `7bdae38` on `exp73-belief-consolidation-fix`, then branched `exp74-warm-dendritic-recruitment` from it.
+
+**Hypothesis tested.** #73 attributed the lost Dungeon acquisition (0.908 → 0.842) to newly recruited branches (`b ≥ 1`) starting at zero stable strength, which would discard shared habits such as `courtyard → take → east → open` after a regime switch.
+
+**Mechanism.** Added `dendritic_warm_start` (opt-in, default `false`, so #73 behaviour is unchanged). In `RewardSystem::shift_regime_if_allowed`:
+- before the shift, record which branches have zero `branch_usage`;
+- after the shift, for each branch that has just been recruited, copy each plastic reward contact's pre-shift belief-weighted readout into the new branch: `stable_branches[new_b] = stable_for_belief(prev_belief)`;
+- then re-sync the cached readouts.
+
+The copy happens once per branch per lifetime, is local to each synapse, and is triggered only by the brain's own regime signal. Contacts that do not yet have a branch vector are skipped, because lazy initialisation already fills every branch from their scalar `stable`.
+
+**Verification.**
+- New Rust test `warm_started_branch_inherits_consolidation_and_diverges_only_where_contradicted`:
+  - Cold control: Branch 1 starts at 0.
+  - Warm start: Branch 1 starts at 0.50 on the shared contact and 0.40 on the contradicted contact.
+  - With belief on Branch 1 and repeated negative error on the contradicted contact, its Branch 1 value falls to ≤ 0.15 while Branch 0 stays at 0.40. The shared contact stays at 0.50 on both branches.
+- Python round-trip and validation test for the new option.
+- `cargo test`, the Python unittests, `git diff --check` and all `experiments.engine_regression` scenarios pass.
+- The screen's `integrated_default` control reproduced #62 exactly (geo mean 0.8649777429815745, seed for seed).
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | 0.9083 | 0.5750 | 0.9792 | 0.7324 | 56.00 / 113.75 | **0.864978** |
+| #73 `dendritic_3_fixed` (reference) | 0.8154 | 0.9458 | 0.8417 | **0.7750** | 1.0000 | 0.7988 | 57.00 / 97.75 | 0.874322 |
+| `dendritic_2_warm` | 0.7764 | 0.9238 | 0.8417 | 0.6667 | 1.0000 | 0.7285 | 51.25 / 99.50 | 0.837102 |
+| `dendritic_3_warm` | 0.7812 | 0.9443 | 0.8542 | 0.6917 | 1.0000 | 0.7285 | 55.25 / 102.75 | 0.847546 |
+
+Per seed, `dendritic_3_warm` scored:
+- Red-after-Blue: 0.900, 0.733, 0.833 and 0.300. Seed 59 fell from 0.667 under #73 fixed to 0.300.
+- Cued Foraging: 84, 157, 96 and 74.
+
+**Gate decision.** Both candidates failed the screen gate: geo mean ≤ 0.864978, acquisition < 0.900 and cued Foraging < 112. The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Diagnostic: where acquisition is lost.** Dungeon acquisition is (Red-after-Red + Blue-after-Blue) / 60, so I split it by panel:
+- Red-after-Red was 30/30 on all four seeds for the control, every #73 candidate and every #74 candidate (one exception: #73 `dendritic_2_fixed` seed 47, 29/30). Red habits are not lost.
+- The whole shortfall is in the Blue-after-Blue panel. Every branched variant was pinned at about 20/30 (for example 20, 20, 20, 20 for `dendritic_3_fixed`), while the control scored 29, 24, 20 and 25.
+- A rerun of seed 47 split by start room showed a Blue-after-Blue courtyard score of 0/10 for all three conditions (control, `dendritic_3_fixed`, `dendritic_3_warm`), with 10/10 from both Blue-side starts. On the other seeds, a score of exactly 20/30 suggests that the branched variants lose one entire start room, most likely the courtyard. That was not checked room by room.
+- Branches are recruited during Red training, before any contradicting evidence. After Red, branch usage was about 43k / 7k / 6k and belief favoured Branch 1 (0.60 fixed, 0.49 warm). The #73 active-contact guard therefore does not stop recruitment in a stationary task, because high-competence contacts produce occasional large negative errors.
+
+**Neural vs. external.** Warm start is a local synaptic copy triggered by the brain-internal regime signal. It uses no task identity and no hidden environment state, and the environment cannot trigger it. The constants are design choices, not learned values.
+
+**Interpretation.** The hypothesis is refuted. Warm start raised acquisition only slightly (0.842 → 0.854), lowered Red-after-Blue (0.775 → 0.692) and lowered Sequential speed and Signaling. This is consistent with warm-started branches carrying Red habits into the Blue branch and weakening separation. The persistent acquisition cost is not loss of shared Red habits. It is a failure to learn the Blue-phase courtyard route that conflicts with Red, together with spurious recruitment during stationary Red training. These are four-seed observations only.
+
+**Artifact:** [four-seed screen](results/exp74_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #75 — Volatility-Gated Dendritic Regime Switching
+
+**Base checkpoint.** #74 was archived as `85eb741` on `exp74-warm-dendritic-recruitment`. `exp75-volatility-gated-dendritic` was branched from #73 `7bdae38`, so branches still start cold; #74 showed that warm starts carry Red habits into Blue. Only #74's documentation and screen artifact were carried forward, not its warm-start code.
+
+**Hypothesis tested.** #74 found that branches are recruited during stationary Red training. The hypothesis was that isolated exploratory errors cause this, and that requiring sustained outcome volatility (fast minus slow surprise, the signal behind `stable_writes_paused`) would keep Red on Branch 0 and leave later branches for Blue.
+
+**Mechanism.** Added opt-in `dendritic_require_volatility` (default `false`). During learning, it adds one more condition to #73's competence and active-contact checks before a regime can shift on a negative error or stall: either `stable_writes_paused` is set, or `volatility() > 0.15`, the same level that pauses stable writes. Frozen recall is not gated. Volatility is read before the current outcome updates the surprise traces, so one error cannot open the gate by itself. Because the fast trace moves 0.2 per outcome and the slow trace 0.02, a single error of magnitude 1 can raise volatility to about 0.16, so a second surprise straight afterwards counts as sustained. Surprise traces persist across `start_episode`.
+
+**Verification.** Three Rust unit tests in `engine/src/neuromodulation/reward.rs` (`#[cfg(test)] mod tests`):
+- `isolated_error_in_a_stationary_stream_does_not_recruit_when_volatility_is_required`:
+  - Without the gate, an isolated −1 error recruits Branch 1.
+  - With the gate and fast and slow surprise matched, the same error does not, and `branch_usage[1]` stays 0.
+  - Frozen recall still switches with the gate on.
+- `sustained_volatility_recruits_a_cold_branch_that_then_stays_put`:
+  - The first error is blocked; the next one, with volatility above 0.15, recruits Branch 1, whose `stable_branches[1]` starts at 0.0.
+  - Once volatility settles below 0.05, an isolated error no longer moves the belief.
+  - Consolidation then writes mainly into Branch 1.
+- `single_branch_ignores_the_volatility_requirement`: with `dendritic_branches = 1`, a mixed stream of surprises, rewards and a stall leaves belief, usage, prediction, volatility and the contact's stable, labile, weight and branch traces bit-identical with the flag on or off.
+- A Python round-trip and validation test for the new option.
+- `cargo test` (142 Rust tests), the Python unittests (296), every `experiments.engine_regression` scenario and `git diff --check` pass.
+- The screen's `integrated_default` control reproduced #62 (`c4991a0`) exactly (geo mean 0.8649777429815745, seed for seed), so the default single-branch path is bit-identical end to end.
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | **0.9083** | 0.5750 | 0.9792 | 0.7324 | **56.00 / 113.75** | 0.864978 |
+| #73 `dendritic_3_fixed` (reference) | 0.8154 | 0.9458 | 0.8417 | 0.7750 | 1.0000 | 0.7988 | 57.00 / 97.75 | 0.874322 |
+| `vol_dendritic_2` | 0.8237 | 0.9341 | 0.8417 | 0.6583 | 1.0000 | 0.7656 | 49.75 / 93.75 | 0.863599 |
+| `vol_dendritic_3` | **0.8281** | 0.9443 | 0.8667 | **0.7833** | 1.0000 | 0.7832 | 49.75 / 94.75 | **0.874420** |
+
+Per seed, `vol_dendritic_3` scored:
+- Red-after-Red: 30/30 on all four seeds.
+- Blue-after-Blue: 22, 26, 20 and 20 (control 29, 24, 20, 25).
+- Red-after-Blue: 28, 23, 22 and 21 out of 30, so at least 0.70 on every seed.
+- Uncued Foraging: 36, 50, 57 and 56 (control 45, 56, 54, 69).
+- Cued Foraging: 51, 163, 101 and 64 (control 86, 167, 95, 107).
+
+Uncued Foraging was identical seed for seed for the two- and three-branch variants.
+
+**`branch_usage` diagnostic.** These replays use the screen protocol and reproduce its panel scores.
+
+| Run | After Red: usage / belief | After Blue: usage / belief | Blue-after-Blue by start (courtyard, hallway, garden) |
+| --- | --- | --- | --- |
+| #73 `dendritic_3_fixed` s47 | 43k / 7k / 6k; 0.20 / 0.60 / 0.20 | 54k / 34k / 12k; 0.25 / 0.27 / 0.48 | 0 / 10 / 10 |
+| `vol_dendritic_3` s47 | 44k / 14k / 7k; 0.52 / 0.30 / 0.19 | 74k / 15k / 35k; 1.00 / 0.00 / 0.00 | 0 / 10 / 10 |
+| #73 `dendritic_3_fixed` s17 | 60k / 4k / 3k; 0.17 / 0.30 / 0.53 | 67k / 29k / 11k; 0.30 / 0.22 / 0.47 | 3 / 10 / 9 |
+| `vol_dendritic_3` s17 | 60k / 5k / 9k; 0.60 / 0.19 / 0.21 | 89k / 17k / 19k; 0.08 / 0.82 / 0.10 | 2 / 10 / 10 |
+| `vol_dendritic_2` s47 | 48k / 20k; 0.70 / 0.30 | 84k / 49k; 0.98 / 0.02 | 0 / 10 / 10 |
+
+The prediction that Red would stay about 100% on Branch 0 was **not** met. The volatility gate recruited secondary branches during Red training at least as much as #73 did. A 128-episode chunked trace of seed 47 shows why. Chunking changes the environment seed stream, so this is approximate. During stationary Red training, uncertainty pauses fired on 24–86 of every 128 outcomes, and still on 24–44 after competence exceeded 0.5. Both #73 and #75 first recruited between episodes 384 and 512, as competence crossed 0.20. Late in Blue the pause rate fell to 4–7 of 128. Red outcomes in this Dungeon remain volatile at the 0.15 threshold throughout training, so sustained volatility does not separate stationary noise from a real rule change here. The Blue courtyard start (0–3 of 10) still fails in every condition, including the control on seed 47.
+
+**Gate decision.** `vol_dendritic_3` passed the geo-mean gate (0.874420 > 0.864978) but failed Dungeon acquisition (0.8667 < 0.900) and both Foraging safeguards (49.75 < 55.0; 94.75 < 112.0). `vol_dendritic_2` failed every gate. The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Neural vs. external.** The gate reads two brain-internal leaky surprise integrators and the existing pause flag. It uses no task identity or hidden environment state, and the environment cannot set it. The 0.15 threshold was taken from the existing pause threshold, not tuned.
+
+**Interpretation.** The mechanism works as specified in unit tests but is refuted as a fix for spurious recruitment in Dungeon. In this task, Red outcome volatility does not stay below 0.15 once the task is learnt. Red-after-Blue retention (0.783) and sequential speed matched or slightly exceeded #73, but the Blue courtyard deficit and the Foraging cost remain. Seed 17 accounts for most of the Foraging drop. The common factor in #69–#75 is that the brain cannot tell its own noisy competence in a stationary task from a rule change using scalar surprise statistics. These are four-seed results.
+
+**Artifact:** [four-seed screen](results/exp75_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.

@@ -11,6 +11,7 @@ SYSTEMS = ("short-term", "reward", "replay", "prediction")
 STABILITY_PREVIOUS = {
     "dendritic_branches": 1,
     "dendritic_competence_threshold": 0.0,
+    "dendritic_require_volatility": False,
     "synaptic_inertia": 0.0,
     "synaptic_asymmetry": False,
     "competence_gated_inertia": True,

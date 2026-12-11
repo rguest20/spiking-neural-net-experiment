@@ -58,6 +58,13 @@ CANDIDATES = {
     "dendritic_3_fixed": ("integrated_default", {
         "dendritic_branches": 3, "dendritic_competence_threshold": 0.20,
     }),
+    # #75: #73's guard plus a sustained-volatility requirement for learning-time switches.
+    "vol_dendritic_2": ("integrated_default", {
+        "dendritic_branches": 2, "dendritic_competence_threshold": 0.20, "dendritic_require_volatility": True,
+    }),
+    "vol_dendritic_3": ("integrated_default", {
+        "dendritic_branches": 3, "dendritic_competence_threshold": 0.20, "dendritic_require_volatility": True,
+    }),
     "dendritic_2": ("integrated_default", {"dendritic_branches": 2}),
     "dendritic_3": ("integrated_default", {"dendritic_branches": 3}),
     "baseline": ("baseline", {}),

@@ -43,6 +43,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     reward_pairing_decay=0.5, reward_tag_capture=1.0, reward_reconsolidation=True,
                     dendritic_branches=1,
                     dendritic_competence_threshold=0.0,
+                    dendritic_require_volatility=False,
                     synaptic_inertia=None, competence_gated_inertia=None, synaptic_asymmetry=None, synaptic_soft_bounds=False,
                     synaptic_error_release=False, temporal_context=None, uncertainty_pause=None,
                     context_gated_plasticity=None, event_uncertainty=None,
@@ -175,6 +176,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("multiple dendritic branches require the neural reward system")
     if not _real(dendritic_competence_threshold) or not 0.0 <= dendritic_competence_threshold <= 1.0:
         raise ValueError("dendritic_competence_threshold must be finite and in [0, 1]")
+    if not isinstance(dendritic_require_volatility, bool):
+        raise ValueError("dendritic_require_volatility must be a boolean")
     if not isinstance(tonic_motor_drive, bool):
         raise ValueError("tonic_motor_drive must be a boolean")
     if not _real(synaptic_inertia) or synaptic_inertia < 0:
@@ -352,6 +355,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "reward_tag_capture": float(reward_tag_capture), "reward_reconsolidation": reward_reconsolidation,
         "dendritic_branches": dendritic_branches,
         "dendritic_competence_threshold": float(dendritic_competence_threshold),
+        "dendritic_require_volatility": dendritic_require_volatility,
         "synaptic_inertia": float(synaptic_inertia),
         "competence_gated_inertia": competence_gated_inertia,
         "synaptic_asymmetry": synaptic_asymmetry,

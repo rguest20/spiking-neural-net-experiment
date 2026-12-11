@@ -664,3 +664,32 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     instead of zero, to test whether the persistent acquisition cost comes
     from starting branches empty. See
     [#73 results](EXPERIMENTS.md#73--belief-synced-branch-readouts-and-active-contact-regime-guard).
+
+74. **Warm-started dendritic branch recruitment** *(tested, not promoted).*
+    When a branch is first recruited, copy each plastic reward contact's
+    pre-shift belief-weighted stable strength into it (opt-in
+    `dendritic_warm_start`). Acquisition barely moved (0.854) and
+    Red-after-Blue fell (0.692), so the gate failed. Per-panel analysis showed
+    Red-after-Red at 30/30 everywhere; the loss is the Blue-phase courtyard
+    start, and branches are recruited during stationary Red training.
+    Follow-ups: (a) require the *same* contact's surprise to persist across
+    several episodes before recruiting (a local, sustained-surprise
+    criterion) to stop spurious recruitment in stationary tasks; (b) find out
+    why the courtyard route that conflicts with Red does not consolidate on
+    the Blue branch. See
+    [#74 results](EXPERIMENTS.md#74--warm-started-dendritic-branch-recruitment).
+
+75. **Volatility-gated dendritic regime switching** *(tested, not promoted).*
+    On top of #73's guard, a learning-time regime switch also requires
+    sustained outcome volatility (`stable_writes_paused` or fast-minus-slow
+    surprise > 0.15). Unit tests confirm that isolated errors are blocked.
+    In Dungeon, however, Red outcomes stay volatile throughout training
+    (pauses on 20–40% of outcomes after mastery), so branches were still
+    recruited during stationary Red training. The four-seed geo mean
+    (0.874) and Red-after-Blue (0.783) were good, but acquisition (0.867)
+    and Foraging (49.75 / 94.75) failed the gates. Follow-ups: (a) compare
+    surprise against the contact's own learned error variance, which
+    tolerates expected noise, instead of a fixed 0.15; (b) investigate the
+    Blue courtyard failure directly, because it also fails in the control
+    on seed 47 and may not be a branching problem. See
+    [#75 results](EXPERIMENTS.md#75--volatility-gated-dendritic-regime-switching).

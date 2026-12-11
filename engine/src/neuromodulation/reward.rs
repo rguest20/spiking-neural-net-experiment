@@ -16,6 +16,8 @@ const SYNAPTIC_RELEASE_INERTIA: f64 = 0.1;
 const CONSOLIDATION_CONTEXT_SIMILARITY: f64 = 0.85;
 /// Belief-weighted stable strength an active motor contact needs before a learning-time regime switch.
 const ACTIVE_CONTACT_MASTERY: f64 = 0.20;
+/// Matches the surprise level at which uncertainty pauses stable writes.
+const REGIME_VOLATILITY: f64 = 0.15;
 
 fn sensory_cosine(first: &SensoryPattern, second: &SensoryPattern) -> f64 {
     if first.is_empty() || second.is_empty() {
@@ -33,6 +35,8 @@ pub struct RewardOptions {
     pub reconsolidate: bool,
     pub dendritic_branches: usize,
     pub dendritic_competence_threshold: f64,
+    /// Require sustained outcome volatility before a learning-time regime switch.
+    pub dendritic_require_volatility: bool,
     /// Scale reward updates down as a contact's slowly consolidated component grows.
     pub synaptic_inertia: f64,
     pub competence_gated_inertia: bool,
@@ -72,6 +76,7 @@ pub struct RewardSystem {
     pub regime_belief: Vec<f64>,
     pub branch_usage: Vec<f64>,
     pub dendritic_competence_threshold: f64,
+    pub dendritic_require_volatility: bool,
     pub synaptic_inertia: f64,
     pub competence_gated_inertia: bool,
     pub synaptic_asymmetry: bool,
@@ -151,6 +156,7 @@ impl RewardSystem {
             regime_belief: vec![0.0; options.dendritic_branches.max(1)],
             branch_usage: vec![0.0; options.dendritic_branches.max(1)],
             dendritic_competence_threshold: options.dendritic_competence_threshold,
+            dendritic_require_volatility: options.dendritic_require_volatility,
             synaptic_inertia: options.synaptic_inertia,
             competence_gated_inertia: options.competence_gated_inertia,
             synaptic_asymmetry: options.synaptic_asymmetry,
@@ -313,13 +319,20 @@ impl RewardSystem {
         strongest
     }
 
+    /// Outcome surprise has risen above its slow baseline for a sustained run, not a single error.
+    fn regime_volatile(&self) -> bool {
+        self.stable_writes_paused || self.volatility() > REGIME_VOLATILITY
+    }
+
     /// During learning, a new regime is recruited only once the brain is broadly competent
-    /// and the contradicted decision itself rests on a consolidated contact.
+    /// and the contradicted decision itself rests on a consolidated contact. Optionally the
+    /// outcome stream must also be volatile. Frozen recall is never gated.
     fn regime_switch_allowed(&self, lattice: &Lattice, learning: bool) -> bool {
-        !learning
-            || self.dendritic_competence_threshold == 0.0
+        if !learning { return true; }
+        let competent = self.dendritic_competence_threshold == 0.0
             || (self.global_competence >= self.dendritic_competence_threshold
-                && (self.regime_belief[0] < 0.5 || self.max_active_stable(lattice) >= ACTIVE_CONTACT_MASTERY))
+                && (self.regime_belief[0] < 0.5 || self.max_active_stable(lattice) >= ACTIVE_CONTACT_MASTERY));
+        competent && (!self.dendritic_require_volatility || self.regime_volatile())
     }
 
     fn shift_regime_if_allowed(&mut self, lattice: &mut Lattice, magnitude: f64, learning: bool) {
@@ -1122,5 +1135,213 @@ impl RewardSystem {
 
     pub fn prediction_cells(&self) -> [f64; 2] {
         self.prediction
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lattice::{ContextMode, Currents};
+
+    const SOURCE: Id = 0;
+    const PEER: Id = 1;
+    const MOTOR: Id = 2;
+    const OTHER_MOTOR: Id = 3;
+
+    fn options(branches: usize, require_volatility: bool) -> RewardOptions {
+        RewardOptions {
+            decay: 0.9,
+            critic_decay: 0.9,
+            pairing_decay: None,
+            tag_capture: 0.0,
+            reconsolidate: false,
+            dendritic_branches: branches,
+            dendritic_competence_threshold: 0.20,
+            dendritic_require_volatility: require_volatility,
+            synaptic_inertia: 0.0,
+            competence_gated_inertia: true,
+            synaptic_asymmetry: false,
+            synaptic_soft_bounds: false,
+            synaptic_error_release: false,
+            uncertainty_pause: false,
+            event_uncertainty: true,
+            context_gated_plasticity: false,
+            context_protected_contradiction: false,
+            alarm_gain: 0.0,
+            fast_gain: 0.0,
+            fast_volatility: false,
+            attention: false,
+            fast_consolidation: 0.0,
+            td: false,
+            td_discount: 0.9,
+            frustration_gain: 0.0,
+            frustration_decay: 0.95,
+            frustration_suppression: true,
+        }
+    }
+
+    fn cell(pos: (i32, i32), kind: Kind, neighbours: Vec<Id>, motor: bool) -> Node {
+        let mut node = Node::new(pos, kind, neighbours);
+        node.refractory_ticks = 0;
+        if motor {
+            node.threshold = 0.1;
+            node.fixed_infrastructure = true;
+        }
+        node
+    }
+
+    fn step(lattice: &mut Lattice, system: &mut RewardSystem, stimulus: &[Id], currents: &[(Id, f64)]) {
+        let tick = lattice.context_clock + 1;
+        let previous = lattice.spikes.clone();
+        let mut merged = Currents::new();
+        for &(target, current) in currents {
+            merged.add(target, current);
+        }
+        for (target, current) in system.pending_currents(tick).unwrap() {
+            merged.add(target, current);
+        }
+        lattice.tick(stimulus, false, &[], &merged).unwrap();
+        system.observe_tick(lattice, &previous, tick, true).unwrap();
+    }
+
+    /// A source→motor contact consolidated to 0.50 on Branch 0, tagged by a fresh pairing,
+    /// in a broadly competent brain whose Branch 0 has already been used.
+    fn circuit(branches: usize, require_volatility: bool) -> (Lattice, RewardSystem) {
+        let mut lattice = Lattice::new(ContextMode::parse("off").unwrap(), false);
+        let mut source = cell((-1, 0), Kind::Associative, vec![PEER, MOTOR, OTHER_MOTOR], false);
+        source.association_targets = vec![PEER];
+        lattice.add_node(source).unwrap();
+        lattice.add_node(cell((-1, 1), Kind::Credit, vec![], false)).unwrap();
+        lattice.add_node(cell((1, 0), Kind::Plain, vec![], true)).unwrap();
+        lattice.add_node(cell((1, 1), Kind::Plain, vec![], true)).unwrap();
+        for target in [PEER, MOTOR, OTHER_MOTOR] {
+            lattice.nodes[SOURCE].forge_link(target, 0.3, true).unwrap();
+        }
+        let mut system = RewardSystem::new(options(branches, require_volatility));
+        system.attach(&mut lattice).unwrap();
+        system.motors.extend([MOTOR, OTHER_MOTOR]);
+        system.register_source(&mut lattice, SOURCE).unwrap();
+        system.register_source(&mut lattice, PEER).unwrap();
+        system.learning = true;
+        system.global_competence = 0.80;
+        if branches > 1 {
+            system.branch_usage[0] = 100.0;
+        }
+        step(&mut lattice, &mut system, &[SOURCE], &[]);
+        step(&mut lattice, &mut system, &[], &[(PEER, 2.0), (OTHER_MOTOR, -2.0)]);
+        assert!(system.eligibility.contains(&(SOURCE, MOTOR)));
+        let contact = link_mut(&mut lattice);
+        contact.stable_branches = vec![0.0; branches];
+        contact.stable_branches[0] = 0.50;
+        contact.stable = 0.50;
+        contact.refresh_weight();
+        (lattice, system)
+    }
+
+    fn contact(lattice: &Lattice) -> &Synapse {
+        lattice.nodes[SOURCE].link(MOTOR).unwrap()
+    }
+
+    fn link_mut(lattice: &mut Lattice) -> &mut Synapse {
+        lattice.nodes[SOURCE].link_mut(MOTOR).unwrap()
+    }
+
+    /// An outcome that falls well short of a confident positive prediction.
+    fn surprise(lattice: &mut Lattice, system: &mut RewardSystem) {
+        system.prediction = [1.0, 0.0];
+        let tick = lattice.context_clock;
+        system.feedback(lattice, 0.0, tick, true).unwrap();
+        assert!(system.last_prediction_error < -0.35);
+    }
+
+    #[test]
+    fn isolated_error_in_a_stationary_stream_does_not_recruit_when_volatility_is_required() {
+        let (mut control_lattice, mut control) = circuit(2, false);
+        surprise(&mut control_lattice, &mut control);
+        assert!(control.branch_usage[1] > 0.0, "without the gate an isolated error recruits");
+
+        let (mut lattice, mut system) = circuit(2, true);
+        // A long stationary stream leaves fast and slow surprise matched.
+        system.surprise_fast = 0.1;
+        system.surprise_slow = 0.1;
+        assert!(system.volatility() <= REGIME_VOLATILITY && !system.stable_writes_paused);
+        surprise(&mut lattice, &mut system);
+        assert_eq!(system.regime_belief, vec![1.0, 0.0]);
+        assert!(system.branch_usage[0] >= 100.0);
+        assert_eq!(system.branch_usage[1], 0.0, "Branch 1 must stay unrecruited");
+
+        // Frozen recall is never gated by volatility.
+        let (mut frozen_lattice, mut frozen) = circuit(2, true);
+        frozen.branch_usage[1] = 50.0;
+        frozen.learning = false;
+        frozen.observe_regime_stall(&mut frozen_lattice, false);
+        assert!(frozen.regime_belief[1] > 0.0);
+    }
+
+    #[test]
+    fn sustained_volatility_recruits_a_cold_branch_that_then_stays_put() {
+        let (mut lattice, mut system) = circuit(2, true);
+        let mut errors = 0;
+        while system.branch_usage[1] == 0.0 {
+            surprise(&mut lattice, &mut system);
+            errors += 1;
+            assert!(errors < 10);
+        }
+        assert!(errors >= 2, "the first error alone must not recruit");
+        assert!(system.volatility() > REGIME_VOLATILITY);
+        assert_eq!(contact(&lattice).stable_branches[1], 0.0, "the new branch starts cold");
+        while system.regime_belief[1] <= 0.5 {
+            surprise(&mut lattice, &mut system);
+            errors += 1;
+            assert!(errors < 10);
+        }
+
+        let mut calm = 0;
+        while system.volatility() > 0.05 {
+            system.prediction = [0.0, 0.0];
+            let tick = lattice.context_clock;
+            system.feedback(&mut lattice, 0.0, tick, true).unwrap();
+            calm += 1;
+            assert!(calm < 100);
+        }
+        let settled = system.regime_belief.clone();
+        surprise(&mut lattice, &mut system);
+        assert_eq!(system.regime_belief, settled, "an isolated error does not undo the switch");
+
+        let before = contact(&lattice).stable_branches.clone();
+        link_mut(&mut lattice).labile = 0.5;
+        lattice.reward = Some(system);
+        assert!(lattice.consolidate_reward_contact(SOURCE, MOTOR));
+        let after = &contact(&lattice).stable_branches;
+        assert!(after[1] - before[1] > 4.0 * (after[0] - before[0]), "{before:?} -> {after:?}");
+    }
+
+    #[test]
+    fn single_branch_ignores_the_volatility_requirement() {
+        let run = |require_volatility: bool| {
+            let (mut lattice, mut system) = circuit(1, require_volatility);
+            for reward in [0.0, 0.0, 1.0, 0.0, -1.0, 0.0] {
+                surprise_or_reward(&mut lattice, &mut system, reward);
+            }
+            system.observe_regime_stall(&mut lattice, true);
+            let link = contact(&lattice);
+            (
+                system.regime_belief.clone(),
+                system.branch_usage.clone(),
+                system.prediction,
+                system.volatility().to_bits(),
+                link.stable.to_bits(),
+                link.labile.to_bits(),
+                link.weight.to_bits(),
+                link.stable_branches.clone(),
+            )
+        };
+        assert_eq!(run(false), run(true));
+    }
+
+    fn surprise_or_reward(lattice: &mut Lattice, system: &mut RewardSystem, reward: f64) {
+        system.prediction = [1.0, 0.0];
+        let tick = lattice.context_clock;
+        system.feedback(lattice, reward, tick, true).unwrap();
     }
 }

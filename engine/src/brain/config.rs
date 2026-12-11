@@ -28,6 +28,8 @@ pub struct Config {
     pub dendritic_branches: usize,
     /// Minimum global competence required to recruit a new regime during learning.
     pub dendritic_competence_threshold: f64,
+    /// Gate learning-time regime switches on sustained surprise (fast minus slow) rather than isolated errors.
+    pub dendritic_require_volatility: bool,
     pub synaptic_inertia: f64,
     pub competence_gated_inertia: bool,
     pub synaptic_asymmetry: bool,
@@ -126,6 +128,7 @@ impl Default for Config {
             reward_reconsolidation: true,
             dendritic_branches: 1,
             dendritic_competence_threshold: 0.0,
+            dendritic_require_volatility: false,
             synaptic_inertia: 0.0,
             competence_gated_inertia: true,
             synaptic_asymmetry: false,

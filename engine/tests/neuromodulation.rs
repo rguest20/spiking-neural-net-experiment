@@ -29,6 +29,7 @@ fn options() -> RewardOptions {
         reconsolidate: false,
         dendritic_branches: 1,
         dendritic_competence_threshold: 0.0,
+        dendritic_require_volatility: false,
         synaptic_inertia: 0.0,
         competence_gated_inertia: true,
         synaptic_asymmetry: false,
