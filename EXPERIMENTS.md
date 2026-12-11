@@ -8702,3 +8702,88 @@ and uncued Foraging. Those three regressions remain part of the record.
 **Verification.** 150 Rust tests (including the updated preset reference
 map), 297 Python tests and all `experiments.engine_regression` scenarios
 pass. `git diff --check` is clean.
+
+## #87 Recall-only action-scoped stall VTE referee
+
+**Question.** Can the #86 stall-triggered referee improve frozen Red-after-Blue
+recall while leaving learning-time behavior unchanged and avoiding activation
+after an outcome has already arrived?
+
+**Change.** Added opt-in `vte_stall_uncertainty` (default false) and an internal
+`feedback_since_last_action` marker. An action clears the marker; feedback and
+episode/reset/boundary operations set it. The referee receives stall/brake
+uncertainty only when the option is enabled, `learn == false`, and the preceding
+action remains unresolved. Existing pause and conflict-cell activation remain
+unchanged. The seed-29 #80 checksum `0x625827080ed46c2a` still matches with the
+new option enabled, including 96 learning decisions, observed weights and
+belief, and decision RNG state. A separate test confirms a 4.0-to-1.5 dominant
+habit with an unresolved stall activates and compresses the referee, while a
+neutral feedback first prevents this new activation.
+
+**Four-seed screen.** Seeds 17, 29, 47 and 59; 1,024 dungeon episodes per
+training phase. `integrated_default` is the matched #80 control.
+
+| Metric | #80 control | #87 `recall_stall_vte` | Result |
+| --- | ---: | ---: | --- |
+| Geo mean normalized | 0.8748760436 | 0.8748760436 | Equal; meets the stated `> 0.874876` cutoff |
+| Red-after-Blue | 71/120 (0.5917) | 94/120 (0.7833) | +23 wins |
+| Dungeon acquisition | 0.9000 | 0.9000 | Aggregate equal |
+| Foraging uncued / cued | 57.75 / 113.25 | 57.75 / 113.25 | Equal |
+| Doors / Signaling | 0.9792 / 0.7109 | 0.9792 / 0.7109 | Equal |
+| Sequential speed / retention | 0.8667 / 0.9414 | 0.8667 / 0.9414 | Equal |
+
+Acquisition moved between seeds despite an unchanged aggregate: Red-after-Red
+and Blue-after-Blue were 30/30, 30/23, 30/20, 30/23 for the control and
+30/30, 30/26, 30/20, 30/20 for #87. Thus seed 59 regressed on Blue-after-Blue;
+the four-seed aggregate is not evidence of per-seed non-regression. Foraging
+was identical for every seed. The screen gate uses the requested aggregate
+metrics. The literal numeric geo cutoff was exceeded narrowly, so the
+conditional 12-seed runs proceeded even though candidate and control geo
+values tie at full reported precision.
+
+**Twelve-seed confirmation.**
+
+| Metric | #80 reference | #87 `recall_stall_vte` | Result |
+| --- | ---: | ---: | --- |
+| Geo mean normalized | 0.8650152600 | 0.8655210685 | +0.000506 |
+| Dungeon acquisition | 0.888889 | 0.893056 | +0.004167 |
+| Red-after-Blue | 213/360 (0.5917) | 261/360 (0.7250) | +48 wins |
+| Foraging uncued / cued | 50.75 / 97.1667 | 50.75 / 97.1667 | Equal |
+| Doors / Signaling | 0.911458 / 0.789063 | 0.911458 / 0.789063 | Equal |
+| Sequential speed / retention | 0.826986 / 0.952474 | 0.826986 / 0.952474 | Equal |
+
+Red-after-Blue by seed was 16, 30, 22, 26, 23, 25, 9, 13, 26, 21, 29 and 21
+out of 30. The lower scores on seeds 71 and 79 remain visible despite the
+aggregate gain.
+
+**Twelve-seed Cognitive Suite.**
+
+| Candidate | Safe choice | Reversal safe | Net reward | Chain enter | Safe pace | Chain success | Baseline goal | Detour goal | Shortcut adoption | Mean steps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| #80 `content_dendritic_3` | 1.000 | 1.000 | 119.829 | 0.322 | 0.667 | 0.322 | 0.046 | 0.000 | 0.000 | 17.759 |
+| #87 `recall_stall_vte` | 1.000 | 1.000 | 119.829 | 0.322 | 0.667 | 0.322 | 0.046 | 0.000 | 0.000 | 17.759 |
+
+The cognitive profile is bit-identical to #80. Risk avoidance and reversal
+remain successful, while chain success is 0.322 and neither detour completion
+nor shortcut adoption occurs. The recall change establishes no additional
+cross-domain capability.
+
+**Promotion decision: promote `vte_stall_uncertainty = true`.** All listed
+12-seed tournament thresholds pass, and every other metric matches or exceeds
+#80. The setting is enabled in `configs/integrated_default.toml`,
+`configs/vte_referee.toml`, `configs/autonomous_continuous.toml`, and the
+integrated/referee defaults in `brain/options.py`. `experiments.engine_regression`
+passes all stored scenarios. Verification also passes: 152 Rust tests, 298
+Python tests, and `git diff --check`.
+
+**Neural versus external and limits.** The forward model, learned synaptic
+weights and motor readout remain the learned mechanism. The new guard is a
+hand-set general runtime rule over the brain's stall, feedback and action state;
+it is not an emergent neural comparator. The experiment did not change
+environment logic or supply an action sequence. The 12-seed retention gain
+generalizes on aggregate, but two seeds remain weak and the Cognitive Suite
+shows no new chain or spatial skill.
+
+**Artifacts:** [four-seed screen](results/exp87_screen.jsonl),
+[twelve-seed confirmation](results/exp87_confirm.jsonl), and
+[twelve-seed Cognitive Suite](results/exp87_cognitive_suite.jsonl).

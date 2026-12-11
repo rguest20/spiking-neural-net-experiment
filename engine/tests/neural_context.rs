@@ -264,7 +264,7 @@ fn config(context_mode: &str) -> Config {
         memory_keep_refresh: false,
         memory_release_scope: "global".into(),
         local_gate_noise: "bounded".into(),
-        vte_lookahead: false, spiking_vte: false, vte_max_depth: 1, vte_rollout_depth: 1, vte_value_gain: 0.0, vte_change_gain: 0.0, forward_model_rate: 0.15, vte_habit_attenuation: 0.0,
+        vte_lookahead: false, spiking_vte: false, vte_max_depth: 1, vte_rollout_depth: 1, vte_value_gain: 0.0, vte_change_gain: 0.0, forward_model_rate: 0.15, vte_habit_attenuation: 0.0, vte_stall_uncertainty: false,
         tonic_motor_drive: false,
         subgoal_dopamine_gain: 0.0,
     }

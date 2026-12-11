@@ -99,6 +99,16 @@ class RustEngineTest(unittest.TestCase):
         self.assertEqual(config["failed_action_decay"], 0.985)
         self.assertTrue(config["failed_action_clear_on_reward"])
 
+    def test_vte_stall_uncertainty_is_opt_in_boolean_and_round_trips(self):
+        self.assertIs(resolve_options(MENUS, 29)["vte_stall_uncertainty"], False)
+        for value in (1, "yes", None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 29, vte_stall_uncertainty=value)
+        config = tomllib.loads(RustSpikingBrain(
+            MENUS, 29, vte_stall_uncertainty=True,
+        ).config_toml())
+        self.assertIs(config["vte_stall_uncertainty"], True)
+
     def test_vte_rollout_depth_defaults_to_one_and_round_trips(self):
         defaults = resolve_options(MENUS, 29)
         self.assertEqual(defaults["vte_rollout_depth"], 1)
@@ -229,6 +239,7 @@ class RustEngineTest(unittest.TestCase):
         pre_spiking["vte_rollout_depth"] = 1
         pre_spiking.update(dendritic_branches=1, dendritic_competence_threshold=0.0,
                            dendritic_require_volatility=False)
+        pre_spiking["vte_stall_uncertainty"] = False
         cases = {
             "baseline": {"systems": ("reward",), **PREVIOUS_DEFAULTS},
             "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},
@@ -275,6 +286,7 @@ class RustEngineTest(unittest.TestCase):
         self.assertTrue(tomllib.loads(
             RustSpikingBrain(MENUS, 29, **load_config("vte_referee")).config_toml())["reward_td"])
         implicit_options = {**INTEGRATED_DEFAULT, "spiking_vte": False, "reward_td": False,
+                            "vte_stall_uncertainty": False,
                             "ignore_terminal_flag": False, "endogenous_omission_threshold": 0.0,
                             "endogenous_consecutive_omissions": 0,
                             "exploration": "standard", "tonic_motor_drive": False,

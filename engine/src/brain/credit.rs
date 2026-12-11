@@ -5,6 +5,7 @@ use super::*;
 impl Brain {
     /// Close an internally detected event without relying on an environment flag.
     pub(super) fn close_endogenous_boundary(&mut self) {
+        self.feedback_since_last_action = true;
         self.endogenous_boundaries += 1;
         self.endogenous_event_peak_value = 0.0;
         self.endogenous_consecutive_omission_streak = 0;
@@ -329,6 +330,7 @@ impl Brain {
         if !reward.is_finite() {
             return err("reward must be finite");
         }
+        self.feedback_since_last_action = true;
         let pre_feedback_value = if self.ignore_terminal_flag {
             self.lattice.reward.as_ref().and_then(|system| system.td_value)
         } else {

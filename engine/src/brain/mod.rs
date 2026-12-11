@@ -117,6 +117,8 @@ pub struct Brain {
     previous_receptors: Vec<Id>,
     current_receptors: Vec<Id>,
     pub last_sensory_stall: bool,
+    /// True after feedback or a lifecycle boundary, false while an action has no outcome yet.
+    pub feedback_since_last_action: bool,
     pub last_sensory_overlap: Option<f64>,
     pub last_failure_shortfall: f64,
     pub vte_lookahead: bool,
@@ -126,6 +128,7 @@ pub struct Brain {
     pub vte_value_gain: f64,
     pub vte_change_gain: f64,
     pub vte_habit_attenuation: f64,
+    pub vte_stall_uncertainty: bool,
     pub tonic_motor_drive: bool,
     /// Whether the referee arbitrated the last decision (alpha > 0).
     pub last_arbiter_active: bool,
@@ -344,6 +347,7 @@ impl Brain {
             previous_receptors: Vec::new(),
             current_receptors: Vec::new(),
             last_sensory_stall: false,
+            feedback_since_last_action: true,
             last_sensory_overlap: None,
             last_failure_shortfall: 0.0,
             vte_lookahead: config.vte_lookahead,
@@ -353,6 +357,7 @@ impl Brain {
             vte_value_gain: config.vte_value_gain,
             vte_change_gain: config.vte_change_gain,
             vte_habit_attenuation: config.vte_habit_attenuation,
+            vte_stall_uncertainty: config.vte_stall_uncertainty,
             tonic_motor_drive: config.tonic_motor_drive,
             last_arbiter_active: false,
             last_arbiter_alpha: 0.0,

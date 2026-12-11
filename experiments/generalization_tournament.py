@@ -39,6 +39,7 @@ SINGLE_BRANCH = {"dendritic_branches": 1, "dendritic_competence_threshold": 0.0,
                  "dendritic_require_volatility": False}
 CANDIDATES = {
     "integrated_default": ("integrated_default", {}),
+    "recall_stall_vte": ("integrated_default", {"vte_stall_uncertainty": True}),
     "single_branch_62": ("integrated_default", SINGLE_BRANCH),
     "exp50_peak_drop_015": ("integrated_default", {**SINGLE_BRANCH, "endogenous_peak_drop_threshold": 0.15}),
     "exp50_omissions_2": ("integrated_default", {**SINGLE_BRANCH, "endogenous_consecutive_omissions": 2}),

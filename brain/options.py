@@ -36,6 +36,7 @@ STABILITY_PREVIOUS = {
     "vte_change_gain": 0.0,
     "forward_model_rate": 0.15,
     "vte_habit_attenuation": 0.0,
+    "vte_stall_uncertainty": False,
 }
 # The integrated stack before the tournament promotion (configs/integrated_previous.toml).
 INTEGRATED_PREVIOUS_OPTIONS = {
@@ -73,6 +74,7 @@ INTEGRATED_OPTIONS = {
     **INTEGRATED_PREVIOUS_OPTIONS,
     **BIOLOGICAL_64_OPTIONS,
     **FAILURE_BRAKE_OPTIONS,
+    "vte_stall_uncertainty": True,
 }
 VTE_REFEREE_OPTIONS = {
     "failed_action_decay": 0.985,
@@ -84,6 +86,7 @@ VTE_REFEREE_OPTIONS = {
     "vte_change_gain": 0.5,
     "forward_model_rate": 0.15,
     "vte_habit_attenuation": 0.7,
+    "vte_stall_uncertainty": True,
 }
 PREVIOUS_DEFAULTS = {
     "inhibitory_readout": False,

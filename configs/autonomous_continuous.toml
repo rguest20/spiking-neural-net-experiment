@@ -35,6 +35,7 @@ vte_value_gain = 1.0
 vte_change_gain = 0.5
 forward_model_rate = 0.15
 vte_habit_attenuation = 0.70
+vte_stall_uncertainty = true
 
 reward_td = true
 td_discount = 1.0

@@ -56,7 +56,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     failure_jitter_gain=None,
                     vte_lookahead=_UNSET, spiking_vte=False, vte_max_depth=_UNSET, vte_rollout_depth=_UNSET,
                     vte_value_gain=_UNSET, vte_change_gain=_UNSET,
-                    forward_model_rate=0.15, vte_habit_attenuation=_UNSET, tonic_motor_drive=False,
+                    forward_model_rate=0.15, vte_habit_attenuation=_UNSET,
+                    vte_stall_uncertainty=False, tonic_motor_drive=False,
                     subgoal_dopamine_gain=0.0,
                     cue_triggered_replay=False, cue_replay_ticks=4, cue_replay_cooldown=16,
                     cue_replay_stabilization=0.002,
@@ -208,6 +209,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("failed-action working memory requires the neural reward system")
     if not isinstance(vte_lookahead, bool):
         raise ValueError("vte_lookahead must be a boolean")
+    if not isinstance(vte_stall_uncertainty, bool):
+        raise ValueError("vte_stall_uncertainty must be a boolean")
     if not isinstance(spiking_vte, bool):
         raise ValueError("spiking_vte must be a boolean")
     if spiking_vte and not vte_lookahead:
@@ -379,6 +382,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "vte_rollout_depth": vte_rollout_depth,
         "vte_change_gain": float(vte_change_gain), "forward_model_rate": float(forward_model_rate),
         "vte_habit_attenuation": float(vte_habit_attenuation),
+        "vte_stall_uncertainty": vte_stall_uncertainty,
         "tonic_motor_drive": tonic_motor_drive,
         "subgoal_dopamine_gain": float(subgoal_dopamine_gain),
         "cue_triggered_replay": cue_triggered_replay,

@@ -783,3 +783,12 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     trace of compartment disagreement tested against matched #79/#80
     controls, without tuning to confirmation seeds. See
     [#80 results](EXPERIMENTS.md#80---disagreement-only-positive-regime-recovery).
+
+88. **Unresolved-action referee boundary audit.** Test the promoted
+    `vte_stall_uncertainty` rule on held-out environment families, with
+    read-only counts for stall-triggered versus leading-brake-triggered
+    arbitration and matched controls that vary one trigger at a time. Measure
+    whether the rule helps when actions remain unresolved and stays quiet once
+    feedback arrives; do not tune on #87's confirmation seeds. The #87
+    Cognitive Suite is unchanged, so this audit should measure activation
+    specificity and cross-domain costs rather than claim new cognitive skill.

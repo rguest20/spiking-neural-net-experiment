@@ -333,6 +333,9 @@ impl Brain {
             }
         }
         let action = self.cooperative_motor_step(menu, learn)?;
+        if action.is_some() {
+            self.feedback_since_last_action = false;
+        }
         if self.vte_lookahead {
             let motor = if learn { action.map(|index| motors[index]) } else { None };
             self.lattice.prediction.as_mut().unwrap().record_decision(motor);
@@ -538,7 +541,16 @@ impl Brain {
                 &mut self.lattice, self.conflict_cells[menu], coincidence_drive);
             self.last_conflict_spiked = conflict_spiked;
             let paused = self.lattice.reward.as_ref().is_some_and(|reward| reward.stable_writes_paused);
-            let uncertainty = if paused || conflict_spiked { 1.0 } else { 0.0 };
+            let (leader_idx, _) = habit_drives.iter().enumerate()
+                .fold((0, f64::NEG_INFINITY), |(best_idx, best), (idx, &drive)| {
+                    if drive > best { (idx, drive) } else { (best_idx, best) }
+                });
+            let unresolved_recall_stall = self.vte_stall_uncertainty
+                && !learn
+                && !self.feedback_since_last_action
+                && (self.last_sensory_stall
+                    || total_brake[leader_idx] > 0.05);
+            let uncertainty = if paused || conflict_spiked || unresolved_recall_stall { 1.0 } else { 0.0 };
             let reliability = if arbitrating && uncertainty > 0.0 {
                 self.forward_reliability(&motors)
             } else { 0.0 };

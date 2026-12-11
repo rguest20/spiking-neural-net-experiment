@@ -23,6 +23,7 @@ impl Brain {
     }
 
     pub fn reset_activity(&mut self) {
+        self.feedback_since_last_action = true;
         self.pending_subgoal_reward = 0.0;
         self.lattice.reset_activity();
         if let Some(reward) = self.lattice.reward.as_mut() { reward.reset_regime_belief(); }
@@ -37,6 +38,7 @@ impl Brain {
     }
 
     pub fn start_episode(&mut self) {
+        self.feedback_since_last_action = true;
         self.pending_subgoal_reward = 0.0;
         self.reward_arrived_since_bootstrap = false;
         self.clear_failure_observation();
@@ -53,6 +55,7 @@ impl Brain {
     }
 
     pub fn ablate_context(&mut self) {
+        self.feedback_since_last_action = true;
         self.pending_subgoal_reward = 0.0;
         self.decision_drive.clear();
         self.clear_failure_observation();
