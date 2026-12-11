@@ -354,7 +354,8 @@ impl Brain {
         }
         let consecutive_omission_boundary = self.ignore_terminal_flag
             && self.endogenous_consecutive_omissions > 0
-            && self.endogenous_consecutive_omission_streak >= self.endogenous_consecutive_omissions;
+            && self.endogenous_consecutive_omission_streak >= self.endogenous_consecutive_omissions
+            && self.endogenous_omissions_value_cap.is_none_or(|cap| pre_feedback_value.unwrap_or(0.0) <= cap);
         let outcome_boundary = self.ignore_terminal_flag && reward.abs() > 0.1;
         let internal_boundary = outcome_boundary || omission_boundary || peak_drop_boundary || consecutive_omission_boundary;
         if omission_boundary {
@@ -467,6 +468,34 @@ mod tests {
         assert_eq!(brain.endogenous_boundaries, 1);
         assert_eq!(brain.endogenous_consecutive_omission_boundaries, 1);
         assert_eq!(brain.endogenous_consecutive_omission_streak, 0);
+    }
+
+    #[test]
+    fn omission_value_cap_closes_at_or_below_cap_but_preserves_positive_td_chain() {
+        let mut brain = brain();
+        brain.endogenous_consecutive_omissions = 2;
+        brain.endogenous_omissions_value_cap = Some(0.05);
+        brain.lattice.reward.as_mut().unwrap().td_value = Some(0.06);
+        brain.feedback(0.0, true).unwrap();
+        brain.lattice.reward.as_mut().unwrap().td_value = Some(0.08);
+        brain.feedback(0.0, true).unwrap();
+        assert_eq!(brain.endogenous_boundaries, 0);
+        assert_eq!(brain.endogenous_consecutive_omission_streak, 2);
+
+        brain.lattice.reward.as_mut().unwrap().td_value = Some(0.05);
+        brain.feedback(0.0, true).unwrap();
+        assert_eq!(brain.endogenous_boundaries, 1);
+        assert_eq!(brain.endogenous_consecutive_omission_boundaries, 1);
+    }
+
+    #[test]
+    fn omission_value_cap_uses_zero_when_td_value_is_unavailable() {
+        let mut brain = brain();
+        brain.endogenous_consecutive_omissions = 2;
+        brain.endogenous_omissions_value_cap = Some(0.0);
+        brain.feedback(0.0, true).unwrap();
+        brain.feedback(0.0, true).unwrap();
+        assert_eq!(brain.endogenous_boundaries, 1);
     }
 }
 

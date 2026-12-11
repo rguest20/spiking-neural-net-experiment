@@ -75,6 +75,7 @@ mod python {
             endogenous_omission_threshold,
             endogenous_peak_drop_threshold,
             endogenous_consecutive_omissions,
+            endogenous_omissions_value_cap,
             cue_triggered_replay, cue_replay_ticks, cue_replay_cooldown, cue_replay_stabilization,
             failure_jitter_gain, event_uncertainty, readout_decay, predictive_associations,
             inhibitory_readout, bias_credit, reward_alarm_gain, surprise_exploration, surprise_mode,
@@ -362,6 +363,10 @@ mod python {
 
         fn r_clock(&self) -> i64 {
             self.brain.lattice.context_clock
+        }
+
+        fn r_last_forward_reliability(&self) -> f64 {
+            self.brain.last_forward_reliability
         }
 
         fn r_lattice<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {

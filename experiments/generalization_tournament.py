@@ -43,6 +43,15 @@ CANDIDATES = {
         "endogenous_peak_drop_threshold": 0.15, "endogenous_consecutive_omissions": 2,
     }),
     "vte_depth_2": ("integrated_default", {"vte_rollout_depth": 2}),
+    "vte_depth_2_cap_0.0": ("integrated_default", {
+        "vte_rollout_depth": 2, "endogenous_omissions_value_cap": 0.0,
+    }),
+    "vte_depth_2_cap_0.02": ("integrated_default", {
+        "vte_rollout_depth": 2, "endogenous_omissions_value_cap": 0.02,
+    }),
+    "vte_depth_2_cap_0.05": ("integrated_default", {
+        "vte_rollout_depth": 2, "endogenous_omissions_value_cap": 0.05,
+    }),
     "baseline": ("baseline", {}),
     "inertia_64": ("biological_64", NO_CONTEXT),
     "inertia_512": ("biological_64", {**NO_CONTEXT, "synaptic_inertia": 512.0}),

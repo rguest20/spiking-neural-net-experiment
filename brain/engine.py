@@ -50,6 +50,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     endogenous_omission_threshold=0.0,
                     endogenous_peak_drop_threshold=0.0,
                     endogenous_consecutive_omissions=0,
+                    endogenous_omissions_value_cap=None,
                     failure_jitter_gain=None,
                     vte_lookahead=_UNSET, spiking_vte=False, vte_max_depth=_UNSET, vte_rollout_depth=_UNSET,
                     vte_value_gain=_UNSET, vte_change_gain=_UNSET,
@@ -148,6 +149,9 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
             or not isinstance(endogenous_consecutive_omissions, int)
             or not 0 <= endogenous_consecutive_omissions <= 2**32 - 1):
         raise ValueError("endogenous_consecutive_omissions must be an unsigned 32-bit integer")
+    if endogenous_omissions_value_cap is not None and (
+            not _real(endogenous_omissions_value_cap) or endogenous_omissions_value_cap < 0.0):
+        raise ValueError("endogenous_omissions_value_cap must be None or finite and nonnegative")
     if vte_lookahead is _UNSET:
         vte_lookahead = vte_referee_default
     if vte_max_depth is _UNSET:
@@ -357,6 +361,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "endogenous_omission_threshold": float(endogenous_omission_threshold),
         "endogenous_peak_drop_threshold": float(endogenous_peak_drop_threshold),
         "endogenous_consecutive_omissions": endogenous_consecutive_omissions,
+        "endogenous_omissions_value_cap": endogenous_omissions_value_cap,
         "failure_jitter_gain": float(failure_jitter_gain),
         "vte_lookahead": vte_lookahead, "spiking_vte": spiking_vte,
         "vte_value_gain": float(vte_value_gain),

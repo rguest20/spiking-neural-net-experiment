@@ -160,6 +160,11 @@ class Research:
         return self._native.r_clock()
 
     @property
+    def last_forward_reliability(self) -> float:
+        """Reliability used by the most recent forward-model arbitration."""
+        return self._native.r_last_forward_reliability()
+
+    @property
     def lattice(self) -> View:
         """Lattice-wide state: clock, context, pending, traces, drive, gates, dynamics."""
         return View(self._native.r_lattice())

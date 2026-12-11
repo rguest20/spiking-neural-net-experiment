@@ -7970,3 +7970,44 @@ Depth 2 improved Step 0 entry and chain success by 0.042, with no change in risk
 The measured depth-1 control's geometric mean is 0.832285 in this rerun, below the historical #50 reference 0.841557 supplied for the promotion rule. Depth 2 exceeds that historical threshold and the measured control, improves both Dungeon metrics, and matches both Foraging scores. Combined with the Cognitive Suite's delayed-chain improvement, this meets the stated promotion rule. `vte_rollout_depth = 2` is promoted in `integrated_default.toml`, `vte_referee.toml`, `autonomous_continuous.toml` and the Python VTE referee options; the engine's general default remains 1 so other configurations are unchanged. Engine regression and post-promotion tests are run as part of this experiment.
 
 **Artifacts:** [12-seed cognitive suite](exp62_cognitive_suite.jsonl), [four-seed screen](exp62_tournament_screen.jsonl), [12-seed confirmation](exp62_tournament_confirm.jsonl).
+
+## #63: Spatial Receptor Aliasing and Value-Gated Omission Segmentation
+
+**Question.** Do static spatial observation tokens trigger false sensory-stall signals during real movement, and can a TD-value cap keep omission segmentation from breaking learned positive-value chains?
+
+**Branch and baseline.** #62 was committed as `c4991a0` (`Promote vte_max_depth=2 (#62, 0.846893 tournament geo mean)`). The working #63 branch is based on that commit. The repository's protected-branch instruction requires changes to reach `main` through a pull request; no direct `main` merge was performed.
+
+**Encoding diagnosis and calibration.** The prior grid observation included `spatial-grid` and the constant `goal:4:4` token alongside the agent cell and four open/wall affordances. The sensory encoder also supplies its common baseline receptor. Replaying an upper-corridor move with those tokens produced actual receptor cosine `7/8 = 0.875`, above the engine's `0.78` sensory-stall cutoff. Removing the constants alone was insufficient: symmetric corridor cells could still have identical open/wall patterns, reaching `5/6 = 0.833`. The final encoding omits both constants and uses the current `agent:x:y`, local open/wall affordances, and identities of immediately adjacent open cells. These neighbor labels are local and do not encode the goal, shortest paths, or future route. The open-cell identities distinguish otherwise identical corridor observations. Across every valid move in all three phases, the maximum cosine over the engine's encoded receptor sets was 0.556 in Baseline and 0.625 in Detour and Shortcut; none reached 0.78. A wall bump leaves the observation unchanged and has cosine 1.0. Some old location relays still spiked (up to three in the diagnostic trace), but the current observation no longer triggers the stall cutoff on valid moves.
+
+**Seed-17 diagnostic trace.** Instrumentation sampled the pre-feedback TD value, active observation-to-`V+`/`V-` weight sums, and the actual last forward-model reliability. Completion counts distinguish training goal arrivals from the following 20 frozen probes. Boundaries are phase deltas; the total includes outcome/terminal boundaries in addition to the two omission counters.
+
+| Phase | Training / frozen goals | Max TD value | Max active `V+` / `V-` | Max forward reliability | Max stale location relays spiking | Endogenous boundaries | Omission boundaries | Consecutive-omission boundaries |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 32 / 0 | 0.321530 | 0.103641 / 0.000000 | 0.907142 | 2 | 3,058 | 41 | 2,976 |
+| Detour | 0 / 0 | 0.048753 | 0.024010 / 0.000000 | 0.948432 | 3 | 3,618 | 0 | 2,631 |
+| Shortcut | 8 / 3 | 0.332396 | 0.106923 / 0.000000 | 0.965082 | 3 | 3,449 | 21 | 2,759 |
+
+The trace still does not show reliable acquisition of the 12-step detour or the 8-step shortcut. The 250 training attempts produced only eight Shortcut goal arrivals and three frozen Shortcut successes for seed 17. High forward-model reliability alone was not enough to produce a route policy. These are diagnostic maxima from a single seed, not evidence of generalization.
+
+**Mechanism and tests.** Added opt-in `endogenous_omissions_value_cap: Option<f64>`, default `None`. The omission streak continues to count non-positive outcomes, but a consecutive-omission boundary can close only when the pre-feedback TD value (or zero when absent) is at or below the configured cap. Rust tests cover both the at/below-cap close and above-cap chain preservation, including a missing TD value. The setting is not enabled in the #62 presets.
+
+**Four-seed threshold screen.** Seeds 17, 29, 47 and 59. The Cognitive Suite portion was run before the final receptor-token correction above (with compositional cell/row/column cues); its spatial scores are therefore diagnostic screen results, not the final encoding comparison. The Generalization Tournament is independent of the Cognitive Suite observation encoding.
+
+| Candidate | Chain success | Baseline goal | Detour goal | Shortcut adoption | Mean steps | Geo. mean | Dungeon acquire / Red-after-Blue | Uncued / cued Foraging |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| No cap (`integrated_default`) | 0.525 | 0.363 | 0.000 | 0.000 | 16.671 | 0.864978 | 0.908 / 0.575 | 56.0 / 113.8 |
+| Cap `0.0` | 0.583 | 0.038 | 0.000 | 0.000 | 22.167 | 0.856561 | 0.908 / 0.575 | 40.5 / 114.5 |
+| Cap `0.02` | 0.442 | 0.138 | 0.000 | 0.000 | 19.042 | 0.856139 | 0.908 / 0.575 | 39.8 / 99.8 |
+| Cap `0.05` | 0.600 | 0.075 | 0.013 | 0.000 | 21.095 | 0.858789 | 0.908 / 0.575 | 44.5 / 97.0 |
+
+Cap `0.05` led the capped settings on Cognitive Suite chain success and had a small nonzero detour score, but its geometric mean was below the no-cap screen result and both Foraging scores regressed from the #62 four-seed screen (`56.0 / 113.8`). The 12-seed tournament confirmation was skipped as directed; no candidate met the screen safeguards for promotion.
+
+**Twelve-seed Cognitive Suite check, final encoding.** Seeds 17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97 and 101. This run checks the #62 `integrated_default` without an omission cap after the receptor correction.
+
+| Candidate | Safe choice / reversal / net reward | Chain enter / safe pace / success | Baseline goal | Detour goal | Shortcut adoption | Mean steps to goal |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| `integrated_default` | 1.000 / 1.000 / 119.188 | 0.414 / 0.750 / 0.414 | 0.075 | 0.008 | 0.000 | 18.523 |
+
+The final encoding yields a small Detour probe success rate, but Shortcut adoption remains zero, so the check does not show reliable spatial-path learning. #62's `vte_rollout_depth = 2` remains the production setting; `endogenous_omissions_value_cap` remains disabled (`None`). No #63 parameter was promoted.
+
+**Artifacts:** [four-seed Cognitive Suite screen](exp63_screen_cognitive.jsonl), [four-seed Generalization screen](exp63_screen.jsonl), [12-seed Cognitive Suite with final encoding](exp63_cognitive_suite.jsonl).

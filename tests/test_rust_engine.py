@@ -146,6 +146,14 @@ class RustEngineTest(unittest.TestCase):
         for value in (-1, 1.5, True, 2**32):
             with self.subTest(consecutive_omissions=value), self.assertRaises(ValueError):
                 RustSpikingBrain(MENUS, 1, endogenous_consecutive_omissions=value)
+        for value in (-0.1, float("nan"), "bad"):
+            with self.subTest(omissions_value_cap=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 1, endogenous_omissions_value_cap=value)
+        self.assertIsNone(resolve_options(MENUS, 1)["endogenous_omissions_value_cap"])
+        for value in (0.0, 0.02, 0.05):
+            with self.subTest(omissions_value_cap=value):
+                brain = RustSpikingBrain(MENUS, 1, endogenous_omissions_value_cap=value)
+                self.assertEqual(tomllib.loads(brain.config_toml())["endogenous_omissions_value_cap"], value)
         with self.assertRaises(ValueError):
             RustSpikingBrain(MENUS, 1, cue_triggered_replay=True)
         config = resolve_options(MENUS, 1, systems=FULL, associative=True,

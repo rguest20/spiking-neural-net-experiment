@@ -45,6 +45,8 @@ pub struct Config {
     pub endogenous_peak_drop_threshold: f64,
     /// Close an event after this many consecutive non-positive outcomes; zero disables it.
     pub endogenous_consecutive_omissions: u32,
+    /// Only close consecutive-omission boundaries when the pre-feedback TD value is at or below this cap.
+    pub endogenous_omissions_value_cap: Option<f64>,
     pub cue_triggered_replay: bool,
     pub cue_replay_ticks: usize,
     pub cue_replay_cooldown: i64,
@@ -136,6 +138,7 @@ impl Default for Config {
             endogenous_omission_threshold: 0.0,
             endogenous_peak_drop_threshold: 0.0,
             endogenous_consecutive_omissions: 0,
+            endogenous_omissions_value_cap: None,
             cue_triggered_replay: false,
             cue_replay_ticks: 4,
             cue_replay_cooldown: 16,
@@ -322,6 +325,9 @@ impl Config {
         nonnegative("failed_action_brake", self.failed_action_brake)?;
         nonnegative("endogenous_omission_threshold", self.endogenous_omission_threshold)?;
         nonnegative("endogenous_peak_drop_threshold", self.endogenous_peak_drop_threshold)?;
+        if let Some(cap) = self.endogenous_omissions_value_cap {
+            nonnegative("endogenous_omissions_value_cap", cap)?;
+        }
         unit("failed_action_decay", self.failed_action_decay)?;
         if self.failed_action_clear_on_reward && !reward {
             return err("positive-reward brake reset requires the neural reward system");

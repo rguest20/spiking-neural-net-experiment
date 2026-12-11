@@ -22,7 +22,8 @@ from brain.options import load_config
 
 
 SEEDS = (17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97, 101)
-CANDIDATES = ("integrated_default", "vte_referee", "no_vte_ablation", "vte_depth_2")
+CANDIDATES = ("integrated_default", "vte_referee", "no_vte_ablation", "vte_depth_2",
+              "vte_depth_2_cap_0.0", "vte_depth_2_cap_0.02", "vte_depth_2_cap_0.05")
 RISK_ACTIONS = ("steady", "volatile")
 CHAIN_ACTIONS = ("action0", "action1")
 GRID_ACTIONS = ("north", "south", "east", "west")
@@ -44,9 +45,11 @@ GRID_STEP_REWARD = 0.0
 
 def preset_options(candidate: str) -> dict:
     """Resolve a production preset and enforce continuous, no-VTE conditions."""
-    if candidate == "vte_depth_2":
+    if candidate == "vte_depth_2" or candidate.startswith("vte_depth_2_cap_"):
         options = load_config("integrated_default")
         options["vte_rollout_depth"] = 2
+        if candidate.startswith("vte_depth_2_cap_"):
+            options["endogenous_omissions_value_cap"] = float(candidate.rsplit("_", 1)[1])
     elif candidate == "no_vte_ablation":
         options = load_config("integrated_default")
         options.update({
@@ -237,13 +240,18 @@ class SpatialDetour:
 
     def observe(self) -> frozenset[str]:
         x, y = self.position
-        features = {"spatial-grid", f"agent:{x}:{y}", f"goal:{GRID_GOAL[0]}:{GRID_GOAL[1]}"}
+        # Keep only the current cell and local action affordances. Constant scene
+        # tokens inflate receptor cosine across real moves and can look like stalls.
+        features = {f"agent:{x}:{y}"}
         for action, (dx, dy) in GRID_DELTA.items():
             cell = (x + dx, y + dy)
             if not (0 <= cell[0] < 5 and 0 <= cell[1] < 5) or cell in self.blocked:
                 features.add(f"wall:{action}")
             else:
                 features.add(f"open:{action}")
+                # The adjacent tile's visible grid identity distinguishes two
+                # corridor cells that otherwise have identical exit affordances.
+                features.add(f"adjacent-cell:{cell[0]}:{cell[1]}")
         return frozenset(features)
 
     def step(self, action: str | None) -> tuple[float, bool, bool]:
