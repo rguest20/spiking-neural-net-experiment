@@ -74,8 +74,9 @@ def run(seed, order):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", nargs="+", type=int, default=[17, 71, 101, 203])
-    parser.add_argument("--output", type=Path, default=Path("workshop_learning_dynamics.jsonl"))
+    parser.add_argument("--output", type=Path, default=Path("results/workshop_learning_dynamics.jsonl"))
     args = parser.parse_args()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8") as output:
         for order in (("ingot", "elixir"), ("elixir", "ingot")):
             for seed in args.seeds:

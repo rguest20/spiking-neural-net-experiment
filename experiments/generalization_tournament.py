@@ -34,15 +34,51 @@ from experiments.games import dungeon
 NO_CONTEXT = {"temporal_context": False, "uncertainty_pause": False,
               # context-gated plasticity reads the temporal context and cannot run without it
               "context_gated_plasticity": False}
+# Candidates defined before #80's promotion keep the single-compartment brain they ran on.
+SINGLE_BRANCH = {"dendritic_branches": 1, "dendritic_competence_threshold": 0.0,
+                 "dendritic_require_volatility": False}
 CANDIDATES = {
     "integrated_default": ("integrated_default", {}),
-    "exp50_peak_drop_015": ("integrated_default", {"endogenous_peak_drop_threshold": 0.15}),
-    "exp50_omissions_2": ("integrated_default", {"endogenous_consecutive_omissions": 2}),
-    "exp50_omissions_3": ("integrated_default", {"endogenous_consecutive_omissions": 3}),
-    "exp50_peak_drop_015_omissions_2": ("integrated_default", {
+    "recall_stall_vte": ("integrated_default", {"vte_stall_uncertainty": True}),
+    "single_branch_62": ("integrated_default", SINGLE_BRANCH),
+    "exp50_peak_drop_015": ("integrated_default", {**SINGLE_BRANCH, "endogenous_peak_drop_threshold": 0.15}),
+    "exp50_omissions_2": ("integrated_default", {**SINGLE_BRANCH, "endogenous_consecutive_omissions": 2}),
+    "exp50_omissions_3": ("integrated_default", {**SINGLE_BRANCH, "endogenous_consecutive_omissions": 3}),
+    "exp50_peak_drop_015_omissions_2": ("integrated_default", {**SINGLE_BRANCH,
         "endogenous_peak_drop_threshold": 0.15, "endogenous_consecutive_omissions": 2,
     }),
-    "vte_depth_2": ("integrated_default", {"vte_rollout_depth": 2}),
+    "vte_depth_2": ("integrated_default", {**SINGLE_BRANCH, "vte_rollout_depth": 2}),
+    # #79: same configuration as #75; on this branch regime shifts are chosen by compartment content.
+    "content_dendritic_2": ("integrated_default", {
+        "dendritic_branches": 2, "dendritic_competence_threshold": 0.20, "dendritic_require_volatility": True,
+    }),
+    "content_dendritic_3": ("integrated_default", {
+        "dendritic_branches": 3, "dendritic_competence_threshold": 0.20, "dendritic_require_volatility": True,
+    }),
+    "dendritic_2": ("integrated_default", {**SINGLE_BRANCH, "dendritic_branches": 2}),
+    "dendritic_3": ("integrated_default", {**SINGLE_BRANCH, "dendritic_branches": 3}),
+    "comp_dendritic_2": ("integrated_default", {
+        "dendritic_branches": 2, "dendritic_competence_threshold": 0.20, "dendritic_require_volatility": False,
+    }),
+    "comp_dendritic_3": ("integrated_default", {
+        "dendritic_branches": 3, "dendritic_competence_threshold": 0.20, "dendritic_require_volatility": False,
+    }),
+    # #73: same gate with an active-contact mastery requirement and belief-synced readouts.
+    "dendritic_2_fixed": ("integrated_default", {
+        "dendritic_branches": 2, "dendritic_competence_threshold": 0.20, "dendritic_require_volatility": False,
+    }),
+    "dendritic_3_fixed": ("integrated_default", {
+        "dendritic_branches": 3, "dendritic_competence_threshold": 0.20, "dendritic_require_volatility": False,
+    }),
+    # #75: #73's guard plus a sustained-volatility requirement for learning-time switches.
+    "vol_dendritic_2": ("integrated_default", {
+        "dendritic_branches": 2, "dendritic_competence_threshold": 0.20, "dendritic_require_volatility": True,
+    }),
+    "vol_dendritic_3": ("integrated_default", {
+        "dendritic_branches": 3, "dendritic_competence_threshold": 0.20, "dendritic_require_volatility": True,
+    }),
+    "dendritic_2": ("integrated_default", {**SINGLE_BRANCH, "dendritic_branches": 2}),
+    "dendritic_3": ("integrated_default", {**SINGLE_BRANCH, "dendritic_branches": 3}),
     "baseline": ("baseline", {}),
     "inertia_64": ("biological_64", NO_CONTEXT),
     "inertia_512": ("biological_64", {**NO_CONTEXT, "synaptic_inertia": 512.0}),

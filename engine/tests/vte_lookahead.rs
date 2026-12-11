@@ -365,6 +365,100 @@ fn referee_preserves_mean_drive_and_compresses_habit_contrast() {
     assert!((compressed - (1.0 - alpha) * raw).abs() < 1e-9, "spread {raw} -> {compressed} at alpha {alpha}");
 }
 
+#[test]
+fn recall_stall_referee_requires_unresolved_frozen_action() {
+    let mut brain = rewarded_b(11);
+    brain.vte_habit_attenuation = 0.7;
+    brain.vte_stall_uncertainty = true;
+    brain.vte_value_gain = 0.0;
+    brain.vte_change_gain = 0.0;
+    brain.sense(&state_a(), 0, false).unwrap();
+    let motors = brain.controllers[0].clone();
+    impose_habit(&mut brain, motors[0], 4.0);
+    impose_habit(&mut brain, motors[1], 1.5);
+    brain.lattice.reward.as_mut().unwrap().stable_writes_paused = false;
+    brain.last_sensory_stall = true;
+    brain.feedback_since_last_action = false;
+
+    assert!(brain.motor_step(0, false).unwrap().is_some());
+    assert!(!brain.feedback_since_last_action, "a selected action opens the unresolved window");
+    assert!(!brain.last_conflict_spiked);
+    assert!(!brain.lattice.reward.as_ref().unwrap().stable_writes_paused);
+    assert_eq!(brain.last_habit_uncertainty, 1.0);
+    assert!(brain.last_arbiter_alpha > 0.0);
+    let before: Vec<f64> = brain.last_arbiter_drives.iter().map(|d| d.0).collect();
+    let after: Vec<f64> = brain.last_arbiter_drives.iter().map(|d| d.1).collect();
+    let spread = |values: &[f64]| values.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+        - values.iter().copied().fold(f64::INFINITY, f64::min);
+    assert!(spread(&after) < spread(&before), "referee must compress the habit lead: {before:?} -> {after:?}");
+
+    let mut resolved = rewarded_b(11);
+    resolved.vte_habit_attenuation = 0.7;
+    resolved.vte_stall_uncertainty = true;
+    resolved.vte_value_gain = 0.0;
+    resolved.vte_change_gain = 0.0;
+    resolved.sense(&state_a(), 0, false).unwrap();
+    let resolved_motors = resolved.controllers[0].clone();
+    impose_habit(&mut resolved, resolved_motors[0], 4.0);
+    impose_habit(&mut resolved, resolved_motors[1], 1.5);
+    resolved.feedback_since_last_action = false;
+    resolved.feedback(0.0, false).unwrap();
+    assert!(resolved.feedback_since_last_action);
+    resolved.last_sensory_stall = true;
+    assert!(resolved.motor_step(0, false).unwrap().is_some());
+    assert!(!resolved.last_conflict_spiked);
+    assert_eq!(resolved.last_habit_uncertainty, 0.0, "feedback resolves the preceding action");
+    assert_eq!(resolved.last_arbiter_alpha, 0.0);
+}
+
+#[test]
+fn recall_stall_gate_keeps_learning_trajectory_at_exp80_digest() {
+    let cues = [["hall".into()], ["door".into()]];
+    for enabled in [false, true] {
+        let mut config = Config::from_toml_str(include_str!("../../configs/integrated_default.toml")).unwrap();
+        config.seed = 29;
+        config.vte_stall_uncertainty = enabled;
+        let mut brain = Brain::new(config).unwrap();
+        let mut hash = 0xcbf29ce484222325_u64;
+        let mut fold = |bits: u64| { hash = (hash ^ bits).wrapping_mul(0x100000001b3); };
+        let mut stalls = 0;
+        let mut activations = 0;
+        for trial in 0..128 {
+            if trial % 12 == 0 { brain.start_episode(); }
+            let action = brain.choose(&cues[(trial / 3) % cues.len()], 0, trial < 96).unwrap();
+            stalls += usize::from(brain.last_sensory_stall);
+            activations += usize::from(brain.last_arbiter_active);
+            fold(action.map_or(0, |index| index + 1) as u64);
+            fold(u64::from(brain.last_sensory_stall));
+            fold(brain.last_arbiter_alpha.to_bits());
+            fold(brain.last_conflict_drive.to_bits());
+            fold(brain.lattice.spikes.len() as u64);
+            for &spike in &brain.lattice.spikes { fold(spike as u64); }
+            let outcome = if trial % 3 != 2 { 0.0 }
+                else if action == Some((trial / 32) % 2) { 1.0 } else { -0.5 };
+            brain.feedback(outcome, trial % 3 == 2).unwrap();
+            let reward = brain.lattice.reward.as_ref().unwrap();
+            for &value in &reward.regime_belief { fold(value.to_bits()); }
+            fold(brain.lattice.nodes.len() as u64);
+            for node in &brain.lattice.nodes {
+                fold(node.potential.to_bits());
+                fold(node.links.len() as u64);
+                for link in &node.links {
+                    fold(link.target as u64);
+                    for weight in [link.weight, link.labile, link.stable, link.fast, link.failure_brake] {
+                        fold(weight.to_bits());
+                    }
+                }
+            }
+        }
+        let (words, index) = brain.decision_state();
+        for word in words { fold(word as u64); }
+        fold(index as u64);
+        assert!(stalls > 0 && activations > 0);
+        assert_eq!(hash, 0x625827080ed46c2a, "option={enabled}: #80 decision, weight, belief and RNG digest");
+    }
+}
+
 fn brake_jitter(config: &mut Config) {
     config.failed_action_brake = 3.5;
     config.failed_action_decay = 0.90;

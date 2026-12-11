@@ -49,6 +49,7 @@ fn every_preset_matches_its_reference_config() {
     referee.vte_change_gain = 0.5;
     referee.forward_model_rate = 0.15;
     referee.vte_habit_attenuation = 0.70;
+    referee.vte_stall_uncertainty = true;
     referee.vte_max_depth = 6;
     referee.failed_action_decay = 0.985;
     referee.failed_action_clear_on_reward = true;
@@ -63,7 +64,9 @@ fn every_preset_matches_its_reference_config() {
     referee_td.reward_td = true;
     referee_td.td_discount = 1.0;
     referee_td.tonic_motor_drive = true;
+    referee_td.vte_stall_uncertainty = false;
     let mut referee_local_tonic = referee_td.clone();
+    referee_local_tonic.vte_stall_uncertainty = true;
     referee_local_tonic.exploration = "local-homeostatic".into();
     referee_td.tonic_motor_drive = true;
     referee_local_tonic.spiking_vte = true;
@@ -73,31 +76,40 @@ fn every_preset_matches_its_reference_config() {
     referee_local_tonic.vte_rollout_depth = 2;
     let mut spiking_vte = referee_local_tonic.clone();
     spiking_vte.spiking_vte = true;
+    spiking_vte.vte_stall_uncertainty = false;
     spiking_vte.ignore_terminal_flag = false;
     spiking_vte.endogenous_omission_threshold = 0.0;
     spiking_vte.endogenous_consecutive_omissions = 0;
     spiking_vte.vte_rollout_depth = 1;
+    // #80 promotes three gated regime compartments into the named default presets only.
+    referee_local_tonic.dendritic_branches = 3;
+    referee_local_tonic.dendritic_competence_threshold = 0.20;
+    referee_local_tonic.dendritic_require_volatility = true;
     let mut autonomous_continuous = referee_local_tonic.clone();
     autonomous_continuous.ignore_terminal_flag = true;
     autonomous_continuous.endogenous_omission_threshold = 0.15;
     autonomous_continuous.endogenous_consecutive_omissions = 2;
     let mut td_no_vte = referee_td.clone();
+    td_no_vte.vte_stall_uncertainty = false;
     td_no_vte.vte_lookahead = false;
     td_no_vte.vte_habit_attenuation = 0.0;
     td_no_vte.tonic_motor_drive = false;
     let mut subgoal = referee.clone();
+    subgoal.vte_stall_uncertainty = false;
     subgoal.ignore_terminal_flag = false;
     subgoal.endogenous_omission_threshold = 0.0;
     subgoal.endogenous_consecutive_omissions = 0;
     subgoal.reward_td = true;
     subgoal.subgoal_dopamine_gain = 0.35;
     let mut cue_replay = referee.clone();
+    cue_replay.vte_stall_uncertainty = false;
     cue_replay.ignore_terminal_flag = false;
     cue_replay.endogenous_omission_threshold = 0.0;
     cue_replay.endogenous_consecutive_omissions = 0;
     cue_replay.cue_triggered_replay = true;
 
     let mut theta_decay90 = referee.clone();
+    theta_decay90.vte_stall_uncertainty = false;
     theta_decay90.ignore_terminal_flag = false;
     theta_decay90.endogenous_omission_threshold = 0.0;
     theta_decay90.endogenous_consecutive_omissions = 0;
@@ -105,6 +117,7 @@ fn every_preset_matches_its_reference_config() {
     theta_decay90.failed_action_clear_on_reward = false;
 
     let mut decay985_depth1 = referee.clone();
+    decay985_depth1.vte_stall_uncertainty = false;
     decay985_depth1.ignore_terminal_flag = false;
     decay985_depth1.endogenous_omission_threshold = 0.0;
     decay985_depth1.endogenous_consecutive_omissions = 0;

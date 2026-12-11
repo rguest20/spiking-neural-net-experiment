@@ -20,7 +20,10 @@ impl Brain {
         for &source in &self.lattice.spikes {
             for link in &self.lattice.nodes[source].links {
                 if let Some(current) = currents.get(link.target) {
-                    currents.set(link.target, current - pmax(0.0, link.weight));
+                        let weight = self.lattice.reward.as_ref()
+                            .filter(|reward| reward.has_multiple_branches())
+                            .map_or(link.weight, |reward| link.weight_for_belief(&reward.regime_belief));
+                        currents.set(link.target, current - pmax(0.0, weight));
                 }
             }
         }
@@ -46,8 +49,8 @@ impl Brain {
         }
         let acted = self.last_chosen_motor.is_some();
         let subgoal = self.subgoal_dopamine_gain > 0.0;
-        if self.failed_action_enabled() || self.ignore_terminal_flag {
-            self.observe_sensory_stall(&stimulus);
+        if self.failed_action_enabled() || self.ignore_terminal_flag || self.dendritic_stall_enabled() {
+            self.observe_sensory_stall(&stimulus, learn);
         } else if subgoal {
             self.track_receptors(&stimulus);
             self.last_chosen_motor = None;
@@ -330,9 +333,15 @@ impl Brain {
             }
         }
         let action = self.cooperative_motor_step(menu, learn)?;
+        if action.is_some() {
+            self.feedback_since_last_action = false;
+        }
         if self.vte_lookahead {
             let motor = if learn { action.map(|index| motors[index]) } else { None };
             self.lattice.prediction.as_mut().unwrap().record_decision(motor);
+        }
+        if let Some(reward) = self.lattice.reward.as_mut().filter(|reward| reward.has_multiple_branches()) {
+            reward.decision = action.map(|index| (motors[index], self.last_decision_sources.clone(), motors.clone()));
         }
         if self.failed_action_enabled() {
             self.last_chosen_motor = action.map(|index| motors[index]);
@@ -370,6 +379,10 @@ impl Brain {
         self.failed_action_brake > 0.0 || self.failure_jitter_gain > 0.0
     }
 
+    fn dendritic_stall_enabled(&self) -> bool {
+        self.lattice.reward.as_ref().is_some_and(|reward| reward.has_multiple_branches())
+    }
+
     /// Keep the previous and current observed receptor sets, sorted and deduplicated.
     pub(super) fn track_receptors(&mut self, stimulus: &[Id]) {
         std::mem::swap(&mut self.previous_receptors, &mut self.current_receptors);
@@ -379,7 +392,7 @@ impl Brain {
         self.current_receptors.dedup();
     }
 
-    pub(super) fn observe_sensory_stall(&mut self, stimulus: &[Id]) {
+    pub(super) fn observe_sensory_stall(&mut self, stimulus: &[Id], learn: bool) {
         self.track_receptors(stimulus);
 
         self.last_sensory_stall = false;
@@ -394,6 +407,10 @@ impl Brain {
         if overlap >= 0.78 {
             self.last_sensory_stall = true;
             self.apply_failure_shortfall(motor, 0.5);
+            if let Some(mut reward) = self.lattice.reward.take() {
+                reward.observe_regime_stall(&mut self.lattice, learn);
+                self.lattice.reward = Some(reward);
+            }
         }
     }
 
@@ -524,7 +541,16 @@ impl Brain {
                 &mut self.lattice, self.conflict_cells[menu], coincidence_drive);
             self.last_conflict_spiked = conflict_spiked;
             let paused = self.lattice.reward.as_ref().is_some_and(|reward| reward.stable_writes_paused);
-            let uncertainty = if paused || conflict_spiked { 1.0 } else { 0.0 };
+            let (leader_idx, _) = habit_drives.iter().enumerate()
+                .fold((0, f64::NEG_INFINITY), |(best_idx, best), (idx, &drive)| {
+                    if drive > best { (idx, drive) } else { (best_idx, best) }
+                });
+            let unresolved_recall_stall = self.vte_stall_uncertainty
+                && !learn
+                && !self.feedback_since_last_action
+                && (self.last_sensory_stall
+                    || total_brake[leader_idx] > 0.05);
+            let uncertainty = if paused || conflict_spiked || unresolved_recall_stall { 1.0 } else { 0.0 };
             let reliability = if arbitrating && uncertainty > 0.0 {
                 self.forward_reliability(&motors)
             } else { 0.0 };
@@ -746,6 +772,66 @@ mod tests {
     use super::local_homeostatic_currents;
     use crate::brain::{Brain, Config};
     use crate::node::{Kind, Node};
+
+    #[test]
+    fn one_dendritic_branch_matches_exp62_actions_topology_and_weights() {
+        let mut config = Config::from_toml_str(include_str!("../../../configs/integrated_default.toml"))
+            .unwrap();
+        config.seed = 29;
+        config.dendritic_branches = 1;
+        let mut brain = Brain::new(config).unwrap();
+        let cues = [["hall".into()], ["door".into()]];
+        let mut hash = 0xcbf29ce484222325_u64;
+        let mut fold = |bits: u64| { hash = (hash ^ bits).wrapping_mul(0x100000001b3); };
+
+        for trial in 0..128 {
+            let action = brain.choose(&cues[(trial / 3) % cues.len()], 0, trial < 96).unwrap();
+            fold(action.map_or(0, |index| index + 1) as u64);
+            fold(u64::from(brain.last_sensory_stall));
+            let reward = if trial % 3 != 2 { 0.0 }
+                else if action == Some((trial / 32) % 2) { 1.0 }
+                else { -0.5 };
+            brain.feedback(reward, trial % 3 == 2).unwrap();
+            fold(brain.lattice.nodes.len() as u64);
+            for node in &brain.lattice.nodes {
+                fold(node.links.len() as u64);
+                for link in &node.links {
+                    fold(link.target as u64);
+                    for weight in [link.weight, link.labile, link.stable, link.fast] {
+                        fold(weight.to_bits());
+                    }
+                }
+            }
+        }
+        assert_eq!(hash, 0x05468e6d0d9e0891);
+    }
+
+    #[test]
+    fn episode_preserves_regime_belief_while_explicit_resets_restore_branch_zero() {
+        let mut config = Config::from_toml_str(include_str!("../../../configs/integrated_default.toml"))
+            .unwrap();
+        config.dendritic_branches = 2;
+        let mut brain = Brain::new(config).unwrap();
+        let reward = brain.lattice.reward.as_mut().unwrap();
+        reward.regime_belief = vec![0.2, 0.8];
+        reward.branch_usage = vec![12.0, 9.0];
+        let learned = vec![0.6, 0.4];
+        let motor = brain.controllers[0][0];
+        let source = brain.lattice.add_node(Node::new((99, 99), Kind::Associative, vec![motor])).unwrap();
+        brain.lattice.nodes[source].forge_link(motor, 0.5, true).unwrap();
+        brain.lattice.nodes[source].link_mut(motor).unwrap().stable_branches = learned.clone();
+
+        brain.start_episode();
+        assert_eq!(brain.lattice.reward.as_ref().unwrap().regime_belief, vec![0.2, 0.8]);
+        brain.reset_activity();
+        let reward = brain.lattice.reward.as_ref().unwrap();
+        assert_eq!(reward.regime_belief, vec![1.0, 0.0]);
+        assert_eq!(reward.branch_usage, vec![12.0, 9.0]);
+        brain.lattice.reset_context();
+        brain.ablate_context();
+        assert_eq!(brain.lattice.reward.as_ref().unwrap().regime_belief, vec![1.0, 0.0]);
+        assert_eq!(brain.lattice.nodes[source].link(motor).unwrap().stable_branches, learned);
+    }
 
     #[test]
     fn local_homeostatic_current_is_zero_sum() {

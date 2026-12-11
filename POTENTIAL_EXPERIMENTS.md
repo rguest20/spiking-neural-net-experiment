@@ -621,3 +621,174 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     elixir→ingot reversal. Establish whether they share one mechanism, then
     verify zero-silence behavior on the four-seed, two-order workshop screen
     before changing the floor again.
+
+45. **Dendritic branch allocation on prediction surprise (#69).** Give reward
+    plastic synapses multiple consolidated stable compartments and use a
+    brain-wide belief to select among them after negative prediction errors or
+    sensory stalls. Test whether compartmental consolidation helps the learner
+    retain an earlier policy through a regime switch without changing the
+    one-branch control. Compare two and three branches on matched tournament
+    seeds, including Foraging and acquisition safeguards.
+
+    *Tested (#69).* Both branch counts raised Red-after-Blue retention and
+    geometric mean, while reducing Foraging and Sequential speed; neither met
+    the screen gate for confirmation. See
+    [results](EXPERIMENTS.md#69-smart-dendritic-branches).
+
+    **Follow-up (#70).** Begin with one active compartment and sprout a second
+    only after the primary trace is consolidated above a configured threshold
+    and a negative prediction error or sensory stall contradicts it. Test
+    whether this delays regime switching until a policy has formed.
+
+72. **Competence-gated coherent dendritic branches** *(tested, not promoted).* Keep #69's global,
+    O(1)-per-tick regime belief, but block learning-time branch changes until
+    global competence reaches a configurable threshold or another branch has
+    already been recruited. Leave frozen recall free to switch toward an
+    experienced branch. Compare two and three branch candidates with Foraging
+    and Dungeon acquisition safeguards. Three branches improved the four-seed
+    geometric mean and Red-after-Blue, but failed the Foraging and Dungeon
+    acquisition gates; confirmation was not run. See
+    [#72 results](EXPERIMENTS.md#72--competence-gated-coherent-dendritic-branches).
+
+73. **Active-contact regime guard with belief-synced branch readouts** *(tested, not promoted).*
+    Replace #72's "secondary branch already recruited" bypass with a local
+    mastery check. A learning-time regime switch needs both global competence
+    and a currently tagged motor contact with belief-weighted stable strength
+    ≥ 0.20, unless the brain already mainly believes a secondary regime. The
+    audit found branch consolidation and critic readout already
+    belief-correct; only the cached scalars were stale, and they now re-sync
+    on regime shifts. Three branches reached a 0.874 four-seed geometric mean
+    and 0.775 Red-after-Blue, but Dungeon acquisition (0.842) and cued
+    Foraging (97.75) failed the gates; confirmation was not run. A follow-up
+    could initialise a newly recruited branch from the belief-weighted readout
+    instead of zero, to test whether the persistent acquisition cost comes
+    from starting branches empty. See
+    [#73 results](EXPERIMENTS.md#73--belief-synced-branch-readouts-and-active-contact-regime-guard).
+
+74. **Warm-started dendritic branch recruitment** *(tested, not promoted).*
+    When a branch is first recruited, copy each plastic reward contact's
+    pre-shift belief-weighted stable strength into it (opt-in
+    `dendritic_warm_start`). Acquisition barely moved (0.854) and
+    Red-after-Blue fell (0.692), so the gate failed. Per-panel analysis showed
+    Red-after-Red at 30/30 everywhere; the loss is the Blue-phase courtyard
+    start, and branches are recruited during stationary Red training.
+    Follow-ups: (a) require the *same* contact's surprise to persist across
+    several episodes before recruiting (a local, sustained-surprise
+    criterion) to stop spurious recruitment in stationary tasks; (b) find out
+    why the courtyard route that conflicts with Red does not consolidate on
+    the Blue branch. See
+    [#74 results](EXPERIMENTS.md#74--warm-started-dendritic-branch-recruitment).
+
+75. **Volatility-gated dendritic regime switching** *(tested, not promoted).*
+    On top of #73's guard, a learning-time regime switch also requires
+    sustained outcome volatility (`stable_writes_paused` or fast-minus-slow
+    surprise > 0.15). Unit tests confirm that isolated errors are blocked.
+    In Dungeon, however, Red outcomes stay volatile throughout training
+    (pauses on 20–40% of outcomes after mastery), so branches were still
+    recruited during stationary Red training. The four-seed geo mean
+    (0.874) and Red-after-Blue (0.783) were good, but acquisition (0.867)
+    and Foraging (49.75 / 94.75) failed the gates. Follow-ups: (a) compare
+    surprise against the contact's own learned error variance, which
+    tolerates expected noise, instead of a fixed 0.15; (b) investigate the
+    Blue courtyard failure directly, because it also fails in the control
+    on seed 47 and may not be a branching problem. See
+    [#75 results](EXPERIMENTS.md#75--volatility-gated-dendritic-regime-switching).
+
+76. **Single-branch conjunction-cell contacts** *(tested, not promoted).*
+    With `dendritic_exclude_conjunctions`, contacts from conjunction cells
+    keep one scalar stable trace and do not count towards the
+    recruitment guard. Cued Foraging did not recover (94.75), and
+    Red-after-Blue collapsed (0.367; 0.0 on seed 47). Diagnostics showed
+    that belief does not rotate across seasons in cued Foraging (one switch,
+    then stays), and that the Foraging gap appears before any recruitment.
+    In Dungeon, conjunction contacts were what opened the guard: without
+    them Red stayed on Branch 0, but Blue never recruited a branch.
+    Follow-ups: (a) isolate why a 3-branch brain whose belief is still
+    pinned to Branch 0 diverges from the single-branch control on cued
+    Foraging (branch-path arithmetic vs. dendritic stall handling); (b) a
+    recruitment signal that compares surprise on a contact with that
+    contact's own expected error. See
+    [#76 results](EXPERIMENTS.md#76--single-branch-conjunction-cell-contacts-in-vol_dendritic_3).
+
+77. **Exact Branch 0 equivalence (lazy branch allocation)** *(tested, not
+    promoted).* Multi-branch brains now keep every contact on the exact
+    scalar stable trace until the first real regime shift, then split
+    contacts into `[stable, 0, …]`. Cued Foraging is bit-identical to the
+    single-branch control until the first shift (seed 17: 380 days), and
+    Doors and Signaling are identical to the control on the seeds that never
+    shift. The four-seed geo mean was 0.863835, just below the control's
+    0.864978. Foraging recovered (57.5 / 107.5) and Red training stayed about
+    95% on Branch 0, but Red-after-Blue fell to 0.675 because Blue ends
+    with its belief back on Branch 0. Follow-ups: (a) make the scalar-only
+    writers (association consolidation, credit contradictions, cue replay,
+    normalisation) belief-aware after engagement, so they stop editing the
+    scalar trace behind the branches; (b) a recruitment signal that lets
+    Blue keep a branch that Red training did not use; (c) on seed 17,
+    learning after the first season-6 shift is still worse than the
+    control (46 vs 86). See
+    [#77 results](EXPERIMENTS.md#77--exact-branch-0-equivalence-via-lazy-dendritic-branch-allocation).
+
+78. **Non-circular branch recruitment and belief-synced scalar writes**
+    *(tested, not promoted).* During learning, regime shifts now target the
+    least-used branch; frozen recall targets the most-used experienced
+    branch. Scalar-only writers (association consolidation, normalisation,
+    sequence learning, credit contradiction, cue replay) now write into the
+    believed compartments. Blue no longer re-enters Branch 0, and cued
+    Foraging improved (113.0). However, Red also leaves Branch 0 late in
+    training and can never return, so Red finishes on a low-usage branch
+    that Blue then overwrites. Red-after-Blue fell to 0.383 and the four-seed
+    geo mean to 0.834898, so the gate failed. Follow-ups: (a) recruitment
+    driven by each compartment's own prediction error, letting learning
+    return to a familiar branch when its contacts predict outcomes well;
+    (b) keep the belief-synced writes but restore #77's selection rule, to
+    separate the two changes' effects; (c) slow belief departure from a
+    branch while its usage still dominates within the current regime. See
+    [#78 results](EXPERIMENTS.md#78--non-circular-branch-recruitment-and-belief-synced-scalar-writes).
+
+79. **Content-driven dendritic branch selection** *(tested, not promoted).*
+    Each compartment's consolidated preference for the chosen motor, signed
+    by the outcome, decides where belief moves. Successes return belief to
+    the best-fitting experienced compartment; failures re-enter a
+    compartment that opposed the failed action, or recruit an unused one.
+    Red now stays on Branch 0 (at least 99.5% usage), but Blue's successes
+    on moves shared with Red pull Blue back onto Branch 0 (8–21 recoveries
+    during Blue), and Red-after-Blue reached only 0.475.
+    `content_dendritic_3` reached a geo mean of 0.865753 (above the control)
+    but missed the acquisition gate (0.8875 < 0.895). Follow-ups:
+    (a) discriminative fit: weight each contact by how strongly its
+    compartments *disagree* across branches, so moves shared by both regimes
+    carry no evidence; (b) accumulate compatibility over several decisions
+    (a slow trace) before recovering, rather than acting on a single
+    success; (c) allow success recovery only while the outcome stream is
+    calm (not volatile), so a new regime's early successes do not drag it
+    back. See
+    [#79 results](EXPERIMENTS.md#79--content-driven-dendritic-branch-selection).
+
+80. **Disagreement-only positive regime recovery** *(tested, not promoted).*
+    Keep #79's content-driven failure selection and #78's belief-synced
+    scalar writes. Recover after a successful action only when the dominant
+    compartment's preference is non-positive and an experienced alternative
+    has preference at least 0.02. Stronger agreement on a shared move must
+    not pull a newly learned regime back to an older branch. The four-seed
+    `content_dendritic_3` screen qualifies for confirmation: geo mean
+    0.874876, acquisition 0.9000, Foraging 57.75 / 113.25. Both candidates
+    have zero additional positive recoveries during Blue in the two-seed
+    diagnostic, but Red's Branch-0 usage falls below 99% in three of four
+    runs, and Branch 0 still gains usage during Blue through other paths.
+    Twelve-seed geo mean is 0.865015, but acquisition (0.8889), Red-after-Blue
+    (213/360, needing > 214/360) and cued Foraging (97.17) fail promotion.
+    The Cognitive Suite retains risk avoidance but not spatial
+    detour/shortcut learning; chain success is 0.322. Follow-ups:
+    read-only attribution of failure/stall-driven re-entry, then a temporal
+    trace of compartment disagreement tested against matched #79/#80
+    controls, without tuning to confirmation seeds. See
+    [#80 results](EXPERIMENTS.md#80---disagreement-only-positive-regime-recovery).
+
+88. **Unresolved-action referee boundary audit.** Test the promoted
+    `vte_stall_uncertainty` rule on held-out environment families, with
+    read-only counts for stall-triggered versus leading-brake-triggered
+    arbitration and matched controls that vary one trigger at a time. Measure
+    whether the rule helps when actions remain unresolved and stays quiet once
+    feedback arrives; do not tune on #87's confirmation seeds. The #87
+    Cognitive Suite is unchanged, so this audit should measure activation
+    specificity and cross-domain costs rather than claim new cognitive skill.

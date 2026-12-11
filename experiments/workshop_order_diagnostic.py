@@ -112,8 +112,9 @@ def run(seed, order):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", nargs="+", type=int, default=[17, 29, 47, 59, 61, 67])
-    parser.add_argument("--output", type=Path, default=Path("workshop_order_diagnostic.jsonl"))
+    parser.add_argument("--output", type=Path, default=Path("results/workshop_order_diagnostic.jsonl"))
     args = parser.parse_args()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     schedules = (("ingot",), ("elixir",), ("ingot", "elixir"), ("elixir", "ingot"))
     records = [run(seed, order) for order in schedules for seed in args.seeds]
     with args.output.open("w", encoding="utf-8") as output:

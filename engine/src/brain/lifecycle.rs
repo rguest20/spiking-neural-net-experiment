@@ -23,8 +23,10 @@ impl Brain {
     }
 
     pub fn reset_activity(&mut self) {
+        self.feedback_since_last_action = true;
         self.pending_subgoal_reward = 0.0;
         self.lattice.reset_activity();
+        if let Some(reward) = self.lattice.reward.as_mut() { reward.reset_regime_belief(); }
         self.clear_failure_observation();
         self.clear_forward_pending();
     }
@@ -36,6 +38,7 @@ impl Brain {
     }
 
     pub fn start_episode(&mut self) {
+        self.feedback_since_last_action = true;
         self.pending_subgoal_reward = 0.0;
         self.reward_arrived_since_bootstrap = false;
         self.clear_failure_observation();
@@ -52,11 +55,13 @@ impl Brain {
     }
 
     pub fn ablate_context(&mut self) {
+        self.feedback_since_last_action = true;
         self.pending_subgoal_reward = 0.0;
         self.decision_drive.clear();
         self.clear_failure_observation();
         self.reset_action_recency();
         self.lattice.reset_activity();
+        if let Some(reward) = self.lattice.reward.as_mut() { reward.reset_regime_belief(); }
         self.lattice.reset_context();
     }
 
@@ -103,8 +108,9 @@ impl Brain {
         }
         self.lattice.reset_activity();
         if self.associative {
+            let belief = self.lattice.regime_belief();
             for position in self.association_relays.clone() {
-                self.consolidations += self.lattice.nodes[position].consolidate_associations();
+                self.consolidations += self.lattice.nodes[position].consolidate_associations(&belief);
             }
             self.lattice.intrinsic_sleep();
         }

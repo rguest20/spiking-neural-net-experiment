@@ -99,12 +99,72 @@ class RustEngineTest(unittest.TestCase):
         self.assertEqual(config["failed_action_decay"], 0.985)
         self.assertTrue(config["failed_action_clear_on_reward"])
 
+    def test_vte_stall_uncertainty_is_opt_in_boolean_and_round_trips(self):
+        self.assertIs(resolve_options(MENUS, 29)["vte_stall_uncertainty"], False)
+        for value in (1, "yes", None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 29, vte_stall_uncertainty=value)
+        config = tomllib.loads(RustSpikingBrain(
+            MENUS, 29, vte_stall_uncertainty=True,
+        ).config_toml())
+        self.assertIs(config["vte_stall_uncertainty"], True)
+
     def test_vte_rollout_depth_defaults_to_one_and_round_trips(self):
         defaults = resolve_options(MENUS, 29)
         self.assertEqual(defaults["vte_rollout_depth"], 1)
         for depth in (1, 2, 6):
             parsed = tomllib.loads(RustSpikingBrain(MENUS, 29, vte_rollout_depth=depth).config_toml())
             self.assertEqual(parsed["vte_rollout_depth"], depth)
+
+    def test_dendritic_competence_threshold_defaults_validates_and_round_trips(self):
+        self.assertEqual(resolve_options(MENUS, 29)["dendritic_competence_threshold"], 0.0)
+        for value in (-0.01, 1.01, float("nan"), "bad"):
+            with self.subTest(threshold=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 29, dendritic_competence_threshold=value)
+        parsed = tomllib.loads(RustSpikingBrain(
+            MENUS, 29, systems=FULL, associative=True, dendritic_branches=2,
+            dendritic_competence_threshold=0.20,
+        ).config_toml())
+        self.assertEqual(parsed["dendritic_competence_threshold"], 0.20)
+
+    def test_dendritic_require_volatility_defaults_validates_and_round_trips(self):
+        self.assertIs(resolve_options(MENUS, 29)["dendritic_require_volatility"], False)
+        with self.assertRaises(ValueError):
+            RustSpikingBrain(MENUS, 29, dendritic_require_volatility=1)
+        parsed = tomllib.loads(RustSpikingBrain(
+            MENUS, 29, systems=FULL, associative=True, dendritic_branches=3,
+            dendritic_competence_threshold=0.20, dendritic_require_volatility=True,
+        ).config_toml())
+        self.assertIs(parsed["dendritic_require_volatility"], True)
+
+    def test_dendritic_brain_matches_single_branch_until_its_first_regime_shift(self):
+        from experiments import seasonal_foraging
+        from experiments.generalization_tournament import resolve_candidate
+
+        def run(candidate):
+            _, preset, overrides = resolve_candidate(candidate)
+            brain = create_brain((seasonal_foraging.MENU,), 17, **load_config(preset, overrides))
+            actions, choose = [], type(brain).choose
+
+            def recording_choose(self, features, menu, *, learn):
+                actions.append((choose(self, features, menu, learn=learn), learn))
+                return actions[-1][0]
+
+            # Five 60-day seasons of cued foraging (with frozen probes); vol_dendritic_3 first shifts in season 6.
+            with patch.object(type(brain), "choose", recording_choose):
+                report = seasonal_foraging.run(17, brain=brain, seasons=5, cue_reliability=0.8)
+            counters = brain.counters()
+            return brain, actions, report, counters, brain._native.r_nodes()
+
+        _, control_actions, control_report, control_counters, control_nodes = run("single_branch_62")
+        branched, actions, report, counters, nodes = run("vol_dendritic_3")
+        self.assertEqual(branched.research.reward["regime_belief"], [1.0, 0.0, 0.0])
+        self.assertEqual(len(actions), 5 * (60 + 24))
+        self.assertEqual(actions, control_actions)
+        self.assertEqual(report["net"], control_report["net"])
+        self.assertEqual(report["seasons"], control_report["seasons"])
+        self.assertEqual(counters, control_counters)
+        self.assertEqual(nodes, control_nodes, "weights must be bit-identical before any regime shift")
 
     def test_vte_referee_is_default_for_associative_reward_prediction_brains(self):
         defaults = resolve_options(MENUS, 29, systems=FULL, associative=True)
@@ -177,6 +237,9 @@ class RustEngineTest(unittest.TestCase):
                        "ignore_terminal_flag": False, "endogenous_omission_threshold": 0.0,
                        "endogenous_consecutive_omissions": 0}
         pre_spiking["vte_rollout_depth"] = 1
+        pre_spiking.update(dendritic_branches=1, dendritic_competence_threshold=0.0,
+                           dendritic_require_volatility=False)
+        pre_spiking["vte_stall_uncertainty"] = False
         cases = {
             "baseline": {"systems": ("reward",), **PREVIOUS_DEFAULTS},
             "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},
@@ -223,15 +286,20 @@ class RustEngineTest(unittest.TestCase):
         self.assertTrue(tomllib.loads(
             RustSpikingBrain(MENUS, 29, **load_config("vte_referee")).config_toml())["reward_td"])
         implicit_options = {**INTEGRATED_DEFAULT, "spiking_vte": False, "reward_td": False,
+                            "vte_stall_uncertainty": False,
                             "ignore_terminal_flag": False, "endogenous_omission_threshold": 0.0,
                             "endogenous_consecutive_omissions": 0,
-                            "exploration": "standard", "tonic_motor_drive": False}
+                            "exploration": "standard", "tonic_motor_drive": False,
+                            "dendritic_branches": 1, "dendritic_competence_threshold": 0.0,
+                            "dendritic_require_volatility": False}
         self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **implicit_options).config_toml())
         self.assertEqual(INTEGRATED_OPTIONS["failed_action_brake"], 3.5)
         # The named integrated preset is frozen and remains suitable as a comparison arm.
         integrated = RustSpikingBrain(MENUS, 29, **load_config("integrated_default")).config_toml()
         integrated_expected = RustSpikingBrain(MENUS, 29, **INTEGRATED_DEFAULT).config_toml()
         self.assertEqual(integrated, integrated_expected)
+        self.assertEqual(tomllib.loads(integrated)["dendritic_branches"], 3, "#80 is promoted into the presets")
+        self.assertEqual(tomllib.loads(promoted)["dendritic_branches"], 1, "the implicit constructor is unchanged")
         previous = RustSpikingBrain(MENUS, 29, associative=True, systems=FULL, **INTEGRATED_PREVIOUS_OPTIONS)
         self.assertEqual(previous.config_toml(),
                          RustSpikingBrain(MENUS, 29, **load_config("integrated_previous")).config_toml())

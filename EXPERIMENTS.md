@@ -3345,7 +3345,7 @@ The diagnostic restores thresholds and copies weights only in frozen counterfact
 ```sh
 python3 -m experiments.delayed_report_diagnostics --episodes 512 \
   --include-fixed-infrastructure \
-  --output delayed-report-diagnostics-512.jsonl
+  --output results/delayed-report-diagnostics-512.jsonl
 ```
 
 ### Intrinsic plasticity with fixed relays
@@ -3543,7 +3543,7 @@ sleep updates and synaptic transmissions.
 ```sh
 python3 -m experiments.intrinsic_suite delayed-report \
   --seeds 11 22 33 59 61 67 \
-  --output intrinsic-suite.jsonl
+  --output results/intrinsic-suite.jsonl
 ```
 
 This current runner accepts a benchmark name plus `--budget`, `--seeds`,
@@ -5167,8 +5167,8 @@ Suggested follow-ups (POTENTIAL_EXPERIMENTS #24):
 Reproduce:
 
 ```sh
-python -m experiments.generalization_tournament --stage screen --jobs 10 --output screen.jsonl > screen.md
-python -m experiments.generalization_tournament --stage confirm --finalists-from screen.jsonl --jobs 10 --output confirm.jsonl > confirm.md
+python -m experiments.generalization_tournament --stage screen --jobs 10 --output results/screen.jsonl > screen.md
+python -m experiments.generalization_tournament --stage confirm --finalists-from results/screen.jsonl --jobs 10 --output results/confirm.jsonl > confirm.md
 ```
 
 #### Promoted default and the reliability-gated VTE referee
@@ -5376,8 +5376,8 @@ Follow-ups are in POTENTIAL_EXPERIMENTS #24.
 Reproduce:
 
 ```sh
-python -m experiments.generalization_tournament --stage screen --seeds 17 29 47 59 61 67 --presets integrated_default biological_64 vte_lookahead vte_referee --jobs 8 --output referee_screen.jsonl
-python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_confirm.jsonl
+python -m experiments.generalization_tournament --stage screen --seeds 17 29 47 59 61 67 --presets integrated_default biological_64 vte_lookahead vte_referee --jobs 8 --output results/referee_screen.jsonl
+python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_confirm.jsonl
 ```
 
 ## 25. Brake-discounted covert change and thresholded habit uncertainty
@@ -5517,8 +5517,8 @@ and threshold-only controls, a scale-aware uncertainty signal, and general
 sensory-noise tolerance in stall detection. No additional learning changes
 were made to improve these negative results.
 
-Raw artifacts: [confirmation JSONL](referee_v2_confirm.jsonl) and
-[full diagnostic JSONL](referee_v2_trace.jsonl). Both match the repository's
+Raw artifacts: [confirmation JSONL](results/referee_v2_confirm.jsonl) and
+[full diagnostic JSONL](results/referee_v2_trace.jsonl). Both match the repository's
 existing JSONL ignore rule and remain available locally.
 
 Reproduce after rebuilding the extension:
@@ -5528,8 +5528,8 @@ Reproduce after rebuilding the extension:
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_v2_confirm.jsonl
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_v2_trace.jsonl
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_v2_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_v2_trace.jsonl
 ```
 
 Use a fresh tournament output path when rerunning changed engine code: the
@@ -5708,8 +5708,8 @@ gate to isolate the contribution of the spiking implementation, and test
 general population-size-aware inhibitory competition. Neither is implemented
 here. No gain or threshold was retuned to improve this run.
 
-Raw artifacts: [confirmation JSONL](referee_conflict_confirm.jsonl) and
-[full diagnostic JSONL](referee_conflict_trace.jsonl), retained locally under
+Raw artifacts: [confirmation JSONL](results/referee_conflict_confirm.jsonl) and
+[full diagnostic JSONL](results/referee_conflict_trace.jsonl), retained locally under
 the existing JSONL ignore rule.
 
 ```sh
@@ -5717,8 +5717,8 @@ the existing JSONL ignore rule.
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_conflict_confirm.jsonl
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_conflict_trace.jsonl
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_conflict_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_conflict_trace.jsonl
 ```
 
 Use a fresh output filename for changed engine code; the tournament runner
@@ -5880,8 +5880,8 @@ quadratic-only matched controls, and diagnostics of the pause override and
 habit/value/change contributions. No additional mechanisms were implemented
 or retuned to improve these results.
 
-Raw artifacts: [confirmation JSONL](referee_top2_confirm.jsonl) and
-[full diagnostic JSONL](referee_top2_trace.jsonl), retained locally under the
+Raw artifacts: [confirmation JSONL](results/referee_top2_confirm.jsonl) and
+[full diagnostic JSONL](results/referee_top2_trace.jsonl), retained locally under the
 existing JSONL ignore rule.
 
 ```sh
@@ -5889,8 +5889,8 @@ existing JSONL ignore rule.
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_top2_confirm.jsonl
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_top2_trace.jsonl
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_top2_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_top2_trace.jsonl
 ```
 
 Use a fresh tournament output filename after changing engine code; completed
@@ -6056,8 +6056,8 @@ scale, contact counts and pause overrides before proposing a different
 mechanism. No additional mechanism or parameter tuning was implemented after
 these negative results.
 
-Raw artifacts: [confirmation JSONL](referee_saturated_confirm.jsonl) and
-[full diagnostic JSONL](referee_saturated_trace.jsonl), retained locally under
+Raw artifacts: [confirmation JSONL](results/referee_saturated_confirm.jsonl) and
+[full diagnostic JSONL](results/referee_saturated_trace.jsonl), retained locally under
 the existing JSONL ignore rule.
 
 ```sh
@@ -6065,8 +6065,8 @@ the existing JSONL ignore rule.
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_saturated_confirm.jsonl
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_saturated_trace.jsonl
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_saturated_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_saturated_trace.jsonl
 ```
 
 Use a fresh output filename after changing engine code; the tournament runner
@@ -6226,7 +6226,7 @@ test file; the checkpoint's ratio and pause-override tests are restored.
 
 A fresh two-seed verification used the complete 1,024-episode-per-phase
 diagnostic protocol. For both seeds, the entire result dictionary exactly
-matches `referee_top2_trace.jsonl`: panels, training wins, duty counters,
+matches `results/referee_top2_trace.jsonl`: panels, training wins, duty counters,
 contacts, predicted values and every recorded route turn. Summary:
 
 | Restored seed | RaR | BaB | RaB | α duty | Conflict-spike duty |
@@ -6248,10 +6248,10 @@ No further gate or parameter tuning was attempted.
 
 Artifacts:
 
-- [Selective confirmation](referee_selective_confirm.jsonl).
-- [Selective diagnostic traces and duty](referee_selective_trace.jsonl).
-- [Decision, source hashes and restoration verification](referee_selective_decision.jsonl).
-- [Fresh restored checkpoint diagnostics](referee_top2_restored_trace.jsonl).
+- [Selective confirmation](results/referee_selective_confirm.jsonl).
+- [Selective diagnostic traces and duty](results/referee_selective_trace.jsonl).
+- [Decision, source hashes and restoration verification](results/referee_selective_decision.jsonl).
+- [Fresh restored checkpoint diagnostics](results/referee_top2_restored_trace.jsonl).
 
 The JSONL files remain available locally under the existing ignore rule.
 Re-running the candidate requires reapplying its formula and spike-only
@@ -6259,7 +6259,7 @@ uncertainty first; the current working tree intentionally runs the restored
 checkpoint. The candidate confirmation command was:
 
 ```sh
-python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_selective_confirm.jsonl
+python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_selective_confirm.jsonl
 ```
 
 Final verification commands after rebuilding the restored extension:
@@ -6268,7 +6268,7 @@ Final verification commands after rebuilding the restored extension:
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_top2_restored_trace.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_top2_restored_trace.jsonl
 ```
 
 Use fresh filenames for future candidate runs, since completed tournament
@@ -6464,8 +6464,8 @@ parameter search or cognitive controller is introduced here.
 
 Artifacts (local JSONL files follow the repository's existing ignore rule):
 
-- [Full fresh confirmation](referee_theta_confirm.jsonl).
-- [Seed 29/101 route, depth, precision and duty records](referee_theta_trace.jsonl).
+- [Full fresh confirmation](results/referee_theta_confirm.jsonl).
+- [Seed 29/101 route, depth, precision and duty records](results/referee_theta_trace.jsonl).
 
 Reproduction, after building the release extension:
 
@@ -6474,8 +6474,8 @@ Reproduction, after building the release extension:
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_theta_confirm.jsonl
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_theta_trace.jsonl
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_theta_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_theta_trace.jsonl
 ```
 
 Use a fresh tournament output filename when rerunning changed source; completed
@@ -6560,8 +6560,8 @@ changes only config values; benchmark records and route traces were checked.
 
 Artifacts:
 
-- [Two-arm confirmation](theta_vs_decay_confirm.jsonl).
-- [Depth-six, decay-0.90 hallway diagnostics](theta_decay90_trace.jsonl).
+- [Two-arm confirmation](results/theta_vs_decay_confirm.jsonl).
+- [Depth-six, decay-0.90 hallway diagnostics](results/theta_decay90_trace.jsonl).
 
 The named ablation configs remain available under `configs/`. The selected
 referee preset is not changed because the depth-six/decay-0.90 arm missed the
@@ -6630,7 +6630,7 @@ No hallway trace was requested for this experiment.
 
 Artifacts:
 
-- [Adaptive-decay confirmation](referee_adaptive_decay_confirm.jsonl).
+- [Adaptive-decay confirmation](results/referee_adaptive_decay_confirm.jsonl).
 
 ## 33. Endogenous cue-triggered pattern-completion replay
 
@@ -6721,9 +6721,9 @@ bursts.
 
 Artifacts:
 
-- [Full three-arm confirmation](cue_replay_confirm_latest.jsonl).
-- [Seed 29/101 phase and route diagnostics](cue_replay_trace.jsonl).
-- [Sequential-skill trigger telemetry](cue_replay_sequence_telemetry.jsonl).
+- [Full three-arm confirmation](results/cue_replay_confirm_latest.jsonl).
+- [Seed 29/101 phase and route diagnostics](results/cue_replay_trace.jsonl).
+- [Sequential-skill trigger telemetry](results/cue_replay_sequence_telemetry.jsonl).
 
 ## 34. Cue replay familiarity from the maximum stable motor contact
 
@@ -6766,8 +6766,8 @@ extension was rebuilt from the restored source.
 
 Artifacts:
 
-- [Max-contact three-arm confirmation](cue_replay_maxstable_confirm.jsonl).
-- [Seed 29/101 max-contact trace](cue_replay_maxstable_trace.jsonl).
+- [Max-contact three-arm confirmation](results/cue_replay_maxstable_confirm.jsonl).
+- [Seed 29/101 max-contact trace](results/cue_replay_maxstable_trace.jsonl).
 
 ## 35. Held-out workshop switchyard transfer
 
@@ -6823,7 +6823,7 @@ Validation: the five fast environment tests pass, including both exact
 eight-move solutions, terminal reward rules, timeout and seeded observations.
 The full Python suite passes 281 tests; Rust tests pass 114 tests.
 
-Artifact: [12-seed workshop transfer results](workshop_transfer.jsonl).
+Artifact: [12-seed workshop transfer results](results/workshop_transfer.jsonl).
 
 ## 36. Endogenous controllable-subgoal dopamine
 
@@ -6973,8 +6973,8 @@ whether `reward_td = true` should become part of `vte_referee`. The TD-only
 control improves the tournament (+0.0064) and solves the workshop.
 
 **Artifacts:**
-- [workshop results](workshop_subgoal.jsonl)
-- [tournament confirmation](subgoal_tournament_confirm.jsonl)
+- [workshop results](results/workshop_subgoal.jsonl)
+- [tournament confirmation](results/subgoal_tournament_confirm.jsonl)
 
 ## 37. Promoting TD bootstrapping into the referee preset
 
@@ -7103,13 +7103,13 @@ retention and transfer.
 - Signaling revision regresses under TD. That was not investigated here.
 
 **Artifacts:**
-- [original tournament](exp37_orig_tournament.jsonl)
-- [fresh tournament](exp37_fresh_tournament.jsonl)
-- [pooled summaries](exp37_pooled_tournament.jsonl)
-- [original workshop](exp37_orig_workshop.jsonl)
-- [fresh workshop](exp37_fresh_workshop.jsonl)
-- [post-promotion integrated_default tournament](exp37_promoted_integrated_tournament.jsonl)
-- [post-promotion integrated_default workshop](exp37_promoted_integrated_workshop.jsonl)
+- [original tournament](results/exp37_orig_tournament.jsonl)
+- [fresh tournament](results/exp37_fresh_tournament.jsonl)
+- [pooled summaries](results/exp37_pooled_tournament.jsonl)
+- [original workshop](results/exp37_orig_workshop.jsonl)
+- [fresh workshop](results/exp37_fresh_workshop.jsonl)
+- [post-promotion integrated_default tournament](results/exp37_promoted_integrated_tournament.jsonl)
+- [post-promotion integrated_default workshop](results/exp37_promoted_integrated_workshop.jsonl)
 
 ## 38. Workshop transfer order and temporal-anchor ablation
 
@@ -7157,7 +7157,7 @@ population estimate. It supports follow-up testing and does not establish a
 mechanism for the variability.
 
 **Artifacts:**
-- [order diagnostic results](workshop_order_diagnostic.jsonl)
+- [order diagnostic results](results/workshop_order_diagnostic.jsonl)
 - [diagnostic runner](experiments/workshop_order_diagnostic.py)
 
 ## 39. Within-phase workshop learning dynamics
@@ -7208,7 +7208,7 @@ new random cohort. The trace records actions and environment milestones but
 not synaptic changes at every checkpoint. No architectural change was made.
 
 **Artifacts:**
-- [windowed training trace](workshop_learning_dynamics.jsonl)
+- [windowed training trace](results/workshop_learning_dynamics.jsonl)
 - [trace runner](experiments/workshop_learning_dynamics.py)
 
 ## 41. Local homeostatic motor competition on workshop reversal
@@ -7269,8 +7269,8 @@ The new silent failure in Seed 71 merits a separate matched diagnosis before
 testing such an intervention.
 
 **Artifacts:**
-- [workshop screen](exp41_local_homeostatic.jsonl)
-- [generalization tournament screen](exp41_tournament_screen.jsonl)
+- [workshop screen](results/exp41_local_homeostatic.jsonl)
+- [generalization tournament screen](results/exp41_tournament_screen.jsonl)
 - [workshop runner](experiments/workshop_transfer.py)
 - [candidate definition](experiments/generalization_tournament.py)
 
@@ -7321,8 +7321,8 @@ training. A next experiment should isolate the below-threshold drive path
 under Seed 71's reversal before adding an exploration floor.
 
 **Artifacts:**
-- [zero-sum workshop screen](exp42_workshop_zero_sum.jsonl)
-- [zero-sum tournament screen](exp42_tournament_screen.jsonl)
+- [zero-sum workshop screen](results/exp42_workshop_zero_sum.jsonl)
+- [zero-sum tournament screen](results/exp42_tournament_screen.jsonl)
 
 ## 40. Phase-switch cue-to-motor and reward telemetry
 
@@ -7400,7 +7400,7 @@ its reported contribution is the estimated change to stable contact drive.
 The probe does not isolate causal contributions among recurrent inputs.
 
 **Artifacts:**
-- [checkpoint telemetry](workshop_phase_b_telemetry.jsonl)
+- [checkpoint telemetry](results/workshop_phase_b_telemetry.jsonl)
 - [telemetry runner](experiments/workshop_phase_b_telemetry.py)
 
 ## 43. Tonic motor floor under strong inhibition
@@ -7469,8 +7469,8 @@ projected input, membrane state, refractory state and tick-time spike rejection
 for those events before adjusting the floor further.
 
 **Artifacts:**
-- [workshop screen](exp43_workshop_tonic.jsonl)
-- [generalization confirmation](exp43_tournament_confirm.jsonl)
+- [workshop screen](results/exp43_workshop_tonic.jsonl)
+- [generalization confirmation](results/exp43_tournament_confirm.jsonl)
 - [motor implementation](engine/src/brain/motor.rs)
 - [tonic TD preset](configs/vte_referee_td.toml)
 
@@ -7551,9 +7551,9 @@ construction remains opt-in and `integrated_previous` remains a control.
 
 **Artifacts:**
 
-- Seed 29 timing: [dendritic_spiking_vte_seed29.jsonl](dendritic_spiking_vte_seed29.jsonl)
-- Generalization confirmation: [dendritic_spiking_vte_tournament.jsonl](dendritic_spiking_vte_tournament.jsonl)
-- Workshop confirmation: [dendritic_spiking_vte_workshop.jsonl](dendritic_spiking_vte_workshop.jsonl)
+- Seed 29 timing: [dendritic_spiking_vte_seed29.jsonl](results/dendritic_spiking_vte_seed29.jsonl)
+- Generalization confirmation: [dendritic_spiking_vte_tournament.jsonl](results/dendritic_spiking_vte_tournament.jsonl)
+- Workshop confirmation: [dendritic_spiking_vte_workshop.jsonl](results/dendritic_spiking_vte_workshop.jsonl)
 
 ## 45. Zero-episode-reset continuous stream
 
@@ -7634,11 +7634,11 @@ empty.
 
 **Artifacts:**
 
-- Episodic Workshop: [exp45_workshop_episodic.jsonl](exp45_workshop_episodic.jsonl)
-- Continuous Workshop: [exp45_workshop_continuous.jsonl](exp45_workshop_continuous.jsonl)
-- Episodic Dungeon: [exp45_dungeon_episodic.jsonl](exp45_dungeon_episodic.jsonl)
-- Continuous Dungeon: [exp45_dungeon_continuous.jsonl](exp45_dungeon_continuous.jsonl)
-- Seed 17 and 29 boundary traces: [exp45_dungeon_boundary_diagnostics.jsonl](exp45_dungeon_boundary_diagnostics.jsonl)
+- Episodic Workshop: [exp45_workshop_episodic.jsonl](results/exp45_workshop_episodic.jsonl)
+- Continuous Workshop: [exp45_workshop_continuous.jsonl](results/exp45_workshop_continuous.jsonl)
+- Episodic Dungeon: [exp45_dungeon_episodic.jsonl](results/exp45_dungeon_episodic.jsonl)
+- Continuous Dungeon: [exp45_dungeon_continuous.jsonl](results/exp45_dungeon_continuous.jsonl)
+- Seed 17 and 29 boundary traces: [exp45_dungeon_boundary_diagnostics.jsonl](results/exp45_dungeon_boundary_diagnostics.jsonl)
 
 ## 46. Clear failure brakes on terminal outcomes
 
@@ -7710,9 +7710,9 @@ aggregate.
 
 **Artifacts:**
 
-- Reset-free Workshop: [exp46_workshop_continuous.jsonl](exp46_workshop_continuous.jsonl)
-- Reset-free Dungeon: [exp46_dungeon_continuous.jsonl](exp46_dungeon_continuous.jsonl)
-- Generalization confirmation: [exp46_tournament_confirm.jsonl](exp46_tournament_confirm.jsonl)
+- Reset-free Workshop: [exp46_workshop_continuous.jsonl](results/exp46_workshop_continuous.jsonl)
+- Reset-free Dungeon: [exp46_dungeon_continuous.jsonl](results/exp46_dungeon_continuous.jsonl)
+- Generalization confirmation: [exp46_tournament_confirm.jsonl](results/exp46_tournament_confirm.jsonl)
 
 ## #47: Endogenous Event Segmentation & Uninterrupted Frozen Probes
 
@@ -7785,8 +7785,8 @@ Dungeon:
 
 **Artifacts:**
 
-- Workshop results: [exp47_workshop_autonomous.jsonl](exp47_workshop_autonomous.jsonl)
-- Dungeon results: [exp47_dungeon_autonomous.jsonl](exp47_dungeon_autonomous.jsonl)
+- Workshop results: [exp47_workshop_autonomous.jsonl](results/exp47_workshop_autonomous.jsonl)
+- Dungeon results: [exp47_dungeon_autonomous.jsonl](results/exp47_dungeon_autonomous.jsonl)
 
 ## #48: Autonomous Continuous Generalization Confirmation
 
@@ -7813,7 +7813,7 @@ Dungeon:
 
 **Promotion outcome: not promoted.** The `autonomous_continuous` geometric mean is below the required `0.835` (and below #46's `0.837213`). Uncued Foraging also declined by 24.6 raw points, while Dungeon acquisition/retention and Signaling improved. Keep `ignore_terminal_flag = false` in `integrated_default` and `vte_referee`; retain `autonomous_continuous` as the opt-in preset.
 
-**Artifact:** [exp48_autonomous_tournament.jsonl](exp48_autonomous_tournament.jsonl)
+**Artifact:** [exp48_autonomous_tournament.jsonl](results/exp48_autonomous_tournament.jsonl)
 
 ## #49: Unexpected Reward Omission for Endogenous Segmentation
 
@@ -7857,7 +7857,7 @@ At threshold 0.15, omission boundaries averaged 115.5 in uncued Foraging and 161
 
 In the 12-seed tournament, training recorded 1,328 omission boundaries in uncued Foraging (110.7 per seed), 1,897 in cued Foraging (158.1 per seed), and 1,122 Red-phase plus 1,019 Blue-phase Dungeon boundaries (93.5 and 84.9 per seed). `integrated_default` recorded zero because it had the feature disabled during this comparison. The Dungeon counts confirm some firing beyond Foraging corridors; causal attribution within Dungeon is not available from this counter alone.
 
-**Artifacts:** [Four-seed screen](exp49_omission_screen.jsonl), [12-seed confirmation](exp49_omission_tournament.jsonl).
+**Artifacts:** [Four-seed screen](results/exp49_omission_screen.jsonl), [12-seed confirmation](results/exp49_omission_tournament.jsonl).
 
 ## #50: Consecutive Omission Segmentation for Uncued Foraging
 
@@ -7903,7 +7903,7 @@ The selected setting produced 137–162 omission-streak boundaries per Foraging 
 
 In confirmation, the selected setting averaged 146.3 streak boundaries per Foraging seed and zero in Dungeon. Existing omission boundaries averaged 117.4 per Foraging seed and 93.5 Red-phase / 84.9 Blue-phase per Dungeon seed. Peak-drop boundaries remained zero. These counters identify where the new mechanism fired; they do not establish that it caused the full score change, since the action and reward sequence also changed.
 
-**Artifacts:** [Four-seed screen](exp50_foraging_screen.jsonl), [boundary-count diagnostic rerun](exp50_foraging_screen_diagnostics.jsonl), [12-seed confirmation](exp50_foraging_tournament.jsonl).
+**Artifacts:** [Four-seed screen](results/exp50_foraging_screen.jsonl), [boundary-count diagnostic rerun](results/exp50_foraging_screen_diagnostics.jsonl), [12-seed confirmation](results/exp50_foraging_tournament.jsonl).
 
 ## #59: Continuous Cognitive Suite
 
@@ -7925,7 +7925,7 @@ The requested spatial obstacle coordinates did not produce the stated 12-step de
 
 **Interpretation.** All three variants selected the steady arm on every frozen risk probe, including after reversal. This suite did not show a measurable VTE effect on those one-state bandit choices; total reward was also equal across candidates. On the delayed chain, the VTE-disabled ablation had higher Step 0 entry and conditional Step 1 safe-pace rates, increasing joint chain success from 0.414 to 0.506. This does not support a claim that VTE improved causal attribution here. In the grid task, no candidate succeeded in the detour probes or took the exact 8-step shortcut. The VTE variants had an 8.3% baseline goal rate, versus 12.8% with VTE disabled; among successful probes pooled over phases, VTE variants used fewer steps on average (17.785 versus 20.875), but shortcut adoption remained zero. These low success rates and the adjusted maze geometry limit conclusions about spatial planning.
 
-**Artifact:** [12-seed cognitive suite](exp59_cognitive_suite.jsonl).
+**Artifact:** [12-seed cognitive suite](results/exp59_cognitive_suite.jsonl).
 
 ## #62: Spatial Map Calibration and Two-Step VTE Rollout
 
@@ -7969,4 +7969,821 @@ Depth 2 improved Step 0 entry and chain success by 0.042, with no change in risk
 
 The measured depth-1 control's geometric mean is 0.832285 in this rerun, below the historical #50 reference 0.841557 supplied for the promotion rule. Depth 2 exceeds that historical threshold and the measured control, improves both Dungeon metrics, and matches both Foraging scores. Combined with the Cognitive Suite's delayed-chain improvement, this meets the stated promotion rule. `vte_rollout_depth = 2` is promoted in `integrated_default.toml`, `vte_referee.toml`, `autonomous_continuous.toml` and the Python VTE referee options; the engine's general default remains 1 so other configurations are unchanged. Engine regression and post-promotion tests are run as part of this experiment.
 
-**Artifacts:** [12-seed cognitive suite](exp62_cognitive_suite.jsonl), [four-seed screen](exp62_tournament_screen.jsonl), [12-seed confirmation](exp62_tournament_confirm.jsonl).
+**Artifacts:** [12-seed cognitive suite](results/exp62_cognitive_suite.jsonl), [four-seed screen](results/exp62_tournament_screen.jsonl), [12-seed confirmation](results/exp62_tournament_confirm.jsonl).
+
+## #69 Smart Dendritic Branches
+
+**Question and mechanism.** Can a general reward-memory mechanism preserve consolidated stable traces from a prior regime while adapting after surprising negative prediction errors or sensory stalls? `dendritic_branches` defaults to 1 (the #62 scalar path) and accepts 1–8. With multiple branches, a brain-wide regime-belief vector is attracted toward its current dominant component at 0.995 per tick. A negative prediction error below -0.35 or an internal sensory stall moves up to `0.45 × magnitude` from the dominant component to the least-believed alternative; ties prefer an experienced alternative. Training may recruit an unused compartment, while frozen recall can select only an experienced one. Episode starts preserve belief; explicit activity and context resets return it to branch 0 while retaining compartment weights.
+
+Reward-plastic synapses lazily allocate stable strength compartments. Neural transmission and reward-value readout use their belief-weighted sum. Positive consolidation and negative reconsolidation update each compartment in proportion to current belief. The shared labile and fast traces remain shared. The mechanism reads only neural prediction errors, internal sensory overlap and learned branch usage; it has no task or environment labels.
+
+**Verification.** Rust tests confirm a one-branch action, topology and weight fingerprint identical to #62 (`c4991a0`), compartment-specific weakening under a negative update, frozen regime switching on a single strong prediction failure, episode belief preservation, and explicit reset behavior retaining learned compartment weights. `cargo test` and `.venv/bin/python -m unittest discover -s tests` passed (294 Python tests). The synthetic reward-circuit test isolates branch allocation and is an architectural control, not evidence of environment-level learning.
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; fixed `PYTHONHASHSEED=0`; each candidate ran on the same unchanged benchmark protocols. Dungeon acquisition is the mean of frozen Red-after-Red and Blue-after-Blue panels; Red-after-Blue is shown as successes out of 120.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red-after-Blue | Doors changed | Signaling revised | Foraging uncued | Foraging cued | Geo. mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| #62 `integrated_default` | 0.8218 | 0.9385 | 0.9083 | 69/120 (0.5750) | 0.9792 | 0.7324 | 56.00 | 113.75 | 0.864978 |
+| `dendritic_2` | 0.8042 | 0.9507 | 0.8583 | 80/120 (0.6667) | 1.0000 | 0.8262 | 52.25 | 109.50 | 0.876472 |
+| `dendritic_3` | 0.7969 | 0.9453 | 0.8917 | 91/120 (0.7583) | 1.0000 | 0.7871 | 47.25 | 109.75 | 0.866288 |
+
+Both candidates improved Red-after-Blue retention and exceeded the screen geometric-mean reference. Neither preserved Foraging: both uncued and cued net reward declined for both candidates. `dendritic_2` also lowered Dungeon acquisition by 0.0500; `dendritic_3` lowered it by 0.0167 and lost two Red-after-Red successes (118/120 versus 120/120). Sequential speed declined in both arms. Doors and Signaling improved. Since neither candidate met the Foraging gate, the conditional 12-seed confirmation and Cognitive Suite were not run. No defaults or presets were promoted, and engine regression was not run.
+
+The screen supports improved retention alongside a broader learning cost, not a general improvement. The shared labile/fast traces and brain-wide belief may couple learning across otherwise unrelated environments; the screen does not identify which causes the Foraging and Sequential declines. A follow-up should test whether local or context-dependent branch belief can preserve the Dungeon retention effect without reducing unrelated acquisition.
+
+**Artifact:** [fixed-seed four-candidate screen](results/exp69_screen.jsonl). Confirmation and Cognitive Suite artifacts were not created because the prespecified screen gate failed.
+
+## #72 — Competence-Gated Coherent Dendritic Branches
+
+**Base checkpoint.** Branched directly from #69 commit `cab2d66`, retaining its RewardSystem-level global regime belief and O(1) per-tick relaxation. The release-build `integrated_default` Dungeon seed-17 run completed in 25.6 seconds, consistent with the saved #69 runtime of 47.0 seconds.
+
+**Mechanism.** Added `dendritic_competence_threshold` (default `0.0`, valid range `[0, 1]`). During learning, a negative prediction error or stall can switch the global regime only after global competence reaches the threshold, unless a secondary branch has already been recruited during the current lifetime. Frozen recall still switches toward experienced branches without the competence gate. The threshold-zero path preserves #69 behavior. Rust tests cover early-error blocking, competence-enabled recruitment, frozen recall, and one-branch behavior. No per-node tick scan was introduced.
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | 0.9083 | 0.5750 | 0.9792 | 0.7324 | 56.00 / 113.75 | 0.864978 |
+| `comp_dendritic_2` | 0.7871 | 0.9434 | 0.8583 | 0.5000 | 1.0000 | 0.7734 | 52.00 / 112.25 | 0.857891 |
+| `comp_dendritic_3` | 0.8115 | 0.9204 | 0.8333 | 0.6000 | 1.0000 | 0.8379 | 52.50 / 101.75 | **0.870584** |
+
+`comp_dendritic_3` beat the control's screen geometric mean and Red-after-Blue score, and improved Doors and Signaling. However, Dungeon acquisition fell below 0.900 and Foraging fell below 55.0 / 112.0. `comp_dendritic_2` missed the geo-mean gate and also regressed in acquisition and uncued Foraging.
+
+**Confirmation and promotion decision.** Neither candidate met all screen safeguards, so the 12-seed tournament and Cognitive Suite were skipped. Nothing was promoted. The three-branch result is a promising retention signal accompanied by acquisition and Foraging costs; the current evidence does not establish generalization.
+
+**Artifact:** [four-seed screen](results/exp72_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #73 — Belief-Synced Branch Readouts and Active-Contact Regime Guard
+
+**Base checkpoint.** Branched from #72 commit `87b3b03` (`exp72-competence-gated-dendritic`) onto `exp73-belief-consolidation-fix`.
+
+**Audit of the suspected consolidation bug.** The hypothesis was that `Synapse::stable` summed all branches, blocking Branch 1 consolidation whenever Branch 0 was strong and mixing Red and Blue strengths in the critic. The code did not support that hypothesis. `Synapse::consolidate_branches` already set `stable = stable_for_belief(belief)` and moved each branch toward the labile trace against its own value. `Lattice::consolidate_reward_contact` checked its early-return condition against the belief-weighted readout. The critic (`RewardSystem::value_of`), spike transmission (`transmitted_weight_at`) and motor readout all use `weight_for_belief`. The only inconsistency was that the cached scalar `stable` and `weight` fields stayed at the previous belief until the contact was next touched. With `integrated_default`, no behaviour-relevant code reads those scalars while branches are enabled; cue-triggered replay reads them but is disabled. This could not have caused the #69/#72 results.
+
+**Mechanism changes.**
+- *Readout sync:* when the regime belief changes, `RewardSystem::sync_branch_readouts` updates the cached `stable` and `weight` of contacts that are still tagged. This affects consistency and instrumentation only; consolidation was already branch-correct and is unchanged.
+- *Active-contact guard (replaces #72's recruitment bypass):* when `dendritic_competence_threshold > 0` during learning, a negative prediction error or sensory stall can shift the regime only if:
+  - global competence has reached the threshold; and
+  - a currently tagged motor contact already has belief-weighted stable strength ≥ 0.20. This check is waived once belief in Branch 0 falls below 0.5.
+
+  The guard reads local consolidation state on the contradicted decision plus the broadly distributed competence signal. It contains no task-specific information. The 0.20 mastery level is a fixed constant and was not tuned. Frozen recall is still not gated.
+
+Branching stays opt-in. New Rust tests check that:
+- after Branch 0 reaches 0.55 and belief moves to Branch 1, the scalar readouts show Branch 1's 0.0, and two consolidations write 0.18 and then 0.279 into Branch 1 without changing Branch 0;
+- a fresh tagged contact does not recruit a regime at competence 0.80, while the same contact at stable 0.30 does.
+
+The #72 gate test now tags its contact, and the frozen-switch test now checks stored traces instead of the cached weight. `cargo test`, 295 Python tests, `git diff --check` and every `experiments.engine_regression` scenario passed. The screen's `integrated_default` control reproduced #62/#72 exactly (geo mean 0.8649777429815745, identical per-seed values), so the single-branch path is bit-identical.
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | 0.9083 | 0.5750 | 0.9792 | 0.7324 | 56.00 / 113.75 | 0.864978 |
+| #72 `comp_dendritic_3` (reference) | 0.8115 | 0.9204 | 0.8333 | 0.6000 | 1.0000 | 0.8379 | 52.50 / 101.75 | 0.870584 |
+| `dendritic_2_fixed` | 0.7710 | 0.9512 | 0.8292 | 0.6500 | 1.0000 | 0.6191 | 51.25 / 106.50 | 0.813218 |
+| `dendritic_3_fixed` | 0.8154 | 0.9458 | 0.8417 | **0.7750** | 1.0000 | 0.7988 | 57.00 / 97.75 | **0.874322** |
+
+`dendritic_3_fixed` had the highest screen geometric mean of any dendritic variant so far. Red-after-Blue rose from 0.575 to 0.775, reaching at least 0.667 on all four seeds, compared with 0.367 for the control on seed 47. Sequential retention, uncued Foraging, Doors and Signaling also met or exceeded the control. Dungeon acquisition remained about 0.07 below the control, as in #69/#72. Cued Foraging fell to 97.75, mainly because seed 17 scored 57 against the control's 86. `dendritic_2_fixed` regressed Signaling and Sequential speed and missed the geometric-mean gate.
+
+**Confirmation and promotion decision.** The prespecified screen gate required a geometric mean above 0.864978, Foraging of at least 55.0 / 112.0, and Dungeon acquisition of at least 0.900. `dendritic_3_fixed` passed the geometric mean and uncued Foraging, but failed Dungeon acquisition (0.842) and cued Foraging (97.75). `dendritic_2_fixed` failed several conditions. The 12-seed confirmation and the 12-seed Cognitive Suite were therefore not run, nothing was promoted, and `experiments.engine_regression` was run only as a correctness check.
+
+**Neural vs. external.** Regime belief is a single brain-wide scalar vector inside `RewardSystem`. It is not inferred from task identity, and the environment cannot see or set it. The guard depends only on synaptic consolidation and reward history. Episode boundaries still do not reset belief. The fixed constants (threshold 0.20, mastery level 0.20, shift size) are design choices, not learned values.
+
+**Interpretation.** Requiring a mastered contact before recruitment seems to reduce false recruitment in three-branch mode. Red-after-Blue retention improved further, and Sequential retention and Signaling did not regress. This is a four-seed result and does not show generalisation. The acquisition cost persists across #69, #72 and #73, which suggests it does not come from when regimes switch. The cause is more likely the extra branches themselves: each new branch starts from zero stable strength, and the labile and fast traces are shared. The cued-Foraging drop rests mostly on one seed and needs more seeds before it can be attributed to the mechanism.
+
+**Artifact:** [four-seed screen](results/exp73_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #74 — Warm-Started Dendritic Branch Recruitment
+
+**Base checkpoint.** Committed #73 as `7bdae38` on `exp73-belief-consolidation-fix`, then branched `exp74-warm-dendritic-recruitment` from it.
+
+**Hypothesis tested.** #73 attributed the lost Dungeon acquisition (0.908 → 0.842) to newly recruited branches (`b ≥ 1`) starting at zero stable strength, which would discard shared habits such as `courtyard → take → east → open` after a regime switch.
+
+**Mechanism.** Added `dendritic_warm_start` (opt-in, default `false`, so #73 behaviour is unchanged). In `RewardSystem::shift_regime_if_allowed`:
+- before the shift, record which branches have zero `branch_usage`;
+- after the shift, for each branch that has just been recruited, copy each plastic reward contact's pre-shift belief-weighted readout into the new branch: `stable_branches[new_b] = stable_for_belief(prev_belief)`;
+- then re-sync the cached readouts.
+
+The copy happens once per branch per lifetime, is local to each synapse, and is triggered only by the brain's own regime signal. Contacts that do not yet have a branch vector are skipped, because lazy initialisation already fills every branch from their scalar `stable`.
+
+**Verification.**
+- New Rust test `warm_started_branch_inherits_consolidation_and_diverges_only_where_contradicted`:
+  - Cold control: Branch 1 starts at 0.
+  - Warm start: Branch 1 starts at 0.50 on the shared contact and 0.40 on the contradicted contact.
+  - With belief on Branch 1 and repeated negative error on the contradicted contact, its Branch 1 value falls to ≤ 0.15 while Branch 0 stays at 0.40. The shared contact stays at 0.50 on both branches.
+- Python round-trip and validation test for the new option.
+- `cargo test`, the Python unittests, `git diff --check` and all `experiments.engine_regression` scenarios pass.
+- The screen's `integrated_default` control reproduced #62 exactly (geo mean 0.8649777429815745, seed for seed).
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | 0.9083 | 0.5750 | 0.9792 | 0.7324 | 56.00 / 113.75 | **0.864978** |
+| #73 `dendritic_3_fixed` (reference) | 0.8154 | 0.9458 | 0.8417 | **0.7750** | 1.0000 | 0.7988 | 57.00 / 97.75 | 0.874322 |
+| `dendritic_2_warm` | 0.7764 | 0.9238 | 0.8417 | 0.6667 | 1.0000 | 0.7285 | 51.25 / 99.50 | 0.837102 |
+| `dendritic_3_warm` | 0.7812 | 0.9443 | 0.8542 | 0.6917 | 1.0000 | 0.7285 | 55.25 / 102.75 | 0.847546 |
+
+Per seed, `dendritic_3_warm` scored:
+- Red-after-Blue: 0.900, 0.733, 0.833 and 0.300. Seed 59 fell from 0.667 under #73 fixed to 0.300.
+- Cued Foraging: 84, 157, 96 and 74.
+
+**Gate decision.** Both candidates failed the screen gate: geo mean ≤ 0.864978, acquisition < 0.900 and cued Foraging < 112. The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Diagnostic: where acquisition is lost.** Dungeon acquisition is (Red-after-Red + Blue-after-Blue) / 60, so I split it by panel:
+- Red-after-Red was 30/30 on all four seeds for the control, every #73 candidate and every #74 candidate (one exception: #73 `dendritic_2_fixed` seed 47, 29/30). Red habits are not lost.
+- The whole shortfall is in the Blue-after-Blue panel. Every branched variant was pinned at about 20/30 (for example 20, 20, 20, 20 for `dendritic_3_fixed`), while the control scored 29, 24, 20 and 25.
+- A rerun of seed 47 split by start room showed a Blue-after-Blue courtyard score of 0/10 for all three conditions (control, `dendritic_3_fixed`, `dendritic_3_warm`), with 10/10 from both Blue-side starts. On the other seeds, a score of exactly 20/30 suggests that the branched variants lose one entire start room, most likely the courtyard. That was not checked room by room.
+- Branches are recruited during Red training, before any contradicting evidence. After Red, branch usage was about 43k / 7k / 6k and belief favoured Branch 1 (0.60 fixed, 0.49 warm). The #73 active-contact guard therefore does not stop recruitment in a stationary task, because high-competence contacts produce occasional large negative errors.
+
+**Neural vs. external.** Warm start is a local synaptic copy triggered by the brain-internal regime signal. It uses no task identity and no hidden environment state, and the environment cannot trigger it. The constants are design choices, not learned values.
+
+**Interpretation.** The hypothesis is refuted. Warm start raised acquisition only slightly (0.842 → 0.854), lowered Red-after-Blue (0.775 → 0.692) and lowered Sequential speed and Signaling. This is consistent with warm-started branches carrying Red habits into the Blue branch and weakening separation. The persistent acquisition cost is not loss of shared Red habits. It is a failure to learn the Blue-phase courtyard route that conflicts with Red, together with spurious recruitment during stationary Red training. These are four-seed observations only.
+
+**Artifact:** [four-seed screen](results/exp74_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #75 — Volatility-Gated Dendritic Regime Switching
+
+**Base checkpoint.** #74 was archived as `85eb741` on `exp74-warm-dendritic-recruitment`. `exp75-volatility-gated-dendritic` was branched from #73 `7bdae38`, so branches still start cold; #74 showed that warm starts carry Red habits into Blue. Only #74's documentation and screen artifact were carried forward, not its warm-start code.
+
+**Hypothesis tested.** #74 found that branches are recruited during stationary Red training. The hypothesis was that isolated exploratory errors cause this, and that requiring sustained outcome volatility (fast minus slow surprise, the signal behind `stable_writes_paused`) would keep Red on Branch 0 and leave later branches for Blue.
+
+**Mechanism.** Added opt-in `dendritic_require_volatility` (default `false`). During learning, it adds one more condition to #73's competence and active-contact checks before a regime can shift on a negative error or stall: either `stable_writes_paused` is set, or `volatility() > 0.15`, the same level that pauses stable writes. Frozen recall is not gated. Volatility is read before the current outcome updates the surprise traces, so one error cannot open the gate by itself. Because the fast trace moves 0.2 per outcome and the slow trace 0.02, a single error of magnitude 1 can raise volatility to about 0.16, so a second surprise straight afterwards counts as sustained. Surprise traces persist across `start_episode`.
+
+**Verification.** Three Rust unit tests in `engine/src/neuromodulation/reward.rs` (`#[cfg(test)] mod tests`):
+- `isolated_error_in_a_stationary_stream_does_not_recruit_when_volatility_is_required`:
+  - Without the gate, an isolated −1 error recruits Branch 1.
+  - With the gate and fast and slow surprise matched, the same error does not, and `branch_usage[1]` stays 0.
+  - Frozen recall still switches with the gate on.
+- `sustained_volatility_recruits_a_cold_branch_that_then_stays_put`:
+  - The first error is blocked; the next one, with volatility above 0.15, recruits Branch 1, whose `stable_branches[1]` starts at 0.0.
+  - Once volatility settles below 0.05, an isolated error no longer moves the belief.
+  - Consolidation then writes mainly into Branch 1.
+- `single_branch_ignores_the_volatility_requirement`: with `dendritic_branches = 1`, a mixed stream of surprises, rewards and a stall leaves belief, usage, prediction, volatility and the contact's stable, labile, weight and branch traces bit-identical with the flag on or off.
+- A Python round-trip and validation test for the new option.
+- `cargo test` (142 Rust tests), the Python unittests (296), every `experiments.engine_regression` scenario and `git diff --check` pass.
+- The screen's `integrated_default` control reproduced #62 (`c4991a0`) exactly (geo mean 0.8649777429815745, seed for seed), so the default single-branch path is bit-identical end to end.
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | **0.9083** | 0.5750 | 0.9792 | 0.7324 | **56.00 / 113.75** | 0.864978 |
+| #73 `dendritic_3_fixed` (reference) | 0.8154 | 0.9458 | 0.8417 | 0.7750 | 1.0000 | 0.7988 | 57.00 / 97.75 | 0.874322 |
+| `vol_dendritic_2` | 0.8237 | 0.9341 | 0.8417 | 0.6583 | 1.0000 | 0.7656 | 49.75 / 93.75 | 0.863599 |
+| `vol_dendritic_3` | **0.8281** | 0.9443 | 0.8667 | **0.7833** | 1.0000 | 0.7832 | 49.75 / 94.75 | **0.874420** |
+
+Per seed, `vol_dendritic_3` scored:
+- Red-after-Red: 30/30 on all four seeds.
+- Blue-after-Blue: 22, 26, 20 and 20 (control 29, 24, 20, 25).
+- Red-after-Blue: 28, 23, 22 and 21 out of 30, so at least 0.70 on every seed.
+- Uncued Foraging: 36, 50, 57 and 56 (control 45, 56, 54, 69).
+- Cued Foraging: 51, 163, 101 and 64 (control 86, 167, 95, 107).
+
+Uncued Foraging was identical seed for seed for the two- and three-branch variants.
+
+**`branch_usage` diagnostic.** These replays use the screen protocol and reproduce its panel scores.
+
+| Run | After Red: usage / belief | After Blue: usage / belief | Blue-after-Blue by start (courtyard, hallway, garden) |
+| --- | --- | --- | --- |
+| #73 `dendritic_3_fixed` s47 | 43k / 7k / 6k; 0.20 / 0.60 / 0.20 | 54k / 34k / 12k; 0.25 / 0.27 / 0.48 | 0 / 10 / 10 |
+| `vol_dendritic_3` s47 | 44k / 14k / 7k; 0.52 / 0.30 / 0.19 | 74k / 15k / 35k; 1.00 / 0.00 / 0.00 | 0 / 10 / 10 |
+| #73 `dendritic_3_fixed` s17 | 60k / 4k / 3k; 0.17 / 0.30 / 0.53 | 67k / 29k / 11k; 0.30 / 0.22 / 0.47 | 3 / 10 / 9 |
+| `vol_dendritic_3` s17 | 60k / 5k / 9k; 0.60 / 0.19 / 0.21 | 89k / 17k / 19k; 0.08 / 0.82 / 0.10 | 2 / 10 / 10 |
+| `vol_dendritic_2` s47 | 48k / 20k; 0.70 / 0.30 | 84k / 49k; 0.98 / 0.02 | 0 / 10 / 10 |
+
+The prediction that Red would stay about 100% on Branch 0 was **not** met. The volatility gate recruited secondary branches during Red training at least as much as #73 did. A 128-episode chunked trace of seed 47 shows why. Chunking changes the environment seed stream, so this is approximate. During stationary Red training, uncertainty pauses fired on 24–86 of every 128 outcomes, and still on 24–44 after competence exceeded 0.5. Both #73 and #75 first recruited between episodes 384 and 512, as competence crossed 0.20. Late in Blue the pause rate fell to 4–7 of 128. Red outcomes in this Dungeon remain volatile at the 0.15 threshold throughout training, so sustained volatility does not separate stationary noise from a real rule change here. The Blue courtyard start (0–3 of 10) still fails in every condition, including the control on seed 47.
+
+**Gate decision.** `vol_dendritic_3` passed the geo-mean gate (0.874420 > 0.864978) but failed Dungeon acquisition (0.8667 < 0.900) and both Foraging safeguards (49.75 < 55.0; 94.75 < 112.0). `vol_dendritic_2` failed every gate. The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Neural vs. external.** The gate reads two brain-internal leaky surprise integrators and the existing pause flag. It uses no task identity or hidden environment state, and the environment cannot set it. The 0.15 threshold was taken from the existing pause threshold, not tuned.
+
+**Interpretation.** The mechanism works as specified in unit tests but is refuted as a fix for spurious recruitment in Dungeon. In this task, Red outcome volatility does not stay below 0.15 once the task is learnt. Red-after-Blue retention (0.783) and sequential speed matched or slightly exceeded #73, but the Blue courtyard deficit and the Foraging cost remain. Seed 17 accounts for most of the Foraging drop. The common factor in #69–#75 is that the brain cannot tell its own noisy competence in a stationary task from a rule change using scalar surprise statistics. These are four-seed results.
+
+**Artifact:** [four-seed screen](results/exp75_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #76 — Single-Branch Conjunction-Cell Contacts in `vol_dendritic_3`
+
+**Base checkpoint.** Committed #75 as `d34ca85` on `exp75-volatility-gated-dendritic`, then branched `exp76-vol-dendritic-conjunction-preserve` from it.
+
+**Hypothesis tested.** `vol_dendritic_3` missed promotion mainly on Foraging (56.00 → 49.75 uncued, 113.75 → 94.75 cued). The hypothesis was that cued Foraging relies on error-grown `Kind::Conjunction` cells (species × seasonal cue), whose inputs already carry the season. Splitting their contacts across regime branches would then hide earlier seasons' learning whenever belief moved. Dungeon's lock rule is not observable, so its regime split should rely on the other contacts.
+
+**Mechanism.** Added `dendritic_exclude_conjunctions` (opt-in, default `false`; #75 is unchanged when off). The new predicate `RewardSystem::branches_source(kind)` returns false for conjunction sources when the flag is on. When it does:
+- the contact never receives a `stable_branches` vector, in either `change`/`soft_update` or `Lattice::consolidate_reward_contact`;
+- it is updated, consolidated and contradicted through the existing scalar path;
+- it is read out at its full scalar `stable` under any belief, because the belief-weighted readouts already fall back to the scalar when no branch vector exists;
+- it is ignored by `max_active_stable`, so it cannot open the #73 active-contact recruitment guard.
+
+All other plastic reward sources keep #75's branching unchanged.
+
+**Verification.**
+- Two Rust unit tests in `engine/src/neuromodulation/reward.rs`, using three branches and an Associative source and a Conjunction source that both drive the same motor:
+  - `excluded_conjunction_contacts_stay_single_branch_across_regime_shifts`:
+    - The Associative contact gains three compartments; the Conjunction contact keeps an empty `stable_branches`.
+    - After belief moves to the untrained Branch 1, the Conjunction contact still transmits its full stable weight. The Associative contact transmits 0.
+    - Further consolidation writes the Conjunction contact's scalar trace and only Branch 1 of the Associative contact.
+    - With the flag off, the Conjunction contact is compartmentalised.
+  - `excluded_conjunction_mastery_does_not_open_the_recruitment_guard`: a consolidated Conjunction contact (stable 0.50) opens the guard and recruits a branch when branched, and does not when excluded.
+- Disabling the exclusion made both tests fail.
+- `cargo test` (144), the Python unittests (297, including a round-trip and validation test for the new option), every `experiments.engine_regression` scenario and `git diff --check` pass.
+- The screen's `integrated_default` control reproduced #62 (`c4991a0`) exactly (geo mean 0.8649777429815745, seed for seed).
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | **0.9083** | 0.5750 | 0.9792 | 0.7324 | **56.00 / 113.75** | 0.864978 |
+| `vol_dendritic_3` (#75) | **0.8281** | **0.9443** | 0.8667 | **0.7833** | 1.0000 | **0.7832** | 49.75 / 94.75 | **0.874420** |
+| `vol_dendritic_3_conj` | 0.7822 | 0.9385 | 0.8250 | 0.3667 | 1.0000 | 0.7539 | 52.25 / 94.75 | 0.814544 |
+
+Per-seed Red-after-Blue for `vol_dendritic_3_conj` was 0.800, 0.467, 0.000 and 0.200, against 0.933, 0.767, 0.733 and 0.700 for #75. Cued Foraging was 62, 158, 95 and 64, against 51, 163, 101 and 64. The identical 94.75 mean is a coincidence. Uncued Foraging improved only on seed 59 (56 → 66). Signaling was identical to #75 on seeds 17, 29 and 47.
+
+**Gate decision.** `vol_dendritic_3_conj` failed the screen gate: geo mean 0.814544 ≤ 0.864978, cued Foraging did not improve over #75, and acquisition 0.825 < 0.865. The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Diagnostic: regime state on cued Foraging (seed 17, 15 seasons of 60 days).** This reproduces the tournament's protocol; season nets sum to 86, 51 and 62, matching the screen.
+
+| Condition | Branch use over 15 seasons | Conjunction cells at end | Cued net |
+| --- | --- | ---: | ---: |
+| `integrated_default` | — (single branch) | 143 | 86 |
+| `vol_dendritic_3` | Branch 0 for seasons 0–5; one switch to Branch 1 in season 6 (belief 0.85, then 1.00 from season 10); Branch 2 never used | 102 | 51 |
+| `vol_dendritic_3_conj` | Branch 0 only; belief `[1, 0, 0]` throughout | 129 | 62 |
+
+The premise did not hold. Belief does not rotate across branches each season; it switches once and stays. Excluding conjunction contacts removed recruitment entirely on this seed, yet cued Foraging recovered only from 51 to 62, against 86 for the control. Both branched runs diverge from the control from season 2, before any branch is recruited. Most of the Foraging gap is therefore not explained by compartmentalised conjunction contacts. It comes from some other effect of the multi-branch configuration, possibly the branch-path update arithmetic or dendritic stall handling, which was not isolated here.
+
+**Diagnostic: regime state in Dungeon (seed 47).**
+
+| Condition | After Red: usage / belief | After Blue: usage / belief | RaR / BaB / RaB (of 30) |
+| --- | --- | --- | --- |
+| `vol_dendritic_3` | 44k / 14k / 7k; 0.52 / 0.30 / 0.19 | 74k / 15k / 35k; 1.00 / 0.00 / 0.00 | 30 / 20 / 22 |
+| `vol_dendritic_3_conj` | 74k / 0 / 0; 1.00 / 0 / 0 | 138k / 0.2 / 0.2; 1.00 / 0 / 0 | 29 / 20 / 0 |
+
+With conjunction contacts excluded, stationary Red training stayed entirely on Branch 0, as #75 intended. However, Blue training then almost never recruited a branch, so Blue overwrote Branch 0 and Red-after-Blue fell to 0/30, below the single-branch control's 11/30. In #75, the mastered contacts that opened the recruitment guard were therefore mainly conjunction contacts. They drove both the spurious recruitment during Red and the useful recruitment during Blue. Other motor contacts rarely reached the 0.20 mastery level when the regime errors arrived. The Blue courtyard start still failed in both conditions (0/10).
+
+**Neural vs. external.** The exclusion is a fixed, per-cell-type property of a general mechanism: contacts from conjunction cells keep a single stable trace. It uses no task identity or environment state, and the environment cannot set it. It is a design choice, not something the brain learned.
+
+**Interpretation.** The hypothesis is refuted on both counts. Conjunction contacts are not responsible for most of the Foraging cost, and they are what makes regime recruitment work in Dungeon. The guard's mastery evidence came mainly from conjunction cells, so removing them stopped spurious and useful recruitment alike. This sharpens #75's conclusion: the current recruitment signal cannot separate a stationary task from a rule change. A different cell population does not fix that; it only moves the switch between "always" and "never". These are four-seed results on one or two diagnostic seeds.
+
+**Artifact:** [four-seed screen](results/exp76_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #77 — Exact Branch 0 Equivalence via Lazy Dendritic Branch Allocation
+
+**Base checkpoint.** Committed #76 as `85801ba` on `exp76-vol-dendritic-conjunction-preserve`, then branched `exp77-vol-dendritic-exact-branch0` from #75 `d34ca85`, so #76's `dendritic_exclude_conjunctions` is absent. Only #76's documentation and screen artifact were carried forward.
+
+**Diagnosis.** A step-by-step comparison of `integrated_default` and #75 `vol_dendritic_3` on seed 17, cued-Foraging stream, found the cause:
+- The first internal difference was on day 42, not in season 2: the lattice's `association_consolidations` counter (704 vs 717).
+- In #75 the first branched update to a contact eagerly allocated `stable_branches = [s, s, s]`, while the belief was still `[1, 0, 0]`. From then on, branched updates rewrote `stable` from those compartments.
+- Several scalar-only writers kept editing the scalar `stable` behind the compartments. These were the 64-tick `Node::consolidate_associations`, credit contradictions, cue replay and normalisation. Those writes were then lost or overwritten at the next branched update or readout sync. This changed which contacts counted as dirty, which changed counters, and eventually changed actions.
+
+The `LABILE_LIMIT` clamp named in the brief was not the cause. The branched consolidation and reconsolidation paths already use the same bounds as the scalar ones. The only `LABILE_LIMIT` clamp is in `soft_update`'s release step, and it applies identically in both paths.
+
+**Mechanism** (always on for `dendritic_branches > 1`; there is no flag):
+- `RewardSystem` gains `branches_engaged`. It is set by the first actual change of `regime_belief` in `shift_regime_if_allowed`, and is then never cleared, because the compartments exist in the synapses.
+- Until engagement, no contact is allocated compartments. Every update, consolidation, readout and transmission takes the exact scalar #62 arithmetic. `Synapse::weight_for_belief` now returns the cached scalar `weight` for unallocated contacts.
+- On engagement, `engage_branches` splits every eligible plastic reward contact into `[stable, 0, …]`: the history goes to Branch 0 and the secondary branches start cold. Contacts first touched later are allocated the same way.
+- Contacts that already carry compartments of the right length, such as those constructed by hand in tests, keep using them.
+
+`dendritic_branches = 1` is unaffected. Because no flag protects #75's eager behaviour, `vol_dendritic_3` itself changes and #75's numbers are no longer reproducible on this branch.
+
+**Verification.**
+- Rust unit test `branch_zero_matches_the_scalar_trace_until_the_first_shift_then_splits_cold` (`engine/src/neuromodulation/reward.rs`):
+  - A 1-branch and a 3-branch reward circuit receive the same stream of rewards, surprising errors and three `consolidate_reward_contact` calls.
+  - Stable, labile, weight, contradictions and prediction stay bit-identical, and the 3-branch contact has no compartments.
+  - A volatile, competent error then shifts belief: Branch 0 inherits the scalar history and Branches 1–2 are exactly 0.0.
+- Python end-to-end test `test_dendritic_brain_matches_single_branch_until_its_first_regime_shift` (`tests/test_rust_engine.py`). It runs the tournament's cued-Foraging protocol for seed 17 for five 60-day seasons (300 learning days plus 120 frozen probe choices). Every action, the season reports, all counters and every node and synapse are bit-identical between `vol_dendritic_3` and `integrated_default`, and belief stays `[1, 0, 0]`. The Foraging environment lives in Python, so this whole-brain equivalence check is a Python test driving the Rust engine; the arithmetic-level check is the Rust test above.
+- Mutation check: restoring eager allocation made both tests fail.
+- The full 15-season seed-17 run is identical to the control (actions and every counter) through day 379, and diverges on day 380, the step of the first regime shift in season 6.
+- `cargo test` (143), the Python unittests (297), every `experiments.engine_regression` scenario and `git diff --check` pass.
+- The screen's `integrated_default` control reproduced #62 (`c4991a0`) exactly (geo mean 0.8649777429815745).
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | **0.9385** | **0.9083** | 0.5750 | 0.9792 | **0.7324** | 56.00 / **113.75** | **0.864978** |
+| #75 `vol_dendritic_3` (eager, reference) | 0.8281 | 0.9443 | 0.8667 | 0.7833 | 1.0000 | 0.7832 | 49.75 / 94.75 | 0.874420 |
+| #77 `vol_dendritic_3` (lazy) | **0.8511** | 0.9316 | 0.9000 | **0.6750** | 0.9792 | 0.6953 | **57.50** / 107.50 | 0.863835 |
+
+Per seed, lazy `vol_dendritic_3` against the control:
+
+| Seed | RaR / BaB / RaB (of 30) | Uncued Foraging | Cued Foraging | Signaling (of 128) | Doors changed (of 48) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 17 | 30 / 30 / 18 (control 30 / 29 / 20) | 45 (45) | 46 (86) | 76 (76) | 44 (44) |
+| 29 | 30 / 24 / 20 (30 / 24 / 19) | 56 (56) | 171 (167) | 96 (96) | 48 (48) |
+| 47 | 30 / 21 / 17 (30 / 20 / 11) | 60 (54) | 95 (95) | 95 (95) | 48 (48) |
+| 59 | 29 / 22 / 26 (30 / 25 / 19) | 69 (69) | 118 (107) | 89 (108) | 48 (48) |
+
+Doors on every seed, and Signaling on three seeds, are now identical to the control. Those runs presumably never shift regime, so they no longer pay the eager-allocation cost that #75 paid; #75's 1.000 Doors and 0.783 Signaling gains are gone with it. Seed 17's cued Foraging remains the main loss: it is identical to the control for seasons 0–5, then nets 46 against 86 after its single switch to Branch 1 in season 6.
+
+**`branch_usage` diagnostic (Dungeon, screen protocol).**
+
+| Seed | After Red: usage / belief | After Blue: usage / belief | Blue-after-Blue courtyard | Red-after-Blue by start (courtyard / hallway / garden) |
+| ---: | --- | --- | ---: | --- |
+| 47 | 79.6k / 0.9k / 3.9k; 0.26 / 0.16 / 0.58 | 108k / 14k / 15k; 0.97 / 0.03 / 0.00 | 1/10 | 10 / 5 / 2 |
+| 17 | 89.6k / 1.5k / 0.03k; 0.20 / 0.32 / 0.48 | 98k / 25k / 17k; 0.72 / 0.13 / 0.15 | 10/10 | 10 / 6 / 2 |
+
+Red training now stays 94–98% on Branch 0 by usage, against #75's 44k / 14k / 7k on seed 47. Red still ends with its belief on a secondary branch, and Blue ends back on Branch 0, so Blue partly writes into Red's compartment. Red-after-Blue's hallway and garden starts fail. Seed 17's Blue courtyard now succeeds (10/10, against 2/10 in #75); seed 47's still fails.
+
+**Gate decision.** Lazy `vol_dendritic_3` improved Foraging over #75 (57.50 / 107.50 > 49.75 / 94.75), and acquisition stays above 0.865. It missed the geo-mean gate by 0.001 (0.863835 ≤ 0.864978). The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Neural vs. external.** The change is pure bookkeeping inside a general plasticity mechanism. Compartments are created when the brain's own belief first moves off Branch 0. It uses no task identity or environment state, and the environment cannot trigger it.
+
+**Interpretation.**
+- The engineering fix works. Until the first regime shift, a multi-branch brain is now the single-branch brain, bit for bit.
+- Much of #75's advantage on Doors, Signaling and Red-after-Blue, and much of its Foraging cost, came from eager allocation. Eager allocation acted as an uncontrolled perturbation, and as a warm start (`[s, s, s]`) on every branch.
+- With exact equivalence, the branch mechanism's real effect is mixed: better sequential speed, Foraging close to the control, modest Red-after-Blue gains (0.675 vs 0.575), and losses on one seed's cued Foraging and Signaling.
+- Two limitations remain after engagement:
+  - The scalar-only writers listed above still edit `stable` behind the compartments.
+  - Recruitment still does not leave Blue on a branch that Red training did not use.
+
+These are four-seed results.
+
+**Artifact:** [four-seed screen](results/exp77_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #78 — Non-Circular Branch Recruitment and Belief-Synced Scalar Writes
+
+**Base checkpoint.** Committed #77 as `a699f11` on `exp77-vol-dendritic-exact-branch0`, then branched `exp78-noncircular-dendritic-recruitment` from it.
+
+**Diagnosis from #77.** Blue training ended with its belief back on Branch 0 (seed 47: 0.97; seed 17: 0.72). There were two causes:
+- `shift_regime_on_surprise` chose its target by minimum `regime_belief`. Once belief had left Branch 0, Branch 0 had belief 0 and was picked again as the "least-believed alternative".
+- After engagement, scalar-only writers still edited `stable` behind the compartments: association consolidation, normalisation and evidence depression, sequence learning, credit contradictions and cue replay.
+
+**Mechanism** (always on for `dendritic_branches > 1`; there is no flag):
+1. **Target selection** in `RewardSystem::shift_regime_on_surprise`. Further ties go to the lower index.
+   - *Learning:* candidates are all `b != dominant`. Choose the minimum `branch_usage[b]`, then the lowest `regime_belief[b]`.
+   - *Frozen recall:* candidates are experienced branches only (`branch_usage[b] > 0`, `b != dominant`). Choose the **maximum** `branch_usage[b]`, then the lowest belief.
+2. **Belief-synced scalar writes.**
+   - New `Synapse::edit_stable(belief, edit)`. It is a pure pass-through for contacts without compartments, so single-branch brains and pre-engagement contacts are unaffected. For branched contacts it:
+     - reads `stable` as the belief-weighted readout;
+     - runs the scalar edit;
+     - distributes the delta into each compartment in proportion to the belief (clamped at 0);
+     - resyncs `stable` and `weight`.
+   - Routed through `edit_stable`: `Node::learn_associative` (evidence depression and normalisation, via a new `LearnInput::belief`), `Node::learn_sequence`, `Node::consolidate_associations`, the three credit contradictions (via a new `Lattice::contradict_contact`) and cue-replay stabilisation.
+   - `Lattice::regime_belief()` returns an empty belief for single-branch brains.
+
+**Verification.**
+- New Rust unit tests in `engine/src/neuromodulation/reward.rs`:
+  - `learning_shifts_to_the_least_used_branch_instead_of_re_entering_branch_zero`. With usage `[79.6k, 0.9k, 0]` and belief `[0, 1, 0]`, a learning error moves belief to Branch 2, never to Branch 0, and `branch_usage[0]` is untouched. With all three branches used (`[79.6k, 0.9k, 3.9k]`), the least-used alternative still wins.
+  - `frozen_recall_snaps_back_to_the_most_experienced_branch`. A frozen failure on Branch 1 moves belief to Branch 0 even though Branch 2 is empty, and records no usage.
+  - `scalar_edits_after_engagement_stay_in_the_believed_compartment`:
+    - a credit contradiction with belief `[0, 1, 0]` reduces only Branch 1, leaving Branch 0 at exactly 0.55;
+    - a scalar `edit_stable` edit writes only into Branch 1;
+    - without compartments, the edit is applied to the scalar directly.
+- Under the old selection rule (lowest belief, ties to used branches), the learning test's first case would select Branch 0.
+- The #77 Python test `test_dendritic_brain_matches_single_branch_until_its_first_regime_shift` still passes. Seed 17's five seasons of cued Foraging are bit-identical to `integrated_default`.
+- `cargo test` (146), the Python unittests (297), every `experiments.engine_regression` scenario (0 non-OK) and `git diff --check` pass.
+- The screen's `integrated_default` control reproduced #62 (`c4991a0`) exactly (geo mean 0.8649777429815745).
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | **0.9083** | 0.5750 | 0.9792 | **0.7324** | 56.00 / **113.75** | **0.864978** |
+| #77 `vol_dendritic_3` (reference) | **0.8511** | 0.9316 | 0.9000 | **0.6750** | 0.9792 | 0.6953 | 57.50 / 107.50 | 0.863835 |
+| #78 `vol_dendritic_3` | 0.8413 | **0.9487** | 0.8833 | 0.3833 | 0.9792 | 0.6953 | **57.75** / 113.00 | 0.834898 |
+
+Per seed, #78 `vol_dendritic_3`, with #77 in parentheses:
+
+| Seed | RaR / BaB / RaB (of 30) | Uncued Foraging | Cued Foraging | Signaling (of 128) | Doors changed (of 48) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 17 | 30 / 26 / 17 (30 / 30 / 18) | 45 (45) | 73 (46) | 76 (76) | 44 (44) |
+| 29 | 29 / 26 / 11 (30 / 24 / 20) | 56 (56) | 161 (171) | 96 (96) | 48 (48) |
+| 47 | 30 / 20 / 8 (30 / 21 / 17) | 61 (60) | 99 (95) | 95 (95) | 48 (48) |
+| 59 | 30 / 21 / 10 (29 / 22 / 26) | 69 (69) | 119 (118) | 89 (89) | 48 (48) |
+
+**`branch_usage` diagnostic (Dungeon, screen protocol).**
+
+| Seed | After Red: usage / belief | After Blue: usage / belief | Blue-after-Blue courtyard | Red-after-Blue by start (courtyard / hallway / garden) |
+| ---: | --- | --- | ---: | --- |
+| 47 | 78.7k / 3.7k / 2.4k; 0.00 / 0.08 / 0.92 | 78.7k / 18.1k / 43.7k; 0.00 / 1.00 / 0.00 | 0/10 | 8 / 0 / 0 |
+| 17 | 89.6k / 0.9k / 0.5k; 0.00 / 0.03 / 0.97 | 89.6k / 36.1k / 17.6k; 0.00 / 0.01 / 0.99 | 6/10 | 10 / 3 / 4 |
+
+The circular re-entry is gone. Branch 0's usage does not change at all during Blue training, and Blue ends on Branch 1 (seed 47) or Branch 2 (seed 17).
+
+The same rule has a side effect that was anticipated in the design. Late in Red training, Red's own errors still move belief off Branch 0. During learning, Branch 0 is now the most-used branch, so it can never be selected again. `persist_regime_belief` only reinforces the dominant branch, so Red finishes on a secondary branch (0.92 and 0.97 on Branch 2).
+
+That secondary branch holds Red's late refinements, but it has low usage, so it is the first target Blue recruits. On seed 17, Blue went on to train Branch 2 (0.5k → 17.6k usage); on seed 47 it used both secondary branches. Red-after-Blue recall can snap back to Branch 0 (the most-used branch), but Branch 0 lacks whatever Red consolidated after leaving it. Hallway and garden starts fail: 0 + 0 of 20 on seed 47, and 3 + 4 of 20 on seed 17.
+
+The following is a hypothesis consistent with these counts, not a measured attribution: Red-after-Blue fell from 0.675 to 0.383 because the non-circular rule protects *usage*, not *content*.
+
+**Gate decision.** The prespecified gate for the 12-seed confirmation needed all three conditions:
+- geo > 0.864978: **failed** (0.834898);
+- Dungeon acquisition ≥ 0.895: **failed** (0.8833);
+- Foraging ≥ 53.0 / 105.0: passed (57.75 / 113.00).
+
+The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Neural vs. external.**
+- Both changes are general bookkeeping in the plasticity and regime-belief mechanism. Target selection uses only the brain's own branch-usage counters and belief. Scalar writes follow the brain's own belief. No task identity, environment state or episode boundary is involved.
+- The asymmetric learning-versus-recall rule is a design choice that encodes a prior: new experience should go to fresh compartments, and recall should go to established ones. It is not learned.
+
+**What was learned.**
+- Syncing scalar writes into compartments helps the Foraging tasks. Cued Foraging rose from 107.50 to 113.00, and seed 17 went from 46 to 73 after its season-6 shift, still short of the control's 86. Sequential retention also improved (0.9487).
+- Stopping Blue from re-entering Branch 0 is not sufficient for retention, and is harmful as implemented. The selection rule is now monotone: a branch that becomes the most used is never re-entered during learning. So any departure from Branch 0 inside a stationary regime (Red) becomes permanent, and it fragments that regime across branches.
+- Branch usage is a poor proxy for "which branch belongs to which regime". Retention needs a recruitment signal that can tell *returning to a familiar regime* from *entering a new one* during learning. For example, it could compare how well each compartment's own contacts predict the current outcomes. A plain usage count cannot do this.
+
+**Limitations.**
+- These are four-seed results.
+- The branch diagnostic covers two seeds.
+- The Red-after-Blue explanation is inferred from usage and belief traces, not from per-contact attribution.
+- `edit_stable` distributes `delta × belief_b`. For non-one-hot beliefs the readout therefore changes by `delta × Σ belief_b²` rather than by exactly `delta`.
+
+**Artifact:** [four-seed screen](results/exp78_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #79 — Content-Driven Dendritic Branch Selection
+
+**Base checkpoint.** Committed #78 as `3b59a80` on `exp78-noncircular-dendritic-recruitment`, keeping its belief-synced `Synapse::edit_stable` writes. Then branched `exp79-content-driven-dendritic` from it.
+
+**Motivation from #78.** In #78, learning-time shifts went to the least-used branch, which made switching monotone. A stray error during Red moved belief off Branch 0, Branch 0 could never be re-entered, and Red's late refinements were stranded on a secondary branch that Blue then overwrote. A selector should instead compare each compartment's *synaptic content* with the outcome of the current decision.
+
+**Mechanism** (always on for `dendritic_branches > 1`; there is no flag):
+- **Decision record.** On every `motor_step`, in both learning and frozen recall, a multi-branch brain stores its own latest decision in `RewardSystem::decision`: the chosen motor, the readout sources that drove it (`last_decision_sources`) and the menu it chose from. This is the brain's own internal state, not environment information.
+- **Compatibility** (`RewardSystem::branch_compatibility`). For each compartment `b`:
+  - `pref_b` is the mean consolidated strength from the decision sources onto the chosen motor, minus their mean onto the menu's other motors.
+  - Only plastic reward contacts count. Inhibitory interneuron contacts count negatively, because they argue against their motor.
+  - Contacts not yet split hold their history in Branch 0.
+  - `compatibility[b] = valence × pref_b`, and unrecruited compartments (`branch_usage == 0`) are neutral (0).
+- **Success recovery** (learning only, after branch engagement):
+  - Trigger: a feedback with `reward > 0.1` or prediction error `> 0.25`, or a TD bootstrap with `td_error > 0.25`.
+  - If an experienced compartment beats the dominant one by at least `0.02`, belief moves `0.45 × magnitude` towards it, and the readouts are resynced.
+  - Each such move is counted in `regime_recoveries`.
+- **Failure selection** in `shift_regime_on_surprise`. It is still behind the #73/#75 competence, active-contact and volatility guard during learning, and ungated in frozen recall. The candidates are `b != dominant`; recall uses experienced compartments only. The rule:
+  1. If any experienced compartment has compatibility `> 0.02`, re-enter the best one; its content already opposed the failed action.
+  2. Otherwise, while learning, recruit the lowest-index unused compartment.
+  3. Otherwise, take the highest compatibility. Ties go to the least-used compartment in learning and the most-used in recall, then to the lowest belief.
+
+  With no decision recorded, content is silent and this reduces to #78's usage rule.
+- Diagnostics: `regime_recoveries` is exposed with `regime_belief` and `branch_usage` in the reward diagnostics.
+- Presets:
+  - `content_dendritic_2` and `content_dendritic_3` use the same configuration as #75's `vol_dendritic_2/3`. On this branch the mechanism replaces the old selection, so `vol_dendritic_*` also behaves this way.
+  - Both presets were added to the tournament and to the Cognitive Suite candidate lists.
+
+**Verification.**
+- New Rust tests in `engine/src/neuromodulation/reward.rs`:
+  - `a_rewarded_decision_returns_belief_to_the_compartment_that_predicted_it`. Branch 0 has learned `cue → MOTOR`. Sustained errors move belief onto Branch 1, and a single rewarded `cue → MOTOR` returns it to Branch 0. A further success that the dominant compartment already predicts does not move belief.
+  - `a_failed_action_recruits_a_cold_branch_then_re_enters_the_branch_that_opposed_it`. When `MOTOR` fails, Branch 0's compatibility is negative and the unused branches are neutral, so Branch 1 is recruited. Later, Branch 1 has learned `cue → OTHER_MOTOR` and `OTHER_MOTOR` fails. Branch 0 (`compatibility > 0`) is then re-entered in both learning and recall, even though Branch 2 is unused. Without a decision record, the usage fallback still recruits Branch 2.
+- Mutation checks: disabling success recovery failed the first test, and disabling content matching on failure failed the second.
+- `cargo test` (148), the Python unittests (297), every `experiments.engine_regression` scenario (0 non-OK) and `git diff --check` pass.
+- The seed-17 five-season cued-Foraging equivalence test (`test_dendritic_brain_matches_single_branch_until_its_first_regime_shift`) still passes. Success recovery is inert before engagement, and failure selection before engagement picks the same branch as before.
+- The screen's `integrated_default` control reproduced #62 (`c4991a0`) exactly (geo mean 0.8649777429815745).
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | **0.9385** | **0.9083** | **0.5750** | 0.9792 | **0.7324** | 56.00 / **113.75** | 0.864978 |
+| #77 `vol_dendritic_3` (reference) | 0.8511 | 0.9316 | 0.9000 | 0.6750 | 0.9792 | 0.6953 | 57.50 / 107.50 | 0.863835 |
+| #78 `vol_dendritic_3` (reference) | 0.8413 | 0.9487 | 0.8833 | 0.3833 | 0.9792 | 0.6953 | 57.75 / 113.00 | 0.834898 |
+| #79 `content_dendritic_2` | 0.8208 | 0.9253 | 0.8958 | 0.4500 | 0.9792 | 0.7109 | **57.75** / 110.75 | 0.844689 |
+| #79 `content_dendritic_3` | **0.8677** | 0.9321 | 0.8875 | 0.4750 | 0.9792 | 0.7109 | **57.75** / 112.00 | **0.865753** |
+
+Bold marks the best value among the control and the two #79 candidates; the #77 and #78 rows are references only.
+
+Per seed (#79):
+
+| Seed | `content_dendritic_3` RaR / BaB / RaB (of 30) | `content_dendritic_2` RaR / BaB / RaB | Cued Foraging (d3 / d2) | Signaling (d3 / d2, of 128) |
+| ---: | --- | --- | ---: | ---: |
+| 17 | 30 / 30 / 10 | 30 / 30 / 10 | 69 / 74 | 76 / 76 |
+| 29 | 30 / 20 / 18 | 30 / 23 / 17 | 163 / 158 | 96 / 96 |
+| 47 | 30 / 20 / 8 | 30 / 20 / 9 | 97 / 95 | 95 / 95 |
+| 59 | 30 / 23 / 21 | 30 / 22 / 18 | 119 / 116 | 97 / 97 |
+
+Uncued Foraging is 45 / 56 / 61 / 69 for both candidates, and Doors is 44 / 48 / 48 / 48.
+
+**`branch_usage` diagnostic (Dungeon, screen protocol).**
+
+| Candidate, seed | After Red: usage; belief; recoveries | After Blue: usage; belief; recoveries | BaB courtyard | RaB by start (courtyard / hallway / garden) |
+| --- | --- | --- | ---: | --- |
+| d3, 47 | 84.4k / 0.13k / 0.06k; 1.00 / 0.00 / 0.00; 10 | 113.0k / 1.2k / 24.2k; 0.00 / 0.00 / 1.00; 31 | 0/10 | 7 / 1 / 0 |
+| d3, 17 | 91.1k / 0.03k / 0.02k; 0.98 / 0.00 / 0.01; 2 | 112.8k / 9.3k / 13.1k; 0.17 / 0.83 / 0.00; 18 | 10/10 | 10 / 0 / 0 |
+| d2, 47 | 84.4k / 0.36k; 0.00 / 1.00; 10 | 100.9k / 37.6k; 1.00 / 0.00; 18 | 0/10 | 9 / 0 / 0 |
+| d2, 17 | 91.1k / 0.05k; 1.00 / 0.00; 2 | 123.8k / 14.0k; 0.18 / 0.82; 11 | 10/10 | 10 / 0 / 0 |
+
+- **Red stays on Branch 0.** Red training is now at least 99.5% on Branch 0 by usage, against #78's 78.7k / 3.7k / 2.4k on seed 47. Stray Red errors are undone by 2–10 success recoveries, and three of the four runs end Red with belief on Branch 0. In the exception (d2, seed 47) a late error left belief on Branch 1 at the end of the phase, but Branch 1 holds only 0.36k usage.
+- **Blue is drawn back onto Branch 0.**
+  - During Blue training, Branch 0's usage grows by 16–33k, and 8–21 further recoveries fire.
+  - The two compartments can only be told apart through the decision sources of a single decision. Many Blue successes are moves that Red's route shares, and Branch 0 holds far more consolidated strength for those moves than Blue's cold branch does. So the content signal favours Branch 0 for most Blue successes, and Blue partly writes into Red's compartment again.
+  - On seed 17, Blue's courtyard succeeds (10/10). Red-after-Blue's hallway and garden starts almost entirely fail: 1 of 80 across the four diagnostic runs.
+  - This is an interpretation of the usage and recovery counts, not a per-contact attribution.
+
+**Gate decision.** The confirmation gate required all three conditions:
+- `content_dendritic_3`: passed geo (0.865753 > 0.864978) and Foraging (57.75 / 112.00 ≥ 53.0 / 105.0), but **failed** Dungeon acquisition (0.8875 < 0.895).
+- `content_dendritic_2`: passed acquisition (0.8958) and Foraging, but **failed** geo (0.844689).
+
+Neither candidate qualified. The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Neural vs. external.**
+- Compatibility is computed from the brain's own consolidated compartment strengths on the contacts that drove its own decision, signed by the outcome it received. Belief moves only through the existing regime-belief mechanism.
+- No task identity, hidden rule, environment state or episode boundary is used.
+- The comparison is a readout over a handful of contacts (local to the decision's presynaptic cells), computed in the reward system rather than by spiking dendrites. It is a general rule for allocating plasticity, not a Dungeon-specific heuristic, and it encodes no solution.
+- The `0.02` margin and `0.45` step size are hand-set.
+
+**What was learned.**
+- Content matching fixes the problem #78 exposed: a stationary regime is no longer fragmented across branches.
+- Content matching on the *shared* parts of two regimes pulls the new regime back into the old compartment. Single-decision preferences cannot tell "this branch agrees because it is the right regime" from "this branch agrees because both regimes share this move".
+- `content_dendritic_3` produced the highest four-seed geo mean so far on this line (0.865753), driven by sequential speed (0.8677) and Foraging (57.75 uncued). Red-after-Blue (0.475) is below the control, and acquisition missed its gate.
+
+**Limitations.**
+- These are four-seed results; the branch diagnostic covers two seeds.
+- `vol_dendritic_*` presets on this branch now run the #79 selector, so #75, #77 and #78 numbers are not reproducible here without checking out their commits.
+
+**Artifact:** [four-seed screen](results/exp79_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because neither candidate passed the prespecified gate.
+
+## #80 - Disagreement-Only Positive Regime Recovery
+
+**Base checkpoint.** Verified #79's 148 Rust tests, 297 Python tests, all 19
+`experiments.engine_regression` scenarios and both staged/unstaged whitespace
+checks. Committed it as `66b686e` on `exp79-content-driven-dendritic`, then
+created `exp80-disagreement-regime-recovery` directly from that branch.
+
+**Question and mechanism.** Does preventing positive recovery on shared,
+already-preferred moves preserve a new regime without losing recovery from
+stray errors? In `RewardSystem::recover_regime_on_success`:
+
+- Require `pref[dominant] <= 0.0` before considering another compartment.
+- Require the best experienced alternative to have `pref >= 0.02`. This is
+  an absolute positive-match threshold, replacing #79's relative 0.02
+  advantage over the dominant compartment. An alternative that is merely
+  less negative is not sufficient.
+- Leave the positive reward/prediction-error/TD triggers, step size,
+  failure/stall selection, learning guards and frozen recall unchanged.
+  Keep #78's `Synapse::edit_stable` writes.
+- No new configuration flag or default promotion. Both
+  `content_dendritic_2/3` retain their existing settings (2/3 branches,
+  competence threshold 0.20, volatility required). Other multi-branch
+  presets also use this updated helper; single-branch behavior is unchanged.
+
+**Verification.** All 150 Rust tests and 297 Python tests pass after rebuilding
+the release extension; all 19 engine-regression scenarios remain OK.
+`git diff --check` passes.
+
+- New Rust feedback test sets preferences to exactly `[0.40, 0.15]` with
+  Branch 1 dominant. Reward +1 leaves belief unchanged and recovery count 0.
+  This would recover under #79.
+- A second focused test covers dominant preference 0.0 or -0.10 and
+  alternative preference 0.0, 0.01, 0.02 or 0.40. Recovery occurs only at
+  the inclusive positive threshold 0.02 or above. From belief `[0.4, 0.6]`,
+  the matching Branch 0 becomes dominant.
+- The existing stray-error/success feedback test still passes: errors
+  displace belief, then a single success restores Branch 0.
+- The seed-17 five-season cued-Foraging equivalence test still compares
+  all 420 choices (300 training plus 120 frozen probes), rewards, counters
+  and every node/synapse against the single-branch control, bit for bit.
+- The screen control exactly reproduces #62's geo mean
+  `0.8649777429815745`. The separate Rust single-branch #62 trace test passes.
+
+**Four-seed screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per
+order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Seq speed | Seq retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | 0.9083 | 0.5750 | 0.9792 | 0.7324 | 56.00 / 113.75 | 0.864978 |
+| #79 `content_dendritic_3` (historical) | 0.8677 | 0.9321 | 0.8875 | 0.4750 | 0.9792 | 0.7109 | 57.75 / 112.00 | 0.865753 |
+| #80 `content_dendritic_2` | 0.8052 | 0.9316 | 0.8833 | 0.5917 | 0.9792 | 0.7109 | 57.75 / 112.25 | 0.850643 |
+| #80 `content_dendritic_3` | 0.8667 | 0.9414 | 0.9000 | 0.5917 | 0.9792 | 0.7109 | 57.75 / 113.25 | 0.874876 |
+
+`content_dendritic_3` passes all screen gates: geo > 0.864978, acquisition
+>= 0.895 and Foraging >= 53.0 / 105.0. It is the selected candidate for
+both twelve-seed runs. The two-branch candidate fails geo and acquisition.
+
+| Seed | d2 RaR / BaB / RaB (of 30) | d3 RaR / BaB / RaB | d2 Foraging uncued / cued | d3 Foraging uncued / cued |
+| ---: | --- | --- | ---: | ---: |
+| 17 | 30 / 30 / 20 | 30 / 30 / 11 | 45 / 74 | 45 / 75 |
+| 29 | 30 / 21 / 21 | 30 / 23 / 20 | 56 / 166 | 56 / 160 |
+| 47 | 30 / 20 / 10 | 30 / 20 / 14 | 61 / 93 | 61 / 101 |
+| 59 | 30 / 21 / 20 | 30 / 23 / 26 | 69 / 116 | 69 / 117 |
+
+**Branch diagnostic.** Same Dungeon training/probe protocol, seeds 17 and
+47. Usage and belief vectors are in branch-index order. Recovery counts
+are cumulative; frozen panels operate on copies.
+
+| Candidate, seed | After Red: usage; belief; recoveries | After Blue: usage; belief; recoveries | Red Branch-0 usage share | Additional Blue recoveries |
+| --- | --- | --- | ---: | ---: |
+| d2, 17 | 91,069.7 / 45.3; 0.9998 / 0.0002; 2 | 111,159.2 / 30,559.9; 0.9906 / 0.0094; 2 | 99.95% | 0 |
+| d2, 47 | 82,464.8 / 2,067.0; 0.0002 / 0.9998; 0 | 91,633.8 / 49,026.0; 0.0510 / 0.9490; 0 | 97.55% | 0 |
+| d3, 17 | 89,936.9 / 41.0 / 988.8; 0.0011 / 0.0015 / 0.9974; 1 | 111,574.1 / 13,972.9 / 9,058.2; 0.1523 / 0.6319 / 0.2158; 1 | 98.87% | 0 |
+| d3, 47 | 81,858.6 / 911.8 / 1,646.3; 0.1215 / 0.8109 / 0.0676; 0 | 94,433.8 / 33,849.5 / 6,923.6; 0.0001 / 0.0005 / 0.9995; 0 | 96.97% | 0 |
+
+All four runs have **zero positive recoveries during Blue**, which is stronger
+than zero false recoveries. However, the other diagnostic target fails:
+Red's Branch-0 usage is below 99% in three of four runs. Only d2/17 ends Red
+with Branch 0 dominant. The guard therefore also suppresses some useful
+stationary recovery. Belief after Blue is not consistently on Branch 1.
+
+Branch 0 still gains 20,089.5 / 9,169.1 usage during Blue for d2 seeds 17/47,
+and 21,637.2 / 12,575.2 for d3. Because the recovery count does not increase,
+this cannot be attributed to positive recovery; #79's failure/stall selector
+and ongoing belief persistence remain possible routes. Usage is not a
+per-contact write count, so these numbers alone do not prove overwriting.
+
+**Twelve-seed Generalization confirmation.** Seeds
+17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97 and 101; 8,192 sequential
+trials per order and unchanged 1,024 Dungeon episodes per phase. The #62
+column is the historical promoted configuration, not a fresh 12-seed control.
+
+| Metric | #62 historical reference | #80 `content_dendritic_3` | Promotion requirement | Result |
+| --- | ---: | ---: | --- | --- |
+| Geo mean normalized | 0.846893 | 0.865015 | > 0.846893 | pass |
+| Dungeon acquisition | 0.9014 | 0.8889 | >= 0.9014 | **fail** |
+| Dungeon Red after Blue | 214/360 (0.5944) | 213/360 (0.5917) | > 214/360 | **fail** |
+| Foraging uncued | 48.1 | 50.75 | >= 48.1 | pass |
+| Foraging cued | 98.4 | 97.17 | >= 98.4 | **fail** |
+| Doors adaptation | 0.9045 | 0.9115 | >= 0.9045 | pass |
+| Sequential speed | 0.7904 | 0.8270 | >= 0.7904 | pass |
+| Sequential retention | 0.9421 | 0.9525 | >= 0.9421 | pass |
+| Signaling adaptation | 0.7806 | 0.7891 | reported, no numeric promotion gate | - |
+
+Exact confirmation geo mean is `0.8650152600018537`; cued Foraging is
+`97.16666666666667`, and acquisition is `0.8888888888888888`.
+The strict retention requirement needs at least 215 successes, not 214.
+
+| Seed | RaR / BaB / RaB (of 30) | Foraging uncued / cued |
+| ---: | --- | ---: |
+| 17 | 30 / 30 / 11 | 45 / 75 |
+| 29 | 30 / 23 / 20 | 56 / 160 |
+| 47 | 30 / 20 / 14 | 61 / 101 |
+| 59 | 30 / 23 / 26 | 69 / 117 |
+| 61 | 30 / 24 / 19 | 18 / 132 |
+| 67 | 30 / 23 / 25 | 46 / 131 |
+| 71 | 30 / 23 / 10 | 36 / 79 |
+| 79 | 30 / 30 / 10 | 34 / 109 |
+| 83 | 28 / 21 / 11 | 70 / 50 |
+| 89 | 30 / 20 / 12 | 57 / 47 |
+| 97 | 30 / 25 / 29 | 69 / 105 |
+| 101 | 30 / 20 / 26 | 48 / 60 |
+
+**Twelve-seed Cognitive Suite.** Same 12 seeds, unchanged continuous-execution
+protocol, frozen copied probes and no episode resets. Safe pace is conditional
+on entering. The #62 row is the historically promoted depth-2 candidate
+reported in #62, not a rerun or a matched ablation.
+
+| Candidate | Safe choice | Reversal safe | Net reward | Enter | Safe pace | Chain success | Baseline goal | Detour goal | Shortcut adoption | Mean steps to goal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| #62 promoted depth 2 (historical) | 1.000 | 1.000 | 119.188 | 0.414 | 0.750 | 0.414 | 0.046 | 0.000 | 0.000 | 17.759 |
+| #80 `content_dendritic_3` | 1.000 | 1.000 | 119.829 | 0.322 | 0.667 | 0.322 | 0.046 | 0.000 | 0.000 | 17.759 |
+
+Risk avoidance and its reversal succeed in all seeds' frozen probes. Causal
+chain success varies from 0 to 0.60, with zero success on seeds 47, 59, 71
+and 89. Baseline spatial goals occur on only three seeds (17: 0.40,
+47: 0.10, 61: 0.05). Detour completion and optimal shortcut adoption are
+zero on every seed. This is not evidence for route generalization. The mean
+steps field averages per-seed successful-probe means, excluding seeds without
+any successful spatial probe (six seeds contribute); it must not be
+interpreted as an all-attempt route length.
+
+**Promotion decision: do not promote.** Both required twelve-seed runs
+completed, but acquisition, strict Red-after-Blue retention and cued
+Foraging fail the conjunctive promotion rule. Leave
+`configs/integrated_default.toml`, `configs/vte_referee.toml`,
+`configs/autonomous_continuous.toml` and `brain/options.py` unchanged.
+Engine regression already passes on the unpromoted engine.
+
+**Neural vs. external and limitations.** Knowledge remains in the existing
+synaptic compartments, learned through experience. The change is an explicit,
+hand-set guard in the existing non-spiking reward-system readout, not an
+emergent neural comparator. It reads only the brain's decision sources,
+motor menu and compartment preferences, and uses observed outcome signals.
+It introduces no environment identity, hidden-state access, solution lookup
+or environmental manipulation of neurons. Evaluation aggregation and the
+two-seed read-only branch diagnostics remain external instrumentation.
+
+The four-seed improvements partially generalize: sequential speed/retention,
+Doors, Signaling and uncued Foraging exceed the historical twelve-seed
+reference, but Dungeon acquisition, retention and cued Foraging do not all
+hold. The Cognitive Suite shows weaker chain success than the historical
+depth-2 reference and no spatial detour/shortcut learning. No new
+cross-environment transfer capability is established.
+
+**Next experiments.** Separate failure/stall-driven branch re-entry from
+positive recovery in read-only traces. Test a general temporal trace of
+compartment disagreement, rather than a single-decision sign gate, against
+matched #79 and #80 controls. Do not tune against these confirmation seeds;
+the failure of the 99% Red diagnostic and the successful elimination of Blue
+positive recoveries must both remain visible.
+
+**Artifacts:** [four-seed screen](results/exp80_screen.jsonl),
+[twelve-seed confirmation](results/exp80_confirm.jsonl) and
+[twelve-seed Cognitive Suite](results/exp80_cognitive_suite.jsonl).
+
+## #80 promotion - `content_dendritic_3` becomes the named default
+
+**Decision.** At the project owner's direction, #80's `content_dendritic_3`
+(`dendritic_branches = 3`, `dendritic_competence_threshold = 0.20`,
+`dendritic_require_volatility = true`) is promoted on `promote-exp80-default`.
+The branch is cut from `c4344b2`, so #81's selector is **not** included.
+
+This is an explicit owner override of #80's own conjunctive promotion rule,
+which it failed on three counts:
+
+- acquisition 0.8889 < 0.9014;
+- Red-after-Blue 213/360, which is not > 214/360;
+- cued Foraging 97.17 < 98.4.
+
+It is promoted on the strength of its all-time-high 12-seed geo mean
+(0.865015 vs #62's 0.846893) and its gains on Sequential, Doors, Signaling
+and uncued Foraging. Those three regressions remain part of the record.
+
+**What changed.**
+
+- `configs/integrated_default.toml`, `configs/vte_referee.toml`,
+  `configs/autonomous_continuous.toml` and `INTEGRATED_DEFAULT` in
+  `brain/options.py` gain the three dendritic settings.
+- Unchanged and still single-compartment:
+  - `STABILITY_PREVIOUS`;
+  - the implicit `resolve_options` constructor;
+  - Rust `Config::default()`;
+  - all older presets (`spiking_vte`, `cue_replay`, `vte_referee_td`,
+    `subgoal_referee`, `td_brake_no_vte`, ...).
+- Tournament and Cognitive Suite candidates defined before the promotion now
+  pin `SINGLE_BRANCH`, so historical candidates keep the brain they ran on:
+  `exp50_*`, `vte_depth_2`, `dendritic_2/3`, `comp_dendritic_*` and
+  `dendritic_*_fixed`.
+- A new tournament candidate, `single_branch_62`, reproduces the #62 default.
+  The seed-17 five-season bit-identity test now uses it as its control.
+
+**Verification.** 150 Rust tests (including the updated preset reference
+map), 297 Python tests and all `experiments.engine_regression` scenarios
+pass. `git diff --check` is clean.
+
+## #87 Recall-only action-scoped stall VTE referee
+
+**Question.** Can the #86 stall-triggered referee improve frozen Red-after-Blue
+recall while leaving learning-time behavior unchanged and avoiding activation
+after an outcome has already arrived?
+
+**Change.** Added opt-in `vte_stall_uncertainty` (default false) and an internal
+`feedback_since_last_action` marker. An action clears the marker; feedback and
+episode/reset/boundary operations set it. The referee receives stall/brake
+uncertainty only when the option is enabled, `learn == false`, and the preceding
+action remains unresolved. Existing pause and conflict-cell activation remain
+unchanged. The seed-29 #80 checksum `0x625827080ed46c2a` still matches with the
+new option enabled, including 96 learning decisions, observed weights and
+belief, and decision RNG state. A separate test confirms a 4.0-to-1.5 dominant
+habit with an unresolved stall activates and compresses the referee, while a
+neutral feedback first prevents this new activation.
+
+**Four-seed screen.** Seeds 17, 29, 47 and 59; 1,024 dungeon episodes per
+training phase. `integrated_default` is the matched #80 control.
+
+| Metric | #80 control | #87 `recall_stall_vte` | Result |
+| --- | ---: | ---: | --- |
+| Geo mean normalized | 0.8748760436 | 0.8748760436 | Equal; meets the stated `> 0.874876` cutoff |
+| Red-after-Blue | 71/120 (0.5917) | 94/120 (0.7833) | +23 wins |
+| Dungeon acquisition | 0.9000 | 0.9000 | Aggregate equal |
+| Foraging uncued / cued | 57.75 / 113.25 | 57.75 / 113.25 | Equal |
+| Doors / Signaling | 0.9792 / 0.7109 | 0.9792 / 0.7109 | Equal |
+| Sequential speed / retention | 0.8667 / 0.9414 | 0.8667 / 0.9414 | Equal |
+
+Acquisition moved between seeds despite an unchanged aggregate: Red-after-Red
+and Blue-after-Blue were 30/30, 30/23, 30/20, 30/23 for the control and
+30/30, 30/26, 30/20, 30/20 for #87. Thus seed 59 regressed on Blue-after-Blue;
+the four-seed aggregate is not evidence of per-seed non-regression. Foraging
+was identical for every seed. The screen gate uses the requested aggregate
+metrics. The literal numeric geo cutoff was exceeded narrowly, so the
+conditional 12-seed runs proceeded even though candidate and control geo
+values tie at full reported precision.
+
+**Twelve-seed confirmation.**
+
+| Metric | #80 reference | #87 `recall_stall_vte` | Result |
+| --- | ---: | ---: | --- |
+| Geo mean normalized | 0.8650152600 | 0.8655210685 | +0.000506 |
+| Dungeon acquisition | 0.888889 | 0.893056 | +0.004167 |
+| Red-after-Blue | 213/360 (0.5917) | 261/360 (0.7250) | +48 wins |
+| Foraging uncued / cued | 50.75 / 97.1667 | 50.75 / 97.1667 | Equal |
+| Doors / Signaling | 0.911458 / 0.789063 | 0.911458 / 0.789063 | Equal |
+| Sequential speed / retention | 0.826986 / 0.952474 | 0.826986 / 0.952474 | Equal |
+
+Red-after-Blue by seed was 16, 30, 22, 26, 23, 25, 9, 13, 26, 21, 29 and 21
+out of 30. The lower scores on seeds 71 and 79 remain visible despite the
+aggregate gain.
+
+**Twelve-seed Cognitive Suite.**
+
+| Candidate | Safe choice | Reversal safe | Net reward | Chain enter | Safe pace | Chain success | Baseline goal | Detour goal | Shortcut adoption | Mean steps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| #80 `content_dendritic_3` | 1.000 | 1.000 | 119.829 | 0.322 | 0.667 | 0.322 | 0.046 | 0.000 | 0.000 | 17.759 |
+| #87 `recall_stall_vte` | 1.000 | 1.000 | 119.829 | 0.322 | 0.667 | 0.322 | 0.046 | 0.000 | 0.000 | 17.759 |
+
+The cognitive profile is bit-identical to #80. Risk avoidance and reversal
+remain successful, while chain success is 0.322 and neither detour completion
+nor shortcut adoption occurs. The recall change establishes no additional
+cross-domain capability.
+
+**Promotion decision: promote `vte_stall_uncertainty = true`.** All listed
+12-seed tournament thresholds pass, and every other metric matches or exceeds
+#80. The setting is enabled in `configs/integrated_default.toml`,
+`configs/vte_referee.toml`, `configs/autonomous_continuous.toml`, and the
+integrated/referee defaults in `brain/options.py`. `experiments.engine_regression`
+passes all stored scenarios. Verification also passes: 152 Rust tests, 298
+Python tests, and `git diff --check`.
+
+**Neural versus external and limits.** The forward model, learned synaptic
+weights and motor readout remain the learned mechanism. The new guard is a
+hand-set general runtime rule over the brain's stall, feedback and action state;
+it is not an emergent neural comparator. The experiment did not change
+environment logic or supply an action sequence. The 12-seed retention gain
+generalizes on aggregate, but two seeds remain weak and the Cognitive Suite
+shows no new chain or spatial skill.
+
+**Artifacts:** [four-seed screen](results/exp87_screen.jsonl),
+[twelve-seed confirmation](results/exp87_confirm.jsonl), and
+[twelve-seed Cognitive Suite](results/exp87_cognitive_suite.jsonl).

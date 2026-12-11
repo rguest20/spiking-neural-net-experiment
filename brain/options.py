@@ -9,6 +9,9 @@ SYSTEMS = ("short-term", "reward", "replay", "prediction")
 # Stability and failed-action options before the generalization tournament: no inertia,
 # no temporal context or uncertainty pause, and no failed-action brake or jitter.
 STABILITY_PREVIOUS = {
+    "dendritic_branches": 1,
+    "dendritic_competence_threshold": 0.0,
+    "dendritic_require_volatility": False,
     "synaptic_inertia": 0.0,
     "synaptic_asymmetry": False,
     "competence_gated_inertia": True,
@@ -33,6 +36,7 @@ STABILITY_PREVIOUS = {
     "vte_change_gain": 0.0,
     "forward_model_rate": 0.15,
     "vte_habit_attenuation": 0.0,
+    "vte_stall_uncertainty": False,
 }
 # The integrated stack before the tournament promotion (configs/integrated_previous.toml).
 INTEGRATED_PREVIOUS_OPTIONS = {
@@ -70,6 +74,7 @@ INTEGRATED_OPTIONS = {
     **INTEGRATED_PREVIOUS_OPTIONS,
     **BIOLOGICAL_64_OPTIONS,
     **FAILURE_BRAKE_OPTIONS,
+    "vte_stall_uncertainty": True,
 }
 VTE_REFEREE_OPTIONS = {
     "failed_action_decay": 0.985,
@@ -81,6 +86,7 @@ VTE_REFEREE_OPTIONS = {
     "vte_change_gain": 0.5,
     "forward_model_rate": 0.15,
     "vte_habit_attenuation": 0.7,
+    "vte_stall_uncertainty": True,
 }
 PREVIOUS_DEFAULTS = {
     "inhibitory_readout": False,
@@ -106,6 +112,11 @@ INTEGRATED_DEFAULT = {
     "exploration": "local-homeostatic",
     "tonic_motor_drive": True,
     "spiking_vte": True,
+    # #80 (content_dendritic_3): named presets only; the implicit constructor and
+    # Rust Config::default() keep a single compartment.
+    "dendritic_branches": 3,
+    "dendritic_competence_threshold": 0.20,
+    "dendritic_require_volatility": True,
 }
 CONTEXT_MODES = ("off", "tags", "transmission", "plasticity", "combined",
                  "tags-transmission", "tags-plasticity", "full")

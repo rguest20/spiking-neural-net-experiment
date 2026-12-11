@@ -24,6 +24,12 @@ pub struct Config {
     pub reward_pairing_decay: Option<f64>,
     pub reward_tag_capture: f64,
     pub reward_reconsolidation: bool,
+    /// Number of stable dendritic compartments used by reward-plastic synapses (1 keeps legacy behavior).
+    pub dendritic_branches: usize,
+    /// Minimum global competence required to recruit a new regime during learning.
+    pub dendritic_competence_threshold: f64,
+    /// Gate learning-time regime switches on sustained surprise (fast minus slow) rather than isolated errors.
+    pub dendritic_require_volatility: bool,
     pub synaptic_inertia: f64,
     pub competence_gated_inertia: bool,
     pub synaptic_asymmetry: bool,
@@ -88,10 +94,13 @@ pub struct Config {
     pub vte_change_gain: f64,
     /// Maximum referee weight. The arbitration weight is this times the forward model's
     /// reliability in the current state, while the habit is uncertain (paused stable
-    /// writes or a conflict-cell spike). It compresses habitual contrast around the mean
+    /// writes or a conflict-cell spike; optionally, an unresolved frozen-recall stall).
+    /// It compresses habitual contrast around the mean
     /// drive and substitutes spread-scaled covert scores, preserving total motor drive.
     /// When non-zero, covert scores act only through this term.
     pub vte_habit_attenuation: f64,
+    /// Engage the referee on unresolved stalls during frozen recall only.
+    pub vte_stall_uncertainty: bool,
     /// Uniform excitatory drive that keeps the active motor menu above firing threshold.
     pub tonic_motor_drive: bool,
     /// Delta-rule rate of conjunctive forward synapses ((feature, efference) -> next feature).
@@ -120,6 +129,9 @@ impl Default for Config {
             reward_pairing_decay: Some(0.5),
             reward_tag_capture: 1.0,
             reward_reconsolidation: true,
+            dendritic_branches: 1,
+            dendritic_competence_threshold: 0.0,
+            dendritic_require_volatility: false,
             synaptic_inertia: 0.0,
             competence_gated_inertia: true,
             synaptic_asymmetry: false,
@@ -174,6 +186,7 @@ impl Default for Config {
             vte_value_gain: 0.0,
             vte_change_gain: 0.0,
             vte_habit_attenuation: 0.0,
+            vte_stall_uncertainty: false,
             tonic_motor_drive: false,
             forward_model_rate: 0.15,
             subgoal_dopamine_gain: 0.0,
@@ -301,6 +314,13 @@ impl Config {
             seen.push(system.clone());
         }
         let reward = self.systems.iter().any(|s| s == "reward");
+        if !(1..=8).contains(&self.dendritic_branches) {
+            return err("dendritic_branches must be in 1..=8");
+        }
+        if self.dendritic_branches > 1 && !reward {
+            return err("multiple dendritic branches require the neural reward system");
+        }
+        unit("dendritic_competence_threshold", self.dendritic_competence_threshold)?;
         if self.synaptic_inertia != 0.0 && !reward {
             return err("synaptic inertia requires the neural reward system");
         }

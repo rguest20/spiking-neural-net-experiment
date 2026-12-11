@@ -67,7 +67,7 @@ mod python {
         fields!(
             seed, menus, plasticity, curiosity, credit, exploration, context_mode,
             action_recency_gain, action_recency_decay, relay_copies, recurrent_context,
-            associative, systems, reward_pairing_decay, reward_tag_capture, reward_reconsolidation,
+            associative, systems, reward_pairing_decay, reward_tag_capture, reward_reconsolidation, dendritic_branches, dendritic_competence_threshold, dendritic_require_volatility,
             synaptic_inertia, competence_gated_inertia, synaptic_asymmetry, synaptic_soft_bounds,
             synaptic_error_release, temporal_context, uncertainty_pause, context_gated_plasticity,
             context_protected_contradiction, failed_action_brake, failed_action_decay, failed_action_clear_on_reward,
@@ -83,7 +83,7 @@ mod python {
             td_discount, novelty_gain, novelty_value, frustration_gain, frustration_decay,
             frustration_mode, learned_memory_release, memory_keep_refresh, memory_release_scope,
             local_gate_noise, vte_lookahead, spiking_vte, vte_max_depth, vte_rollout_depth, vte_value_gain, vte_change_gain, forward_model_rate,
-            vte_habit_attenuation, tonic_motor_drive, subgoal_dopamine_gain,
+            vte_habit_attenuation, vte_stall_uncertainty, tonic_motor_drive, subgoal_dopamine_gain,
         )
     }
 

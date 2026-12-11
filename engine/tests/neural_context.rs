@@ -47,7 +47,7 @@ fn inhibition_adapts_locally_and_preserves_polarity() {
         inhibitor.forge_link(target, -0.15, true).unwrap();
     }
     let spiked = [true, false, false];
-    let input = LearnInput { spiked: &spiked, excitatory: &spiked, evidence: None };
+    let input = LearnInput { spiked: &spiked, excitatory: &spiked, evidence: None, belief: &[] };
     for _ in 0..100 {
         inhibitor.learn(&input, true, 1.0, &None).unwrap();
     }
@@ -94,7 +94,7 @@ fn associative_scaling_includes_stable_weights_but_not_motor_contacts() {
     }
     relay.forge_link(motor, 0.6, true).unwrap();
     let quiet = [false; 10];
-    let input = LearnInput { spiked: &quiet, excitatory: &quiet, evidence: None };
+    let input = LearnInput { spiked: &quiet, excitatory: &quiet, evidence: None, belief: &[] };
     relay.learn(&input, false, 0.0, &None).unwrap();
     let total: f64 = targets.iter().map(|&t| relay.link(t).unwrap().weight).sum();
     assert!((total - 3.0).abs() < 1e-7);
@@ -216,6 +216,9 @@ fn config(context_mode: &str) -> Config {
         reward_pairing_decay: Some(0.5),
         reward_tag_capture: 1.0,
         reward_reconsolidation: true,
+        dendritic_branches: 1,
+        dendritic_competence_threshold: 0.0,
+        dendritic_require_volatility: false,
         synaptic_inertia: 0.0,
         competence_gated_inertia: true,
         synaptic_asymmetry: false,
@@ -261,7 +264,7 @@ fn config(context_mode: &str) -> Config {
         memory_keep_refresh: false,
         memory_release_scope: "global".into(),
         local_gate_noise: "bounded".into(),
-        vte_lookahead: false, spiking_vte: false, vte_max_depth: 1, vte_rollout_depth: 1, vte_value_gain: 0.0, vte_change_gain: 0.0, forward_model_rate: 0.15, vte_habit_attenuation: 0.0,
+        vte_lookahead: false, spiking_vte: false, vte_max_depth: 1, vte_rollout_depth: 1, vte_value_gain: 0.0, vte_change_gain: 0.0, forward_model_rate: 0.15, vte_habit_attenuation: 0.0, vte_stall_uncertainty: false,
         tonic_motor_drive: false,
         subgoal_dopamine_gain: 0.0,
     }

@@ -43,6 +43,9 @@ fn config(systems: &[&str]) -> Config {
         reward_pairing_decay: Some(0.5),
         reward_tag_capture: 1.0,
         reward_reconsolidation: true,
+        dendritic_branches: 1,
+        dendritic_competence_threshold: 0.0,
+        dendritic_require_volatility: false,
         synaptic_inertia: 0.0,
         competence_gated_inertia: true,
         synaptic_asymmetry: false,
@@ -88,7 +91,7 @@ fn config(systems: &[&str]) -> Config {
         memory_keep_refresh: false,
         memory_release_scope: "global".into(),
         local_gate_noise: "bounded".into(),
-        vte_lookahead: false, spiking_vte: false, vte_max_depth: 1, vte_rollout_depth: 1, vte_value_gain: 0.0, vte_change_gain: 0.0, forward_model_rate: 0.15, vte_habit_attenuation: 0.0,
+        vte_lookahead: false, spiking_vte: false, vte_max_depth: 1, vte_rollout_depth: 1, vte_value_gain: 0.0, vte_change_gain: 0.0, forward_model_rate: 0.15, vte_habit_attenuation: 0.0, vte_stall_uncertainty: false,
         tonic_motor_drive: false,
         subgoal_dopamine_gain: 0.0,
     }

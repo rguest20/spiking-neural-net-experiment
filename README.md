@@ -63,11 +63,12 @@ performance results.
 The knowledge-stability, game-retention, dungeon-systems-trace and detour runners accept
 `--config` with a [preset name](configs/) or a TOML path. `--override KEY=VALUE`
 applies after the file or named `--conditions` settings, over the runner's
-defaults. For example:
+defaults. Save local experiment logs in `results/`. For example:
 
 ```sh
+mkdir -p results
 python -m experiments.dungeon_systems_trace --config dungeon_brake_3_5 \
-  --override failed_action_brake=3.5 --seeds 29 --jobs 1 > trace.jsonl
+  --override failed_action_brake=3.5 --seeds 29 --jobs 1 > results/trace.jsonl
 ```
 
 `baseline` is the plain associative reward-only control, not the historical
@@ -130,8 +131,8 @@ signaling and both seasonal-foraging games. It normalises eight metrics to
 [0, 1] and ranks candidates by geometric mean, mean and worst metric:
 
 ```sh
-python -m experiments.generalization_tournament --stage screen --jobs 10 --output screen.jsonl > screen.md
-python -m experiments.generalization_tournament --stage confirm --finalists-from screen.jsonl --jobs 10 --output confirm.jsonl > confirm.md
+python -m experiments.generalization_tournament --stage screen --jobs 10 --output results/screen.jsonl > screen.md
+python -m experiments.generalization_tournament --stage confirm --finalists-from results/screen.jsonl --jobs 10 --output results/confirm.jsonl > confirm.md
 ```
 
 `--presets` accepts grid names, preset names or TOML paths. Results and the

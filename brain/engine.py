@@ -41,6 +41,9 @@ def _real(value) -> bool:
 
 def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, associative=False, systems=(),
                     reward_pairing_decay=0.5, reward_tag_capture=1.0, reward_reconsolidation=True,
+                    dendritic_branches=1,
+                    dendritic_competence_threshold=0.0,
+                    dendritic_require_volatility=False,
                     synaptic_inertia=None, competence_gated_inertia=None, synaptic_asymmetry=None, synaptic_soft_bounds=False,
                     synaptic_error_release=False, temporal_context=None, uncertainty_pause=None,
                     context_gated_plasticity=None, event_uncertainty=None,
@@ -53,7 +56,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     failure_jitter_gain=None,
                     vte_lookahead=_UNSET, spiking_vte=False, vte_max_depth=_UNSET, vte_rollout_depth=_UNSET,
                     vte_value_gain=_UNSET, vte_change_gain=_UNSET,
-                    forward_model_rate=0.15, vte_habit_attenuation=_UNSET, tonic_motor_drive=False,
+                    forward_model_rate=0.15, vte_habit_attenuation=_UNSET,
+                    vte_stall_uncertainty=False, tonic_motor_drive=False,
                     subgoal_dopamine_gain=0.0,
                     cue_triggered_replay=False, cue_replay_ticks=4, cue_replay_cooldown=16,
                     cue_replay_stabilization=0.002,
@@ -166,6 +170,15 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("reward_tag_capture must be finite and in [0, 1]")
     if not isinstance(reward_reconsolidation, bool):
         raise ValueError("reward_reconsolidation must be a boolean")
+    if (isinstance(dendritic_branches, bool) or not isinstance(dendritic_branches, int)
+            or not 1 <= dendritic_branches <= 8):
+        raise ValueError("dendritic_branches must be an integer in 1..=8")
+    if dendritic_branches > 1 and "reward" not in systems:
+        raise ValueError("multiple dendritic branches require the neural reward system")
+    if not _real(dendritic_competence_threshold) or not 0.0 <= dendritic_competence_threshold <= 1.0:
+        raise ValueError("dendritic_competence_threshold must be finite and in [0, 1]")
+    if not isinstance(dendritic_require_volatility, bool):
+        raise ValueError("dendritic_require_volatility must be a boolean")
     if not isinstance(tonic_motor_drive, bool):
         raise ValueError("tonic_motor_drive must be a boolean")
     if not _real(synaptic_inertia) or synaptic_inertia < 0:
@@ -196,6 +209,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("failed-action working memory requires the neural reward system")
     if not isinstance(vte_lookahead, bool):
         raise ValueError("vte_lookahead must be a boolean")
+    if not isinstance(vte_stall_uncertainty, bool):
+        raise ValueError("vte_stall_uncertainty must be a boolean")
     if not isinstance(spiking_vte, bool):
         raise ValueError("spiking_vte must be a boolean")
     if spiking_vte and not vte_lookahead:
@@ -341,6 +356,9 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "recurrent_context": recurrent_context, "associative": associative, "systems": list(systems),
         "reward_pairing_decay": None if reward_pairing_decay is None else float(reward_pairing_decay),
         "reward_tag_capture": float(reward_tag_capture), "reward_reconsolidation": reward_reconsolidation,
+        "dendritic_branches": dendritic_branches,
+        "dendritic_competence_threshold": float(dendritic_competence_threshold),
+        "dendritic_require_volatility": dendritic_require_volatility,
         "synaptic_inertia": float(synaptic_inertia),
         "competence_gated_inertia": competence_gated_inertia,
         "synaptic_asymmetry": synaptic_asymmetry,
@@ -364,6 +382,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "vte_rollout_depth": vte_rollout_depth,
         "vte_change_gain": float(vte_change_gain), "forward_model_rate": float(forward_model_rate),
         "vte_habit_attenuation": float(vte_habit_attenuation),
+        "vte_stall_uncertainty": vte_stall_uncertainty,
         "tonic_motor_drive": tonic_motor_drive,
         "subgoal_dopamine_gain": float(subgoal_dopamine_gain),
         "cue_triggered_replay": cue_triggered_replay,
