@@ -9,7 +9,7 @@ pub fn plain_config() -> Config {
         seed: 3, menus: vec![3], plasticity: "baseline".into(), curiosity: "none".into(), credit: "relay".into(),
         exploration: "standard".into(), context_mode: "off".into(), action_recency_gain: 1.0,
         action_recency_decay: 0.9, relay_copies: 2, recurrent_context: false, associative: false, systems: vec![],
-        reward_pairing_decay: Some(0.5), reward_tag_capture: 1.0, reward_reconsolidation: true, dendritic_branches: 1, synaptic_inertia: 0.0,
+        reward_pairing_decay: Some(0.5), reward_tag_capture: 1.0, reward_reconsolidation: true, dendritic_branches: 1, dendritic_competence_threshold: 0.0, synaptic_inertia: 0.0,
         competence_gated_inertia: true,
         synaptic_asymmetry: false,
         synaptic_soft_bounds: false,

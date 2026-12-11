@@ -45,6 +45,12 @@ CANDIDATES = {
     "vte_depth_2": ("integrated_default", {"vte_rollout_depth": 2}),
     "dendritic_2": ("integrated_default", {"dendritic_branches": 2}),
     "dendritic_3": ("integrated_default", {"dendritic_branches": 3}),
+    "comp_dendritic_2": ("integrated_default", {
+        "dendritic_branches": 2, "dendritic_competence_threshold": 0.20,
+    }),
+    "comp_dendritic_3": ("integrated_default", {
+        "dendritic_branches": 3, "dendritic_competence_threshold": 0.20,
+    }),
     "dendritic_2": ("integrated_default", {"dendritic_branches": 2}),
     "dendritic_3": ("integrated_default", {"dendritic_branches": 3}),
     "baseline": ("baseline", {}),

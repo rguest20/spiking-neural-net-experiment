@@ -221,6 +221,7 @@ impl Brain {
                     tag_capture: config.reward_tag_capture,
                     reconsolidate: config.reward_reconsolidation,
                     dendritic_branches: config.dendritic_branches,
+                    dendritic_competence_threshold: config.dendritic_competence_threshold,
                     synaptic_inertia: config.synaptic_inertia,
                     competence_gated_inertia: config.competence_gated_inertia,
                     synaptic_asymmetry: config.synaptic_asymmetry,

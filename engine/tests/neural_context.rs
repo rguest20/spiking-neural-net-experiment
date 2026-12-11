@@ -217,6 +217,7 @@ fn config(context_mode: &str) -> Config {
         reward_tag_capture: 1.0,
         reward_reconsolidation: true,
         dendritic_branches: 1,
+        dendritic_competence_threshold: 0.0,
         synaptic_inertia: 0.0,
         competence_gated_inertia: true,
         synaptic_asymmetry: false,

@@ -7992,3 +7992,23 @@ Both candidates improved Red-after-Blue retention and exceeded the screen geomet
 The screen supports improved retention alongside a broader learning cost, not a general improvement. The shared labile/fast traces and brain-wide belief may couple learning across otherwise unrelated environments; the screen does not identify which causes the Foraging and Sequential declines. A follow-up should test whether local or context-dependent branch belief can preserve the Dungeon retention effect without reducing unrelated acquisition.
 
 **Artifact:** [fixed-seed four-candidate screen](results/exp69_screen.jsonl). Confirmation and Cognitive Suite artifacts were not created because the prespecified screen gate failed.
+
+## #72 — Competence-Gated Coherent Dendritic Branches
+
+**Base checkpoint.** Branched directly from #69 commit `cab2d66`, retaining its RewardSystem-level global regime belief and O(1) per-tick relaxation. The release-build `integrated_default` Dungeon seed-17 run completed in 25.6 seconds, consistent with the saved #69 runtime of 47.0 seconds.
+
+**Mechanism.** Added `dendritic_competence_threshold` (default `0.0`, valid range `[0, 1]`). During learning, a negative prediction error or stall can switch the global regime only after global competence reaches the threshold, unless a secondary branch has already been recruited during the current lifetime. Frozen recall still switches toward experienced branches without the competence gate. The threshold-zero path preserves #69 behavior. Rust tests cover early-error blocking, competence-enabled recruitment, frozen recall, and one-branch behavior. No per-node tick scan was introduced.
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | 0.9083 | 0.5750 | 0.9792 | 0.7324 | 56.00 / 113.75 | 0.864978 |
+| `comp_dendritic_2` | 0.7871 | 0.9434 | 0.8583 | 0.5000 | 1.0000 | 0.7734 | 52.00 / 112.25 | 0.857891 |
+| `comp_dendritic_3` | 0.8115 | 0.9204 | 0.8333 | 0.6000 | 1.0000 | 0.8379 | 52.50 / 101.75 | **0.870584** |
+
+`comp_dendritic_3` beat the control's screen geometric mean and Red-after-Blue score, and improved Doors and Signaling. However, Dungeon acquisition fell below 0.900 and Foraging fell below 55.0 / 112.0. `comp_dendritic_2` missed the geo-mean gate and also regressed in acquisition and uncued Foraging.
+
+**Confirmation and promotion decision.** Neither candidate met all screen safeguards, so the 12-seed tournament and Cognitive Suite were skipped. Nothing was promoted. The three-branch result is a promising retention signal accompanied by acquisition and Foraging costs; the current evidence does not establish generalization.
+
+**Artifact:** [four-seed screen](results/exp72_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.

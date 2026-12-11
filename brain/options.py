@@ -10,6 +10,7 @@ SYSTEMS = ("short-term", "reward", "replay", "prediction")
 # no temporal context or uncertainty pause, and no failed-action brake or jitter.
 STABILITY_PREVIOUS = {
     "dendritic_branches": 1,
+    "dendritic_competence_threshold": 0.0,
     "synaptic_inertia": 0.0,
     "synaptic_asymmetry": False,
     "competence_gated_inertia": True,

@@ -639,3 +639,13 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     only after the primary trace is consolidated above a configured threshold
     and a negative prediction error or sensory stall contradicts it. Test
     whether this delays regime switching until a policy has formed.
+
+72. **Competence-gated coherent dendritic branches** *(tested, not promoted).* Keep #69's global,
+    O(1)-per-tick regime belief, but block learning-time branch changes until
+    global competence reaches a configurable threshold or another branch has
+    already been recruited. Leave frozen recall free to switch toward an
+    experienced branch. Compare two and three branch candidates with Foraging
+    and Dungeon acquisition safeguards. Three branches improved the four-seed
+    geometric mean and Red-after-Blue, but failed the Foraging and Dungeon
+    acquisition gates; confirmation was not run. See
+    [#72 results](EXPERIMENTS.md#72--competence-gated-coherent-dendritic-branches).

@@ -26,6 +26,8 @@ pub struct Config {
     pub reward_reconsolidation: bool,
     /// Number of stable dendritic compartments used by reward-plastic synapses (1 keeps legacy behavior).
     pub dendritic_branches: usize,
+    /// Minimum global competence required to recruit a new regime during learning.
+    pub dendritic_competence_threshold: f64,
     pub synaptic_inertia: f64,
     pub competence_gated_inertia: bool,
     pub synaptic_asymmetry: bool,
@@ -123,6 +125,7 @@ impl Default for Config {
             reward_tag_capture: 1.0,
             reward_reconsolidation: true,
             dendritic_branches: 1,
+            dendritic_competence_threshold: 0.0,
             synaptic_inertia: 0.0,
             competence_gated_inertia: true,
             synaptic_asymmetry: false,
@@ -310,6 +313,7 @@ impl Config {
         if self.dendritic_branches > 1 && !reward {
             return err("multiple dendritic branches require the neural reward system");
         }
+        unit("dendritic_competence_threshold", self.dendritic_competence_threshold)?;
         if self.synaptic_inertia != 0.0 && !reward {
             return err("synaptic inertia requires the neural reward system");
         }

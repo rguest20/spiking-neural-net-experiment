@@ -28,6 +28,7 @@ fn options() -> RewardOptions {
         tag_capture: 0.0,
         reconsolidate: false,
         dendritic_branches: 1,
+        dendritic_competence_threshold: 0.0,
         synaptic_inertia: 0.0,
         competence_gated_inertia: true,
         synaptic_asymmetry: false,
@@ -714,6 +715,69 @@ fn frustration_suppresses_contacts_that_fall_short_of_their_expectation() {
 fn pairing_decay_defaults_to_decay() {
     let (_, system) = circuit(RewardOptions { decay: 0.99, critic_decay: 0.99, ..options() });
     assert_eq!(system.pairing_decay, system.decay);
+}
+
+#[test]
+fn dendritic_competence_gates_learning_but_not_frozen_regime_switches() {
+    let (mut lattice, mut system) = circuit(RewardOptions {
+        dendritic_branches: 2,
+        dendritic_competence_threshold: 0.20,
+        ..options()
+    });
+    system.learning = true;
+    system.branch_usage[0] = 1.0;
+    {
+        let contact = link_mut(&mut lattice, SOURCE, MOTOR);
+        contact.stable = 0.4;
+        contact.labile = 0.4;
+        contact.stable_branches = vec![0.4, 0.0];
+        contact.refresh_weight();
+    }
+    system.prediction = [1.0, 0.0];
+    feedback(&mut lattice, &mut system, 0.0);
+    assert!(system.last_prediction_error < -0.35);
+    assert_eq!(system.regime_belief, vec![1.0, 0.0]);
+    assert!(system.global_competence < 0.20);
+
+    for _ in 0..12 {
+        feedback(&mut lattice, &mut system, 1.0);
+    }
+    assert!(system.global_competence >= 0.20, "{}", system.global_competence);
+    system.prediction = [1.0, 0.0];
+    feedback(&mut lattice, &mut system, 0.0);
+    assert!(system.last_prediction_error < -0.35);
+    assert!(system.regime_belief[1] > 0.0);
+    assert!(system.branch_usage[0] > 0.0, "the established regime stays recallable");
+    let branch_zero_stable = link(&lattice, SOURCE, MOTOR).stable_branches[0];
+    assert!(branch_zero_stable > 0.0);
+
+    system.observe_regime_stall(false);
+    assert!(system.regime_belief[1] > system.regime_belief[0]);
+    assert!(system.branch_usage[0] > 0.0);
+    assert_eq!(link(&lattice, SOURCE, MOTOR).stable_branches[0], branch_zero_stable);
+}
+
+#[test]
+fn dendritic_competence_gate_keeps_single_branch_behavior_unchanged() {
+    let (mut baseline_lattice, mut baseline_system) = circuit(options());
+    let (mut gated_lattice, mut gated_system) = circuit(RewardOptions {
+        dendritic_competence_threshold: 0.20,
+        ..options()
+    });
+    baseline_system.learning = true;
+    gated_system.learning = true;
+    baseline_system.prediction = [1.0, 0.0];
+    gated_system.prediction = [1.0, 0.0];
+    feedback(&mut baseline_lattice, &mut baseline_system, 0.0);
+    feedback(&mut gated_lattice, &mut gated_system, 0.0);
+    baseline_system.observe_regime_stall(true);
+    gated_system.observe_regime_stall(true);
+    assert_eq!(baseline_system.regime_belief, vec![1.0]);
+    assert_eq!(gated_system.regime_belief, vec![1.0]);
+    assert_eq!(baseline_system.branch_usage.len(), 1);
+    assert_eq!(format!("{:?}", baseline_lattice.nodes), format!("{:?}", gated_lattice.nodes));
+    assert_eq!(baseline_system.global_competence, gated_system.global_competence);
+    assert_eq!(baseline_system.last_prediction_error, gated_system.last_prediction_error);
 }
 
 #[test]

@@ -30,6 +30,7 @@ pub struct RewardOptions {
     pub tag_capture: f64,
     pub reconsolidate: bool,
     pub dendritic_branches: usize,
+    pub dendritic_competence_threshold: f64,
     /// Scale reward updates down as a contact's slowly consolidated component grows.
     pub synaptic_inertia: f64,
     pub competence_gated_inertia: bool,
@@ -68,6 +69,7 @@ pub struct RewardSystem {
     pub reconsolidate: bool,
     pub regime_belief: Vec<f64>,
     pub branch_usage: Vec<f64>,
+    pub dendritic_competence_threshold: f64,
     pub synaptic_inertia: f64,
     pub competence_gated_inertia: bool,
     pub synaptic_asymmetry: bool,
@@ -146,6 +148,7 @@ impl RewardSystem {
             reconsolidate: options.reconsolidate,
             regime_belief: vec![0.0; options.dendritic_branches.max(1)],
             branch_usage: vec![0.0; options.dendritic_branches.max(1)],
+            dendritic_competence_threshold: options.dendritic_competence_threshold,
             synaptic_inertia: options.synaptic_inertia,
             competence_gated_inertia: options.competence_gated_inertia,
             synaptic_asymmetry: options.synaptic_asymmetry,
@@ -290,7 +293,20 @@ impl RewardSystem {
     }
 
     pub fn observe_regime_stall(&mut self, learning: bool) {
-        self.shift_regime_on_surprise(0.5, learning);
+        self.shift_regime_if_allowed(0.5, learning);
+    }
+
+    fn regime_switch_allowed(&self, learning: bool) -> bool {
+        !learning
+            || self.dendritic_competence_threshold == 0.0
+            || self.global_competence >= self.dendritic_competence_threshold
+            || self.branch_usage.iter().skip(1).any(|usage| *usage > 0.0)
+    }
+
+    fn shift_regime_if_allowed(&mut self, magnitude: f64, learning: bool) {
+        if self.regime_switch_allowed(learning) {
+            self.shift_regime_on_surprise(magnitude, learning);
+        }
     }
 
     pub fn reset_regime_belief(&mut self) {
@@ -1014,7 +1030,7 @@ impl RewardSystem {
         };
         self.last_prediction_error = total - expected;
         if self.last_prediction_error < -0.35 {
-            self.shift_regime_on_surprise(-self.last_prediction_error, self.learning);
+            self.shift_regime_if_allowed(-self.last_prediction_error, self.learning);
         }
         if !self.learning {
             return Ok(0);

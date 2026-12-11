@@ -106,6 +106,17 @@ class RustEngineTest(unittest.TestCase):
             parsed = tomllib.loads(RustSpikingBrain(MENUS, 29, vte_rollout_depth=depth).config_toml())
             self.assertEqual(parsed["vte_rollout_depth"], depth)
 
+    def test_dendritic_competence_threshold_defaults_validates_and_round_trips(self):
+        self.assertEqual(resolve_options(MENUS, 29)["dendritic_competence_threshold"], 0.0)
+        for value in (-0.01, 1.01, float("nan"), "bad"):
+            with self.subTest(threshold=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 29, dendritic_competence_threshold=value)
+        parsed = tomllib.loads(RustSpikingBrain(
+            MENUS, 29, systems=FULL, associative=True, dendritic_branches=2,
+            dendritic_competence_threshold=0.20,
+        ).config_toml())
+        self.assertEqual(parsed["dendritic_competence_threshold"], 0.20)
+
     def test_vte_referee_is_default_for_associative_reward_prediction_brains(self):
         defaults = resolve_options(MENUS, 29, systems=FULL, associative=True)
         referee = load_config("vte_referee")
