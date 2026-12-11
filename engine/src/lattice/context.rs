@@ -115,9 +115,9 @@ impl Lattice {
             self.reward_dirty.insert((source, target));
             return false;
         }
-        let branch_belief = self.reward.as_ref().filter(|reward| reward.has_multiple_branches())
-            .map(|reward| reward.regime_belief.clone());
         let link = self.nodes[source].link(target).expect("dirty contact");
+        let branch_belief = self.reward.as_ref().filter(|reward| reward.uses_branches(link))
+            .map(|reward| reward.regime_belief.clone());
         let stable = branch_belief.as_ref().map_or(link.stable, |belief| link.stable_for_belief(belief));
         if !link.metaplastic && link.labile <= stable {
             return false;

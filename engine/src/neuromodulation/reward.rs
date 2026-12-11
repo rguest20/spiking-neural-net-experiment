@@ -75,6 +75,9 @@ pub struct RewardSystem {
     pub reconsolidate: bool,
     pub regime_belief: Vec<f64>,
     pub branch_usage: Vec<f64>,
+    /// Set by the first actual regime shift. Until then every contact stays on the exact
+    /// scalar stable trace, so a multi-branch brain on branch 0 matches a single-branch one.
+    pub branches_engaged: bool,
     pub dendritic_competence_threshold: f64,
     pub dendritic_require_volatility: bool,
     pub synaptic_inertia: f64,
@@ -155,6 +158,7 @@ impl RewardSystem {
             reconsolidate: options.reconsolidate,
             regime_belief: vec![0.0; options.dendritic_branches.max(1)],
             branch_usage: vec![0.0; options.dendritic_branches.max(1)],
+            branches_engaged: false,
             dendritic_competence_threshold: options.dendritic_competence_threshold,
             dendritic_require_volatility: options.dendritic_require_volatility,
             synaptic_inertia: options.synaptic_inertia,
@@ -340,7 +344,29 @@ impl RewardSystem {
         let before = self.regime_belief.clone();
         self.shift_regime_on_surprise(magnitude, learning);
         if self.regime_belief != before {
+            self.engage_branches(lattice);
             self.sync_branch_readouts(lattice);
+        }
+    }
+
+    /// Whether `link` is updated through per-branch compartments.
+    pub fn uses_branches(&self, link: &Synapse) -> bool {
+        self.has_multiple_branches()
+            && (self.branches_engaged || link.stable_branches.len() == self.regime_belief.len())
+    }
+
+    /// On the first regime shift, split every plastic reward contact into `[stable, 0, ...]`.
+    pub fn engage_branches(&mut self, lattice: &mut Lattice) {
+        if !self.has_multiple_branches() || self.branches_engaged { return; }
+        self.branches_engaged = true;
+        let count = self.regime_belief.len();
+        for source in 0..lattice.nodes.len() {
+            let targets: Vec<Id> = lattice.nodes[source].links.iter().map(|link| link.target).collect();
+            for target in targets {
+                if let Some(index) = self.eligible(lattice, source, target) {
+                    lattice.nodes[source].links[index].initialize_stable_branches(count);
+                }
+            }
         }
     }
 
@@ -682,7 +708,7 @@ impl RewardSystem {
             return false;
         }
         let eligibility = eligibility.clamp(0.0, 1.0);
-        let branched = self.has_multiple_branches();
+        let branched = self.uses_branches(link);
         if branched { link.initialize_stable_branches(self.regime_belief.len()); }
         let before = (link.labile, link.stable, link.fast, link.weight);
         link.soft_capture.get_or_insert_with(Default::default);
@@ -751,7 +777,7 @@ impl RewardSystem {
         let stable_gain = lattice.temporal_gain(&lattice.nodes[source].links[index]);
         let node = &mut lattice.nodes[source];
         let link = &mut node.links[index];
-        let branched = self.has_multiple_branches();
+        let branched = self.uses_branches(link);
         if branched { link.initialize_stable_branches(self.regime_belief.len()); }
         let stable_readout = link.stable_for_belief(&self.regime_belief);
         if branched { link.stable = stable_readout; }
@@ -1337,6 +1363,47 @@ mod tests {
             )
         };
         assert_eq!(run(false), run(true));
+    }
+
+    #[test]
+    fn branch_zero_matches_the_scalar_trace_until_the_first_shift_then_splits_cold() {
+        let run = |branches: usize| {
+            let (mut lattice, mut system) = circuit(branches, true);
+            link_mut(&mut lattice).stable_branches.clear();
+            system.global_competence = 0.0;
+            let mut trace = Vec::new();
+            for (step, reward) in [1.0, 0.0, 1.0, -1.0, 0.0, 1.0, 0.0, -1.0, 1.0, 1.0].into_iter().enumerate() {
+                surprise_or_reward(&mut lattice, &mut system, reward);
+                if step % 3 == 2 {
+                    lattice.reward = Some(system);
+                    lattice.consolidate_reward_contact(SOURCE, MOTOR);
+                    system = lattice.reward.take().unwrap();
+                }
+                let link = contact(&lattice);
+                assert!(link.stable_branches.is_empty(), "no compartments before a regime shift");
+                assert!(!system.branches_engaged);
+                trace.push((link.stable.to_bits(), link.labile.to_bits(), link.weight.to_bits(),
+                            link.contradictions, system.prediction.map(f64::to_bits)));
+            }
+            (trace, lattice, system)
+        };
+        let (scalar, _, _) = run(1);
+        let (branched, mut lattice, mut system) = run(3);
+        assert_eq!(scalar, branched);
+
+        let stable = contact(&lattice).stable;
+        assert!(stable > 0.0);
+        system.global_competence = 0.80;
+        system.surprise_fast = 1.0;
+        system.surprise_slow = 0.0;
+        surprise(&mut lattice, &mut system);
+        assert!(system.regime_belief[0] < 1.0);
+        assert!(system.branches_engaged);
+        let link = contact(&lattice);
+        // Branch 0 inherits the scalar history (then takes its share of the surprising outcome).
+        assert!(link.stable_branches[0] > 0.9 * stable && link.stable_branches[0] <= stable);
+        assert_eq!(link.stable_branches[1..], [0.0, 0.0], "secondary branches start cold");
+        assert_eq!(link.stable, link.stable_for_belief(&system.regime_belief));
     }
 
     fn surprise_or_reward(lattice: &mut Lattice, system: &mut RewardSystem, reward: f64) {

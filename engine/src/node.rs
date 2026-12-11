@@ -163,7 +163,8 @@ impl Synapse {
     }
 
     pub fn weight_for_belief(&self, belief: &[f64]) -> f64 {
-        if self.kind == SynKind::Plain {
+        if self.kind == SynKind::Plain || self.stable_branches.len() != belief.len() || belief.is_empty() {
+            // Unallocated contacts express the cached scalar weight exactly.
             return self.weight;
         }
         let stable = self.stable_for_belief(belief);
@@ -174,9 +175,11 @@ impl Synapse {
         if self.kind == SynKind::Inhibitory { -magnitude } else { magnitude }
     }
 
+    /// Assign everything consolidated so far to branch 0; secondary compartments start cold.
     pub fn initialize_stable_branches(&mut self, count: usize) {
         if self.stable_branches.len() != count {
-            self.stable_branches = vec![self.stable; count];
+            self.stable_branches = vec![0.0; count];
+            if let Some(first) = self.stable_branches.first_mut() { *first = self.stable; }
         }
     }
 

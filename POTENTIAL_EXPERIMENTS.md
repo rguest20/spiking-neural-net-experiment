@@ -693,3 +693,37 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     Blue courtyard failure directly, because it also fails in the control
     on seed 47 and may not be a branching problem. See
     [#75 results](EXPERIMENTS.md#75--volatility-gated-dendritic-regime-switching).
+
+76. **Single-branch conjunction-cell contacts** *(tested, not promoted).*
+    With `dendritic_exclude_conjunctions`, contacts from conjunction cells
+    keep one scalar stable trace and do not count towards the
+    recruitment guard. Cued Foraging did not recover (94.75), and
+    Red-after-Blue collapsed (0.367; 0.0 on seed 47). Diagnostics showed
+    that belief does not rotate across seasons in cued Foraging (one switch,
+    then stays), and that the Foraging gap appears before any recruitment.
+    In Dungeon, conjunction contacts were what opened the guard: without
+    them Red stayed on Branch 0, but Blue never recruited a branch.
+    Follow-ups: (a) isolate why a 3-branch brain whose belief is still
+    pinned to Branch 0 diverges from the single-branch control on cued
+    Foraging (branch-path arithmetic vs. dendritic stall handling); (b) a
+    recruitment signal that compares surprise on a contact with that
+    contact's own expected error. See
+    [#76 results](EXPERIMENTS.md#76--single-branch-conjunction-cell-contacts-in-vol_dendritic_3).
+
+77. **Exact Branch 0 equivalence (lazy branch allocation)** *(tested, not
+    promoted).* Multi-branch brains now keep every contact on the exact
+    scalar stable trace until the first real regime shift, then split
+    contacts into `[stable, 0, …]`. Cued Foraging is bit-identical to the
+    single-branch control until the first shift (seed 17: 380 days), and
+    Doors and Signaling are identical to the control on the seeds that never
+    shift. The four-seed geo mean was 0.863835, just below the control's
+    0.864978. Foraging recovered (57.5 / 107.5) and Red training stayed about
+    95% on Branch 0, but Red-after-Blue fell to 0.675 because Blue ends
+    with its belief back on Branch 0. Follow-ups: (a) make the scalar-only
+    writers (association consolidation, credit contradictions, cue replay,
+    normalisation) belief-aware after engagement, so they stop editing the
+    scalar trace behind the branches; (b) a recruitment signal that lets
+    Blue keep a branch that Red training did not use; (c) on seed 17,
+    learning after the first season-6 shift is still worse than the
+    control (46 vs 86). See
+    [#77 results](EXPERIMENTS.md#77--exact-branch-0-equivalence-via-lazy-dendritic-branch-allocation).

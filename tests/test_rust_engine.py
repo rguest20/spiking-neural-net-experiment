@@ -127,6 +127,35 @@ class RustEngineTest(unittest.TestCase):
         ).config_toml())
         self.assertIs(parsed["dendritic_require_volatility"], True)
 
+    def test_dendritic_brain_matches_single_branch_until_its_first_regime_shift(self):
+        from experiments import seasonal_foraging
+        from experiments.generalization_tournament import resolve_candidate
+
+        def run(candidate):
+            _, preset, overrides = resolve_candidate(candidate)
+            brain = create_brain((seasonal_foraging.MENU,), 17, **load_config(preset, overrides))
+            actions, choose = [], type(brain).choose
+
+            def recording_choose(self, features, menu, *, learn):
+                actions.append((choose(self, features, menu, learn=learn), learn))
+                return actions[-1][0]
+
+            # Five 60-day seasons of cued foraging (with frozen probes); vol_dendritic_3 first shifts in season 6.
+            with patch.object(type(brain), "choose", recording_choose):
+                report = seasonal_foraging.run(17, brain=brain, seasons=5, cue_reliability=0.8)
+            counters = brain.counters()
+            return brain, actions, report, counters, brain._native.r_nodes()
+
+        _, control_actions, control_report, control_counters, control_nodes = run("integrated_default")
+        branched, actions, report, counters, nodes = run("vol_dendritic_3")
+        self.assertEqual(branched.research.reward["regime_belief"], [1.0, 0.0, 0.0])
+        self.assertEqual(len(actions), 5 * (60 + 24))
+        self.assertEqual(actions, control_actions)
+        self.assertEqual(report["net"], control_report["net"])
+        self.assertEqual(report["seasons"], control_report["seasons"])
+        self.assertEqual(counters, control_counters)
+        self.assertEqual(nodes, control_nodes, "weights must be bit-identical before any regime shift")
+
     def test_vte_referee_is_default_for_associative_reward_prediction_brains(self):
         defaults = resolve_options(MENUS, 29, systems=FULL, associative=True)
         referee = load_config("vte_referee")

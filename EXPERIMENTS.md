@@ -8160,3 +8160,140 @@ The prediction that Red would stay about 100% on Branch 0 was **not** met. The v
 **Interpretation.** The mechanism works as specified in unit tests but is refuted as a fix for spurious recruitment in Dungeon. In this task, Red outcome volatility does not stay below 0.15 once the task is learnt. Red-after-Blue retention (0.783) and sequential speed matched or slightly exceeded #73, but the Blue courtyard deficit and the Foraging cost remain. Seed 17 accounts for most of the Foraging drop. The common factor in #69–#75 is that the brain cannot tell its own noisy competence in a stationary task from a rule change using scalar surprise statistics. These are four-seed results.
 
 **Artifact:** [four-seed screen](results/exp75_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #76 — Single-Branch Conjunction-Cell Contacts in `vol_dendritic_3`
+
+**Base checkpoint.** Committed #75 as `d34ca85` on `exp75-volatility-gated-dendritic`, then branched `exp76-vol-dendritic-conjunction-preserve` from it.
+
+**Hypothesis tested.** `vol_dendritic_3` missed promotion mainly on Foraging (56.00 → 49.75 uncued, 113.75 → 94.75 cued). The hypothesis was that cued Foraging relies on error-grown `Kind::Conjunction` cells (species × seasonal cue), whose inputs already carry the season. Splitting their contacts across regime branches would then hide earlier seasons' learning whenever belief moved. Dungeon's lock rule is not observable, so its regime split should rely on the other contacts.
+
+**Mechanism.** Added `dendritic_exclude_conjunctions` (opt-in, default `false`; #75 is unchanged when off). The new predicate `RewardSystem::branches_source(kind)` returns false for conjunction sources when the flag is on. When it does:
+- the contact never receives a `stable_branches` vector, in either `change`/`soft_update` or `Lattice::consolidate_reward_contact`;
+- it is updated, consolidated and contradicted through the existing scalar path;
+- it is read out at its full scalar `stable` under any belief, because the belief-weighted readouts already fall back to the scalar when no branch vector exists;
+- it is ignored by `max_active_stable`, so it cannot open the #73 active-contact recruitment guard.
+
+All other plastic reward sources keep #75's branching unchanged.
+
+**Verification.**
+- Two Rust unit tests in `engine/src/neuromodulation/reward.rs`, using three branches and an Associative source and a Conjunction source that both drive the same motor:
+  - `excluded_conjunction_contacts_stay_single_branch_across_regime_shifts`:
+    - The Associative contact gains three compartments; the Conjunction contact keeps an empty `stable_branches`.
+    - After belief moves to the untrained Branch 1, the Conjunction contact still transmits its full stable weight. The Associative contact transmits 0.
+    - Further consolidation writes the Conjunction contact's scalar trace and only Branch 1 of the Associative contact.
+    - With the flag off, the Conjunction contact is compartmentalised.
+  - `excluded_conjunction_mastery_does_not_open_the_recruitment_guard`: a consolidated Conjunction contact (stable 0.50) opens the guard and recruits a branch when branched, and does not when excluded.
+- Disabling the exclusion made both tests fail.
+- `cargo test` (144), the Python unittests (297, including a round-trip and validation test for the new option), every `experiments.engine_regression` scenario and `git diff --check` pass.
+- The screen's `integrated_default` control reproduced #62 (`c4991a0`) exactly (geo mean 0.8649777429815745, seed for seed).
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | **0.9083** | 0.5750 | 0.9792 | 0.7324 | **56.00 / 113.75** | 0.864978 |
+| `vol_dendritic_3` (#75) | **0.8281** | **0.9443** | 0.8667 | **0.7833** | 1.0000 | **0.7832** | 49.75 / 94.75 | **0.874420** |
+| `vol_dendritic_3_conj` | 0.7822 | 0.9385 | 0.8250 | 0.3667 | 1.0000 | 0.7539 | 52.25 / 94.75 | 0.814544 |
+
+Per-seed Red-after-Blue for `vol_dendritic_3_conj` was 0.800, 0.467, 0.000 and 0.200, against 0.933, 0.767, 0.733 and 0.700 for #75. Cued Foraging was 62, 158, 95 and 64, against 51, 163, 101 and 64. The identical 94.75 mean is a coincidence. Uncued Foraging improved only on seed 59 (56 → 66). Signaling was identical to #75 on seeds 17, 29 and 47.
+
+**Gate decision.** `vol_dendritic_3_conj` failed the screen gate: geo mean 0.814544 ≤ 0.864978, cued Foraging did not improve over #75, and acquisition 0.825 < 0.865. The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Diagnostic: regime state on cued Foraging (seed 17, 15 seasons of 60 days).** This reproduces the tournament's protocol; season nets sum to 86, 51 and 62, matching the screen.
+
+| Condition | Branch use over 15 seasons | Conjunction cells at end | Cued net |
+| --- | --- | ---: | ---: |
+| `integrated_default` | — (single branch) | 143 | 86 |
+| `vol_dendritic_3` | Branch 0 for seasons 0–5; one switch to Branch 1 in season 6 (belief 0.85, then 1.00 from season 10); Branch 2 never used | 102 | 51 |
+| `vol_dendritic_3_conj` | Branch 0 only; belief `[1, 0, 0]` throughout | 129 | 62 |
+
+The premise did not hold. Belief does not rotate across branches each season; it switches once and stays. Excluding conjunction contacts removed recruitment entirely on this seed, yet cued Foraging recovered only from 51 to 62, against 86 for the control. Both branched runs diverge from the control from season 2, before any branch is recruited. Most of the Foraging gap is therefore not explained by compartmentalised conjunction contacts. It comes from some other effect of the multi-branch configuration, possibly the branch-path update arithmetic or dendritic stall handling, which was not isolated here.
+
+**Diagnostic: regime state in Dungeon (seed 47).**
+
+| Condition | After Red: usage / belief | After Blue: usage / belief | RaR / BaB / RaB (of 30) |
+| --- | --- | --- | --- |
+| `vol_dendritic_3` | 44k / 14k / 7k; 0.52 / 0.30 / 0.19 | 74k / 15k / 35k; 1.00 / 0.00 / 0.00 | 30 / 20 / 22 |
+| `vol_dendritic_3_conj` | 74k / 0 / 0; 1.00 / 0 / 0 | 138k / 0.2 / 0.2; 1.00 / 0 / 0 | 29 / 20 / 0 |
+
+With conjunction contacts excluded, stationary Red training stayed entirely on Branch 0, as #75 intended. However, Blue training then almost never recruited a branch, so Blue overwrote Branch 0 and Red-after-Blue fell to 0/30, below the single-branch control's 11/30. In #75, the mastered contacts that opened the recruitment guard were therefore mainly conjunction contacts. They drove both the spurious recruitment during Red and the useful recruitment during Blue. Other motor contacts rarely reached the 0.20 mastery level when the regime errors arrived. The Blue courtyard start still failed in both conditions (0/10).
+
+**Neural vs. external.** The exclusion is a fixed, per-cell-type property of a general mechanism: contacts from conjunction cells keep a single stable trace. It uses no task identity or environment state, and the environment cannot set it. It is a design choice, not something the brain learned.
+
+**Interpretation.** The hypothesis is refuted on both counts. Conjunction contacts are not responsible for most of the Foraging cost, and they are what makes regime recruitment work in Dungeon. The guard's mastery evidence came mainly from conjunction cells, so removing them stopped spurious and useful recruitment alike. This sharpens #75's conclusion: the current recruitment signal cannot separate a stationary task from a rule change. A different cell population does not fix that; it only moves the switch between "always" and "never". These are four-seed results on one or two diagnostic seeds.
+
+**Artifact:** [four-seed screen](results/exp76_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #77 — Exact Branch 0 Equivalence via Lazy Dendritic Branch Allocation
+
+**Base checkpoint.** Committed #76 as `85801ba` on `exp76-vol-dendritic-conjunction-preserve`, then branched `exp77-vol-dendritic-exact-branch0` from #75 `d34ca85`, so #76's `dendritic_exclude_conjunctions` is absent. Only #76's documentation and screen artifact were carried forward.
+
+**Diagnosis.** A step-by-step comparison of `integrated_default` and #75 `vol_dendritic_3` on seed 17, cued-Foraging stream, found the cause:
+- The first internal difference was on day 42, not in season 2: the lattice's `association_consolidations` counter (704 vs 717).
+- In #75 the first branched update to a contact eagerly allocated `stable_branches = [s, s, s]`, while the belief was still `[1, 0, 0]`. From then on, branched updates rewrote `stable` from those compartments.
+- Several scalar-only writers kept editing the scalar `stable` behind the compartments. These were the 64-tick `Node::consolidate_associations`, credit contradictions, cue replay and normalisation. Those writes were then lost or overwritten at the next branched update or readout sync. This changed which contacts counted as dirty, which changed counters, and eventually changed actions.
+
+The `LABILE_LIMIT` clamp named in the brief was not the cause. The branched consolidation and reconsolidation paths already use the same bounds as the scalar ones. The only `LABILE_LIMIT` clamp is in `soft_update`'s release step, and it applies identically in both paths.
+
+**Mechanism** (always on for `dendritic_branches > 1`; there is no flag):
+- `RewardSystem` gains `branches_engaged`. It is set by the first actual change of `regime_belief` in `shift_regime_if_allowed`, and is then never cleared, because the compartments exist in the synapses.
+- Until engagement, no contact is allocated compartments. Every update, consolidation, readout and transmission takes the exact scalar #62 arithmetic. `Synapse::weight_for_belief` now returns the cached scalar `weight` for unallocated contacts.
+- On engagement, `engage_branches` splits every eligible plastic reward contact into `[stable, 0, …]`: the history goes to Branch 0 and the secondary branches start cold. Contacts first touched later are allocated the same way.
+- Contacts that already carry compartments of the right length, such as those constructed by hand in tests, keep using them.
+
+`dendritic_branches = 1` is unaffected. Because no flag protects #75's eager behaviour, `vol_dendritic_3` itself changes and #75's numbers are no longer reproducible on this branch.
+
+**Verification.**
+- Rust unit test `branch_zero_matches_the_scalar_trace_until_the_first_shift_then_splits_cold` (`engine/src/neuromodulation/reward.rs`):
+  - A 1-branch and a 3-branch reward circuit receive the same stream of rewards, surprising errors and three `consolidate_reward_contact` calls.
+  - Stable, labile, weight, contradictions and prediction stay bit-identical, and the 3-branch contact has no compartments.
+  - A volatile, competent error then shifts belief: Branch 0 inherits the scalar history and Branches 1–2 are exactly 0.0.
+- Python end-to-end test `test_dendritic_brain_matches_single_branch_until_its_first_regime_shift` (`tests/test_rust_engine.py`). It runs the tournament's cued-Foraging protocol for seed 17 for five 60-day seasons (300 learning days plus 120 frozen probe choices). Every action, the season reports, all counters and every node and synapse are bit-identical between `vol_dendritic_3` and `integrated_default`, and belief stays `[1, 0, 0]`. The Foraging environment lives in Python, so this whole-brain equivalence check is a Python test driving the Rust engine; the arithmetic-level check is the Rust test above.
+- Mutation check: restoring eager allocation made both tests fail.
+- The full 15-season seed-17 run is identical to the control (actions and every counter) through day 379, and diverges on day 380, the step of the first regime shift in season 6.
+- `cargo test` (143), the Python unittests (297), every `experiments.engine_regression` scenario and `git diff --check` pass.
+- The screen's `integrated_default` control reproduced #62 (`c4991a0`) exactly (geo mean 0.8649777429815745).
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | **0.9385** | **0.9083** | 0.5750 | 0.9792 | **0.7324** | 56.00 / **113.75** | **0.864978** |
+| #75 `vol_dendritic_3` (eager, reference) | 0.8281 | 0.9443 | 0.8667 | 0.7833 | 1.0000 | 0.7832 | 49.75 / 94.75 | 0.874420 |
+| #77 `vol_dendritic_3` (lazy) | **0.8511** | 0.9316 | 0.9000 | **0.6750** | 0.9792 | 0.6953 | **57.50** / 107.50 | 0.863835 |
+
+Per seed, lazy `vol_dendritic_3` against the control:
+
+| Seed | RaR / BaB / RaB (of 30) | Uncued Foraging | Cued Foraging | Signaling (of 128) | Doors changed (of 48) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 17 | 30 / 30 / 18 (control 30 / 29 / 20) | 45 (45) | 46 (86) | 76 (76) | 44 (44) |
+| 29 | 30 / 24 / 20 (30 / 24 / 19) | 56 (56) | 171 (167) | 96 (96) | 48 (48) |
+| 47 | 30 / 21 / 17 (30 / 20 / 11) | 60 (54) | 95 (95) | 95 (95) | 48 (48) |
+| 59 | 29 / 22 / 26 (30 / 25 / 19) | 69 (69) | 118 (107) | 89 (108) | 48 (48) |
+
+Doors on every seed, and Signaling on three seeds, are now identical to the control. Those runs presumably never shift regime, so they no longer pay the eager-allocation cost that #75 paid; #75's 1.000 Doors and 0.783 Signaling gains are gone with it. Seed 17's cued Foraging remains the main loss: it is identical to the control for seasons 0–5, then nets 46 against 86 after its single switch to Branch 1 in season 6.
+
+**`branch_usage` diagnostic (Dungeon, screen protocol).**
+
+| Seed | After Red: usage / belief | After Blue: usage / belief | Blue-after-Blue courtyard | Red-after-Blue by start (courtyard / hallway / garden) |
+| ---: | --- | --- | ---: | --- |
+| 47 | 79.6k / 0.9k / 3.9k; 0.26 / 0.16 / 0.58 | 108k / 14k / 15k; 0.97 / 0.03 / 0.00 | 1/10 | 10 / 5 / 2 |
+| 17 | 89.6k / 1.5k / 0.03k; 0.20 / 0.32 / 0.48 | 98k / 25k / 17k; 0.72 / 0.13 / 0.15 | 10/10 | 10 / 6 / 2 |
+
+Red training now stays 94–98% on Branch 0 by usage, against #75's 44k / 14k / 7k on seed 47. Red still ends with its belief on a secondary branch, and Blue ends back on Branch 0, so Blue partly writes into Red's compartment. Red-after-Blue's hallway and garden starts fail. Seed 17's Blue courtyard now succeeds (10/10, against 2/10 in #75); seed 47's still fails.
+
+**Gate decision.** Lazy `vol_dendritic_3` improved Foraging over #75 (57.50 / 107.50 > 49.75 / 94.75), and acquisition stays above 0.865. It missed the geo-mean gate by 0.001 (0.863835 ≤ 0.864978). The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Neural vs. external.** The change is pure bookkeeping inside a general plasticity mechanism. Compartments are created when the brain's own belief first moves off Branch 0. It uses no task identity or environment state, and the environment cannot trigger it.
+
+**Interpretation.**
+- The engineering fix works. Until the first regime shift, a multi-branch brain is now the single-branch brain, bit for bit.
+- Much of #75's advantage on Doors, Signaling and Red-after-Blue, and much of its Foraging cost, came from eager allocation. Eager allocation acted as an uncontrolled perturbation, and as a warm start (`[s, s, s]`) on every branch.
+- With exact equivalence, the branch mechanism's real effect is mixed: better sequential speed, Foraging close to the control, modest Red-after-Blue gains (0.675 vs 0.575), and losses on one seed's cued Foraging and Signaling.
+- Two limitations remain after engagement:
+  - The scalar-only writers listed above still edit `stable` behind the compartments.
+  - Recruitment still does not leave Blue on a branch that Red training did not use.
+
+These are four-seed results.
+
+**Artifact:** [four-seed screen](results/exp77_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
