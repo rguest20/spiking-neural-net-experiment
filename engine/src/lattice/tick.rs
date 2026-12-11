@@ -218,6 +218,7 @@ impl Lattice {
             for &id in &self.spikes {
                 self.excitatory[id] = !self.nodes[id].inhibitory;
             }
+            let belief = self.regime_belief();
             let mut learners: Vec<Id> = self.spikes.clone();
             learners.extend(self.eligibility_list.iter().copied().filter(|&id| !self.spiked[id]));
             for id in learners {
@@ -238,7 +239,8 @@ impl Lattice {
                 let fired = self.spiked[id];
                 let trace = self.eligibility[id];
                 {
-                    let input = LearnInput { spiked: &self.spiked, excitatory: &self.excitatory, evidence: self.evidence.as_ref() };
+                    let input = LearnInput { spiked: &self.spiked, excitatory: &self.excitatory,
+                                             evidence: self.evidence.as_ref(), belief: &belief };
                     self.nodes[id].learn(&input, fired, trace, &modulation)?;
                 }
                 if let Some(values) = &modulation {
@@ -370,9 +372,10 @@ impl Lattice {
             if self.learning_ticks % 64 == 0 {
                 self.intrinsic_updates += self.intrinsic_sleep();
                 let mut total = 0;
+                let belief = self.regime_belief();
                 for node in self.nodes.iter_mut() {
                     if node.alive && node.kind == Kind::Associative {
-                        total += node.consolidate_associations();
+                        total += node.consolidate_associations(&belief);
                     }
                 }
                 self.association_consolidations += total;

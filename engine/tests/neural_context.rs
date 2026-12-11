@@ -47,7 +47,7 @@ fn inhibition_adapts_locally_and_preserves_polarity() {
         inhibitor.forge_link(target, -0.15, true).unwrap();
     }
     let spiked = [true, false, false];
-    let input = LearnInput { spiked: &spiked, excitatory: &spiked, evidence: None };
+    let input = LearnInput { spiked: &spiked, excitatory: &spiked, evidence: None, belief: &[] };
     for _ in 0..100 {
         inhibitor.learn(&input, true, 1.0, &None).unwrap();
     }
@@ -94,7 +94,7 @@ fn associative_scaling_includes_stable_weights_but_not_motor_contacts() {
     }
     relay.forge_link(motor, 0.6, true).unwrap();
     let quiet = [false; 10];
-    let input = LearnInput { spiked: &quiet, excitatory: &quiet, evidence: None };
+    let input = LearnInput { spiked: &quiet, excitatory: &quiet, evidence: None, belief: &[] };
     relay.learn(&input, false, 0.0, &None).unwrap();
     let total: f64 = targets.iter().map(|&t| relay.link(t).unwrap().weight).sum();
     assert!((total - 3.0).abs() < 1e-7);

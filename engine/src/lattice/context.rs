@@ -110,6 +110,19 @@ impl Lattice {
         }
     }
 
+    /// Regime belief for belief-aware edits of compartmentalised contacts (empty when single-branch).
+    pub fn regime_belief(&self) -> Vec<f64> {
+        self.reward.as_ref().filter(|reward| reward.has_multiple_branches())
+            .map_or_else(Vec::new, |reward| reward.regime_belief.clone())
+    }
+
+    /// Contradiction of a consolidated contact, confined to the believed compartments.
+    pub fn contradict_contact(&mut self, source: Id, target: Id, rate: f64) {
+        let belief = self.regime_belief();
+        let link = self.nodes[source].link_mut(target).expect("contradicted contact");
+        link.edit_stable(&belief, |link| link.contradict(rate));
+    }
+
     pub fn consolidate_reward_contact(&mut self, source: Id, target: Id) -> bool {
         if self.reward.as_ref().is_some_and(|reward| reward.stable_writes_paused) {
             self.reward_dirty.insert((source, target));

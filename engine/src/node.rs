@@ -183,6 +183,27 @@ impl Synapse {
         }
     }
 
+    /// Run a scalar edit of `stable` against the belief readout and distribute its change
+    /// over the compartments in proportion to belief. Uncompartmentalised contacts are
+    /// edited exactly as before.
+    pub fn edit_stable(&mut self, belief: &[f64], edit: impl FnOnce(&mut Synapse)) {
+        if self.stable_branches.len() != belief.len() || belief.is_empty() {
+            edit(self);
+            return;
+        }
+        let before = self.stable_for_belief(belief);
+        self.stable = before;
+        edit(self);
+        let delta = self.stable - before;
+        if delta != 0.0 {
+            for (stable, weight) in self.stable_branches.iter_mut().zip(belief) {
+                *stable = pmax(0.0, *stable + delta * weight);
+            }
+        }
+        self.stable = self.stable_for_belief(belief);
+        self.refresh_weight();
+    }
+
     pub fn consolidate_branches(&mut self, belief: &[f64], gain: f64) {
         if self.stable_branches.len() != belief.len() || belief.is_empty() { return; }
         for (stable, weight) in self.stable_branches.iter_mut().zip(belief) {
@@ -366,6 +387,8 @@ pub struct LearnInput<'a> {
     pub spiked: &'a [bool],
     pub excitatory: &'a [bool],
     pub evidence: Option<&'a Evidence>,
+    /// Current regime belief (empty for single-branch brains).
+    pub belief: &'a [f64],
 }
 
 /// Recency of each relay's own feedforward sensory input (`SensoryEvidence`).
@@ -585,7 +608,7 @@ impl Node {
             Kind::Credit | Kind::Activity => self.learn_credit(input, fired, trace, modulation),
             Kind::Associative => self.learn_associative(input, fired, trace, modulation),
             Kind::Sequence => {
-                self.learn_sequence();
+                self.learn_sequence(input.belief);
                 Ok(())
             }
             Kind::Conjunction | Kind::Interneuron | Kind::Memory | Kind::InhibitoryMemory | Kind::MemoryGate | Kind::Conflict => Ok(()),
@@ -706,7 +729,7 @@ impl Node {
                         // The contact predicted activity that the target's own input did not supply.
                         let link = &mut self.links[index];
                         link.labile = pmax(0.0, link.labile - amount);
-                        link.stable = pmax(0.0, link.stable - amount);
+                        link.edit_stable(input.belief, |link| link.stable = pmax(0.0, link.stable - amount));
                         link.refresh_weight();
                     }
                 }
@@ -727,7 +750,7 @@ impl Node {
             for &target in &targets {
                 let link = self.link_mut(target).unwrap();
                 link.labile *= 3.0 / total;
-                link.stable *= 3.0 / total;
+                link.edit_stable(input.belief, |link| link.stable *= 3.0 / total);
                 link.refresh_weight();
                 self.mark_association_dirty(target);
             }
@@ -735,26 +758,38 @@ impl Node {
         Ok(())
     }
 
-    fn learn_sequence(&mut self) {
+    fn learn_sequence(&mut self, belief: &[f64]) {
         let total = psum(self.sequence_targets.iter().map(|&t| self.link(t).unwrap().weight));
         if total > 3.0 {
             let targets = self.sequence_targets.clone();
             for target in targets {
                 let link = self.link_mut(target).unwrap();
                 link.labile *= 3.0 / total;
-                link.stable *= 3.0 / total;
+                link.edit_stable(belief, |link| link.stable *= 3.0 / total);
                 link.refresh_weight();
             }
         }
     }
 
     /// `AssociativeRelay.consolidate_associations`.
-    pub fn consolidate_associations(&mut self) -> i64 {
+    pub fn consolidate_associations(&mut self, belief: &[f64]) -> i64 {
         let mut updates = 0;
         let dirty = std::mem::take(&mut self.association_dirty);
         for target in dirty {
             if let Some(link) = self.link_mut(target) {
-                if link.soft_capture.is_some() {
+                if link.stable_branches.len() == belief.len() && !belief.is_empty() {
+                    let before = link.stable_for_belief(belief);
+                    if link.soft_capture.is_some() {
+                        link.edit_stable(belief, |link| link.resolve_labile());
+                        updates += (link.stable > before) as i64;
+                        if (link.labile - link.stable).abs() > 1e-6 {
+                            self.association_dirty.push(target);
+                        }
+                    } else if link.labile > before {
+                        link.edit_stable(belief, |link| link.consolidate());
+                        updates += 1;
+                    }
+                } else if link.soft_capture.is_some() {
                     let before = link.stable;
                     link.resolve_labile();
                     updates += (link.stable > before) as i64;

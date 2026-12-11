@@ -276,24 +276,23 @@ impl RewardSystem {
         }
     }
 
-    /// Allocate probability to the least-believed alternative. Experience breaks ties;
-    /// frozen recall is restricted to experienced compartments.
+    /// Move probability off the dominant compartment. While learning, the least-used
+    /// alternative is chosen, so a new regime never re-enters an established one; frozen
+    /// recall returns to the most-experienced alternative. Lower belief breaks ties.
     pub fn shift_regime_on_surprise(&mut self, magnitude: f64, learning: bool) {
         if !self.has_multiple_branches() || !magnitude.is_finite() || magnitude <= 0.0 { return; }
         let active = self.dominant_branch();
         let dominant = self.regime_belief[active];
         if dominant <= 0.5 { return; }
-        let experienced: Vec<usize> = (0..self.branch_usage.len())
-            .filter(|&index| index != active && self.branch_usage[index] > 0.0).collect();
-        let candidates: Vec<usize> = if learning {
-            (0..self.regime_belief.len()).filter(|&index| index != active).collect()
+        let candidates = (0..self.regime_belief.len())
+            .filter(|&index| index != active && (learning || self.branch_usage[index] > 0.0));
+        let by_belief = |a: usize, b: usize| self.regime_belief[a].total_cmp(&self.regime_belief[b]).then_with(|| a.cmp(&b));
+        let alternative = if learning {
+            candidates.min_by(|&a, &b| self.branch_usage[a].total_cmp(&self.branch_usage[b]).then_with(|| by_belief(a, b)))
         } else {
-            experienced
+            candidates.min_by(|&a, &b| self.branch_usage[b].total_cmp(&self.branch_usage[a]).then_with(|| by_belief(a, b)))
         };
-        let Some(alternative) = candidates.into_iter().min_by(|&a, &b|
-            self.regime_belief[a].total_cmp(&self.regime_belief[b])
-                .then_with(|| (self.branch_usage[b] > 0.0).cmp(&(self.branch_usage[a] > 0.0)))
-                .then_with(|| a.cmp(&b))) else { return };
+        let Some(alternative) = alternative else { return };
         let moved = pmin(dominant, 0.45 * magnitude);
         if moved <= 0.0 { return; }
         self.regime_belief[active] -= moved;
@@ -1404,6 +1403,66 @@ mod tests {
         assert!(link.stable_branches[0] > 0.9 * stable && link.stable_branches[0] <= stable);
         assert_eq!(link.stable_branches[1..], [0.0, 0.0], "secondary branches start cold");
         assert_eq!(link.stable, link.stable_for_belief(&system.regime_belief));
+    }
+
+    #[test]
+    fn learning_shifts_to_the_least_used_branch_instead_of_re_entering_branch_zero() {
+        let mut system = RewardSystem::new(options(3, true));
+        system.branch_usage = vec![79_600.0, 900.0, 0.0];
+        system.regime_belief = vec![0.0, 1.0, 0.0];
+        system.shift_regime_on_surprise(1.0, true);
+        assert_eq!(system.regime_belief[0], 0.0, "Branch 0 is established, not an alternative");
+        assert!(system.regime_belief[2] > 0.0);
+        assert_eq!(system.branch_usage[0], 79_600.0);
+        assert!(system.branch_usage[2] > 0.0, "the unused branch is recruited");
+
+        // Once every alternative is used, the least-used one still wins over Branch 0.
+        system.branch_usage = vec![79_600.0, 900.0, 3_900.0];
+        system.regime_belief = vec![0.0, 1.0, 0.0];
+        system.shift_regime_on_surprise(1.0, true);
+        assert_eq!(system.regime_belief[0], 0.0);
+        assert!(system.regime_belief[2] > 0.0);
+    }
+
+    #[test]
+    fn frozen_recall_snaps_back_to_the_most_experienced_branch() {
+        let mut system = RewardSystem::new(options(3, true));
+        system.branch_usage = vec![79_600.0, 900.0, 0.0];
+        system.regime_belief = vec![0.0, 1.0, 0.0];
+        system.shift_regime_on_surprise(1.0, false);
+        assert!(system.regime_belief[0] > 0.0, "recall returns to the established regime");
+        assert_eq!(system.regime_belief[2], 0.0, "recall never wanders onto an empty branch");
+        assert_eq!(system.branch_usage, vec![79_600.0, 900.0, 0.0], "recall records no usage");
+    }
+
+    #[test]
+    fn scalar_edits_after_engagement_stay_in_the_believed_compartment() {
+        let (mut lattice, system) = circuit(3, true);
+        let belief = vec![0.0, 1.0, 0.0];
+        {
+            let link = link_mut(&mut lattice);
+            link.stable_branches = vec![0.55, 0.20, 0.0];
+            link.stable = link.stable_for_belief(&belief);
+            link.contradictions = crate::node::CONTRADICTIONS_REQUIRED - 1;
+        }
+        lattice.reward = Some(system);
+        lattice.reward.as_mut().unwrap().regime_belief = belief.clone();
+        lattice.contradict_contact(SOURCE, MOTOR, 0.5);
+        let link = contact(&lattice);
+        assert_eq!(link.stable_branches[0], 0.55, "Branch 0 is untouched by Blue's contradiction");
+        assert!(link.stable_branches[1] < 0.20);
+        assert_eq!(link.stable_branches[2], 0.0);
+        assert_eq!(link.stable, link.stable_for_belief(&belief));
+
+        let mut link = contact(&lattice).clone();
+        link.edit_stable(&belief, |link| link.stable += 0.1);
+        assert_eq!(link.stable_branches[0], 0.55);
+        assert_eq!(link.stable, link.stable_branches[1]);
+        let mut scalar = contact(&lattice).clone();
+        scalar.stable_branches.clear();
+        let before = scalar.stable;
+        scalar.edit_stable(&[], |link| link.stable += 0.1);
+        assert_eq!(scalar.stable, before + 0.1, "single-branch contacts edit the scalar directly");
     }
 
     fn surprise_or_reward(lattice: &mut Lattice, system: &mut RewardSystem, reward: f64) {

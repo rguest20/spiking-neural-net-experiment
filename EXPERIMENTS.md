@@ -8297,3 +8297,93 @@ Red training now stays 94–98% on Branch 0 by usage, against #75's 44k / 14k / 
 These are four-seed results.
 
 **Artifact:** [four-seed screen](results/exp77_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #78 — Non-Circular Branch Recruitment and Belief-Synced Scalar Writes
+
+**Base checkpoint.** Committed #77 as `a699f11` on `exp77-vol-dendritic-exact-branch0`, then branched `exp78-noncircular-dendritic-recruitment` from it.
+
+**Diagnosis from #77.** Blue training ended with its belief back on Branch 0 (seed 47: 0.97; seed 17: 0.72). There were two causes:
+- `shift_regime_on_surprise` chose its target by minimum `regime_belief`. Once belief had left Branch 0, Branch 0 had belief 0 and was picked again as the "least-believed alternative".
+- After engagement, scalar-only writers still edited `stable` behind the compartments: association consolidation, normalisation and evidence depression, sequence learning, credit contradictions and cue replay.
+
+**Mechanism** (always on for `dendritic_branches > 1`; there is no flag):
+1. **Target selection** in `RewardSystem::shift_regime_on_surprise`. Further ties go to the lower index.
+   - *Learning:* candidates are all `b != dominant`. Choose the minimum `branch_usage[b]`, then the lowest `regime_belief[b]`.
+   - *Frozen recall:* candidates are experienced branches only (`branch_usage[b] > 0`, `b != dominant`). Choose the **maximum** `branch_usage[b]`, then the lowest belief.
+2. **Belief-synced scalar writes.**
+   - New `Synapse::edit_stable(belief, edit)`. It is a pure pass-through for contacts without compartments, so single-branch brains and pre-engagement contacts are unaffected. For branched contacts it:
+     - reads `stable` as the belief-weighted readout;
+     - runs the scalar edit;
+     - distributes the delta into each compartment in proportion to the belief (clamped at 0);
+     - resyncs `stable` and `weight`.
+   - Routed through `edit_stable`: `Node::learn_associative` (evidence depression and normalisation, via a new `LearnInput::belief`), `Node::learn_sequence`, `Node::consolidate_associations`, the three credit contradictions (via a new `Lattice::contradict_contact`) and cue-replay stabilisation.
+   - `Lattice::regime_belief()` returns an empty belief for single-branch brains.
+
+**Verification.**
+- New Rust unit tests in `engine/src/neuromodulation/reward.rs`:
+  - `learning_shifts_to_the_least_used_branch_instead_of_re_entering_branch_zero`. With usage `[79.6k, 0.9k, 0]` and belief `[0, 1, 0]`, a learning error moves belief to Branch 2, never to Branch 0, and `branch_usage[0]` is untouched. With all three branches used (`[79.6k, 0.9k, 3.9k]`), the least-used alternative still wins.
+  - `frozen_recall_snaps_back_to_the_most_experienced_branch`. A frozen failure on Branch 1 moves belief to Branch 0 even though Branch 2 is empty, and records no usage.
+  - `scalar_edits_after_engagement_stay_in_the_believed_compartment`:
+    - a credit contradiction with belief `[0, 1, 0]` reduces only Branch 1, leaving Branch 0 at exactly 0.55;
+    - a scalar `edit_stable` edit writes only into Branch 1;
+    - without compartments, the edit is applied to the scalar directly.
+- Under the old selection rule (lowest belief, ties to used branches), the learning test's first case would select Branch 0.
+- The #77 Python test `test_dendritic_brain_matches_single_branch_until_its_first_regime_shift` still passes. Seed 17's five seasons of cued Foraging are bit-identical to `integrated_default`.
+- `cargo test` (146), the Python unittests (297), every `experiments.engine_regression` scenario (0 non-OK) and `git diff --check` pass.
+- The screen's `integrated_default` control reproduced #62 (`c4991a0`) exactly (geo mean 0.8649777429815745).
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | **0.9083** | 0.5750 | 0.9792 | **0.7324** | 56.00 / **113.75** | **0.864978** |
+| #77 `vol_dendritic_3` (reference) | **0.8511** | 0.9316 | 0.9000 | **0.6750** | 0.9792 | 0.6953 | 57.50 / 107.50 | 0.863835 |
+| #78 `vol_dendritic_3` | 0.8413 | **0.9487** | 0.8833 | 0.3833 | 0.9792 | 0.6953 | **57.75** / 113.00 | 0.834898 |
+
+Per seed, #78 `vol_dendritic_3`, with #77 in parentheses:
+
+| Seed | RaR / BaB / RaB (of 30) | Uncued Foraging | Cued Foraging | Signaling (of 128) | Doors changed (of 48) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 17 | 30 / 26 / 17 (30 / 30 / 18) | 45 (45) | 73 (46) | 76 (76) | 44 (44) |
+| 29 | 29 / 26 / 11 (30 / 24 / 20) | 56 (56) | 161 (171) | 96 (96) | 48 (48) |
+| 47 | 30 / 20 / 8 (30 / 21 / 17) | 61 (60) | 99 (95) | 95 (95) | 48 (48) |
+| 59 | 30 / 21 / 10 (29 / 22 / 26) | 69 (69) | 119 (118) | 89 (89) | 48 (48) |
+
+**`branch_usage` diagnostic (Dungeon, screen protocol).**
+
+| Seed | After Red: usage / belief | After Blue: usage / belief | Blue-after-Blue courtyard | Red-after-Blue by start (courtyard / hallway / garden) |
+| ---: | --- | --- | ---: | --- |
+| 47 | 78.7k / 3.7k / 2.4k; 0.00 / 0.08 / 0.92 | 78.7k / 18.1k / 43.7k; 0.00 / 1.00 / 0.00 | 0/10 | 8 / 0 / 0 |
+| 17 | 89.6k / 0.9k / 0.5k; 0.00 / 0.03 / 0.97 | 89.6k / 36.1k / 17.6k; 0.00 / 0.01 / 0.99 | 6/10 | 10 / 3 / 4 |
+
+The circular re-entry is gone. Branch 0's usage does not change at all during Blue training, and Blue ends on Branch 1 (seed 47) or Branch 2 (seed 17).
+
+The same rule has a side effect that was anticipated in the design. Late in Red training, Red's own errors still move belief off Branch 0. During learning, Branch 0 is now the most-used branch, so it can never be selected again. `persist_regime_belief` only reinforces the dominant branch, so Red finishes on a secondary branch (0.92 and 0.97 on Branch 2).
+
+That secondary branch holds Red's late refinements, but it has low usage, so it is the first target Blue recruits. On seed 17, Blue went on to train Branch 2 (0.5k → 17.6k usage); on seed 47 it used both secondary branches. Red-after-Blue recall can snap back to Branch 0 (the most-used branch), but Branch 0 lacks whatever Red consolidated after leaving it. Hallway and garden starts fail: 0 + 0 of 20 on seed 47, and 3 + 4 of 20 on seed 17.
+
+The following is a hypothesis consistent with these counts, not a measured attribution: Red-after-Blue fell from 0.675 to 0.383 because the non-circular rule protects *usage*, not *content*.
+
+**Gate decision.** The prespecified gate for the 12-seed confirmation needed all three conditions:
+- geo > 0.864978: **failed** (0.834898);
+- Dungeon acquisition ≥ 0.895: **failed** (0.8833);
+- Foraging ≥ 53.0 / 105.0: passed (57.75 / 113.00).
+
+The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Neural vs. external.**
+- Both changes are general bookkeeping in the plasticity and regime-belief mechanism. Target selection uses only the brain's own branch-usage counters and belief. Scalar writes follow the brain's own belief. No task identity, environment state or episode boundary is involved.
+- The asymmetric learning-versus-recall rule is a design choice that encodes a prior: new experience should go to fresh compartments, and recall should go to established ones. It is not learned.
+
+**What was learned.**
+- Syncing scalar writes into compartments helps the Foraging tasks. Cued Foraging rose from 107.50 to 113.00, and seed 17 went from 46 to 73 after its season-6 shift, still short of the control's 86. Sequential retention also improved (0.9487).
+- Stopping Blue from re-entering Branch 0 is not sufficient for retention, and is harmful as implemented. The selection rule is now monotone: a branch that becomes the most used is never re-entered during learning. So any departure from Branch 0 inside a stationary regime (Red) becomes permanent, and it fragments that regime across branches.
+- Branch usage is a poor proxy for "which branch belongs to which regime". Retention needs a recruitment signal that can tell *returning to a familiar regime* from *entering a new one* during learning. For example, it could compare how well each compartment's own contacts predict the current outcomes. A plain usage count cannot do this.
+
+**Limitations.**
+- These are four-seed results.
+- The branch diagnostic covers two seeds.
+- The Red-after-Blue explanation is inferred from usage and belief traces, not from per-contact attribution.
+- `edit_stable` distributes `delta × belief_b`. For non-one-hot beliefs the readout therefore changes by `delta × Σ belief_b²` rather than by exactly `delta`.
+
+**Artifact:** [four-seed screen](results/exp78_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.

@@ -105,8 +105,9 @@ impl Brain {
         }
         self.lattice.reset_activity();
         if self.associative {
+            let belief = self.lattice.regime_belief();
             for position in self.association_relays.clone() {
-                self.consolidations += self.lattice.nodes[position].consolidate_associations();
+                self.consolidations += self.lattice.nodes[position].consolidate_associations(&belief);
             }
             self.lattice.intrinsic_sleep();
         }

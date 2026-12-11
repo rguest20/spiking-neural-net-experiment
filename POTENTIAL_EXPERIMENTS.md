@@ -727,3 +727,20 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     learning after the first season-6 shift is still worse than the
     control (46 vs 86). See
     [#77 results](EXPERIMENTS.md#77--exact-branch-0-equivalence-via-lazy-dendritic-branch-allocation).
+
+78. **Non-circular branch recruitment and belief-synced scalar writes**
+    *(tested, not promoted).* During learning, regime shifts now target the
+    least-used branch; frozen recall targets the most-used experienced
+    branch. Scalar-only writers (association consolidation, normalisation,
+    sequence learning, credit contradiction, cue replay) now write into the
+    believed compartments. Blue no longer re-enters Branch 0, and cued
+    Foraging improved (113.0). However, Red also leaves Branch 0 late in
+    training and can never return, so Red finishes on a low-usage branch
+    that Blue then overwrites. Red-after-Blue fell to 0.383 and the four-seed
+    geo mean to 0.834898, so the gate failed. Follow-ups: (a) recruitment
+    driven by each compartment's own prediction error, letting learning
+    return to a familiar branch when its contacts predict outcomes well;
+    (b) keep the belief-synced writes but restore #77's selection rule, to
+    separate the two changes' effects; (c) slow belief departure from a
+    branch while its usage still dominates within the current regime. See
+    [#78 results](EXPERIMENTS.md#78--non-circular-branch-recruitment-and-belief-synced-scalar-writes).

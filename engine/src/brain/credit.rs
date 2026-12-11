@@ -237,7 +237,7 @@ impl Brain {
                 if self.value_plasticity && reward < 0.0 && link.stable > link.labile && modulation != 0.0 {
                     let contradiction = self.lattice.contradiction_factor(source, target, modulation);
                     if contradiction != 0.0 {
-                        self.lattice.nodes[source].link_mut(target).unwrap().contradict(0.04 * contradiction);
+                        self.lattice.contradict_contact(source, target, 0.04 * contradiction);
                         self.dirty_insert((source, target));
                         updated = true;
                     }
@@ -257,7 +257,7 @@ impl Brain {
                 let decay = if self.precision_aversive { 0.04 * precision[&source] } else { 0.04 };
                 let contradiction = self.lattice.contradiction_factor(source, target, modulation);
                 if contradiction != 0.0 {
-                    self.lattice.nodes[source].link_mut(target).unwrap().contradict(decay * contradiction);
+                    self.lattice.contradict_contact(source, target, decay * contradiction);
                 }
             } else if change > 0.0 {
                 let link = self.lattice.nodes[source].link_mut(target).unwrap();
@@ -284,7 +284,7 @@ impl Brain {
                     if adjusted < 0.0 && stable > labile {
                         let contradiction = self.lattice.contradiction_factor(source, other, factor);
                         if contradiction != 0.0 {
-                            self.lattice.nodes[source].link_mut(other).unwrap().contradict(0.04 * contradiction);
+                            self.lattice.contradict_contact(source, other, 0.04 * contradiction);
                         }
                     } else if adjusted > 0.0 {
                         let alternative = self.lattice.nodes[source].link_mut(other).unwrap();
@@ -525,9 +525,11 @@ impl Brain {
                 }
             }
             for (source, target) in stabilize {
+                let belief = self.lattice.regime_belief();
+                let stabilization = self.cue_replay_stabilization;
                 if let Some(link) = self.lattice.nodes[source].link_mut(target) {
-                    link.stable = (link.stable + self.cue_replay_stabilization * (LABILE_LIMIT - link.stable))
-                        .min(LABILE_LIMIT);
+                    link.edit_stable(&belief, |link| link.stable = (link.stable
+                        + stabilization * (LABILE_LIMIT - link.stable)).min(LABILE_LIMIT));
                     link.refresh_weight();
                 }
                 if let Some(prediction) = self.lattice.prediction.as_mut() {
