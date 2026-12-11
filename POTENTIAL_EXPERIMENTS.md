@@ -744,3 +744,22 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     separate the two changes' effects; (c) slow belief departure from a
     branch while its usage still dominates within the current regime. See
     [#78 results](EXPERIMENTS.md#78--non-circular-branch-recruitment-and-belief-synced-scalar-writes).
+
+79. **Content-driven dendritic branch selection** *(tested, not promoted).*
+    Each compartment's consolidated preference for the chosen motor, signed
+    by the outcome, decides where belief moves. Successes return belief to
+    the best-fitting experienced compartment; failures re-enter a
+    compartment that opposed the failed action, or recruit an unused one.
+    Red now stays on Branch 0 (at least 99.5% usage), but Blue's successes
+    on moves shared with Red pull Blue back onto Branch 0 (8–21 recoveries
+    during Blue), and Red-after-Blue reached only 0.475.
+    `content_dendritic_3` reached a geo mean of 0.865753 (above the control)
+    but missed the acquisition gate (0.8875 < 0.895). Follow-ups:
+    (a) discriminative fit: weight each contact by how strongly its
+    compartments *disagree* across branches, so moves shared by both regimes
+    carry no evidence; (b) accumulate compatibility over several decisions
+    (a slow trace) before recovering, rather than acting on a single
+    success; (c) allow success recovery only while the outcome stream is
+    calm (not volatile), so a new regime's early successes do not drag it
+    back. See
+    [#79 results](EXPERIMENTS.md#79--content-driven-dendritic-branch-selection).

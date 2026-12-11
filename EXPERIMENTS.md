@@ -8387,3 +8387,102 @@ The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing w
 - `edit_stable` distributes `delta × belief_b`. For non-one-hot beliefs the readout therefore changes by `delta × Σ belief_b²` rather than by exactly `delta`.
 
 **Artifact:** [four-seed screen](results/exp78_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #79 — Content-Driven Dendritic Branch Selection
+
+**Base checkpoint.** Committed #78 as `3b59a80` on `exp78-noncircular-dendritic-recruitment`, keeping its belief-synced `Synapse::edit_stable` writes. Then branched `exp79-content-driven-dendritic` from it.
+
+**Motivation from #78.** In #78, learning-time shifts went to the least-used branch, which made switching monotone. A stray error during Red moved belief off Branch 0, Branch 0 could never be re-entered, and Red's late refinements were stranded on a secondary branch that Blue then overwrote. A selector should instead compare each compartment's *synaptic content* with the outcome of the current decision.
+
+**Mechanism** (always on for `dendritic_branches > 1`; there is no flag):
+- **Decision record.** On every `motor_step`, in both learning and frozen recall, a multi-branch brain stores its own latest decision in `RewardSystem::decision`: the chosen motor, the readout sources that drove it (`last_decision_sources`) and the menu it chose from. This is the brain's own internal state, not environment information.
+- **Compatibility** (`RewardSystem::branch_compatibility`). For each compartment `b`:
+  - `pref_b` is the mean consolidated strength from the decision sources onto the chosen motor, minus their mean onto the menu's other motors.
+  - Only plastic reward contacts count. Inhibitory interneuron contacts count negatively, because they argue against their motor.
+  - Contacts not yet split hold their history in Branch 0.
+  - `compatibility[b] = valence × pref_b`, and unrecruited compartments (`branch_usage == 0`) are neutral (0).
+- **Success recovery** (learning only, after branch engagement):
+  - Trigger: a feedback with `reward > 0.1` or prediction error `> 0.25`, or a TD bootstrap with `td_error > 0.25`.
+  - If an experienced compartment beats the dominant one by at least `0.02`, belief moves `0.45 × magnitude` towards it, and the readouts are resynced.
+  - Each such move is counted in `regime_recoveries`.
+- **Failure selection** in `shift_regime_on_surprise`. It is still behind the #73/#75 competence, active-contact and volatility guard during learning, and ungated in frozen recall. The candidates are `b != dominant`; recall uses experienced compartments only. The rule:
+  1. If any experienced compartment has compatibility `> 0.02`, re-enter the best one; its content already opposed the failed action.
+  2. Otherwise, while learning, recruit the lowest-index unused compartment.
+  3. Otherwise, take the highest compatibility. Ties go to the least-used compartment in learning and the most-used in recall, then to the lowest belief.
+
+  With no decision recorded, content is silent and this reduces to #78's usage rule.
+- Diagnostics: `regime_recoveries` is exposed with `regime_belief` and `branch_usage` in the reward diagnostics.
+- Presets:
+  - `content_dendritic_2` and `content_dendritic_3` use the same configuration as #75's `vol_dendritic_2/3`. On this branch the mechanism replaces the old selection, so `vol_dendritic_*` also behaves this way.
+  - Both presets were added to the tournament and to the Cognitive Suite candidate lists.
+
+**Verification.**
+- New Rust tests in `engine/src/neuromodulation/reward.rs`:
+  - `a_rewarded_decision_returns_belief_to_the_compartment_that_predicted_it`. Branch 0 has learned `cue → MOTOR`. Sustained errors move belief onto Branch 1, and a single rewarded `cue → MOTOR` returns it to Branch 0. A further success that the dominant compartment already predicts does not move belief.
+  - `a_failed_action_recruits_a_cold_branch_then_re_enters_the_branch_that_opposed_it`. When `MOTOR` fails, Branch 0's compatibility is negative and the unused branches are neutral, so Branch 1 is recruited. Later, Branch 1 has learned `cue → OTHER_MOTOR` and `OTHER_MOTOR` fails. Branch 0 (`compatibility > 0`) is then re-entered in both learning and recall, even though Branch 2 is unused. Without a decision record, the usage fallback still recruits Branch 2.
+- Mutation checks: disabling success recovery failed the first test, and disabling content matching on failure failed the second.
+- `cargo test` (148), the Python unittests (297), every `experiments.engine_regression` scenario (0 non-OK) and `git diff --check` pass.
+- The seed-17 five-season cued-Foraging equivalence test (`test_dendritic_brain_matches_single_branch_until_its_first_regime_shift`) still passes. Success recovery is inert before engagement, and failure selection before engagement picks the same branch as before.
+- The screen's `integrated_default` control reproduced #62 (`c4991a0`) exactly (geo mean 0.8649777429815745).
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | **0.9385** | **0.9083** | **0.5750** | 0.9792 | **0.7324** | 56.00 / **113.75** | 0.864978 |
+| #77 `vol_dendritic_3` (reference) | 0.8511 | 0.9316 | 0.9000 | 0.6750 | 0.9792 | 0.6953 | 57.50 / 107.50 | 0.863835 |
+| #78 `vol_dendritic_3` (reference) | 0.8413 | 0.9487 | 0.8833 | 0.3833 | 0.9792 | 0.6953 | 57.75 / 113.00 | 0.834898 |
+| #79 `content_dendritic_2` | 0.8208 | 0.9253 | 0.8958 | 0.4500 | 0.9792 | 0.7109 | **57.75** / 110.75 | 0.844689 |
+| #79 `content_dendritic_3` | **0.8677** | 0.9321 | 0.8875 | 0.4750 | 0.9792 | 0.7109 | **57.75** / 112.00 | **0.865753** |
+
+Bold marks the best value among the control and the two #79 candidates; the #77 and #78 rows are references only.
+
+Per seed (#79):
+
+| Seed | `content_dendritic_3` RaR / BaB / RaB (of 30) | `content_dendritic_2` RaR / BaB / RaB | Cued Foraging (d3 / d2) | Signaling (d3 / d2, of 128) |
+| ---: | --- | --- | ---: | ---: |
+| 17 | 30 / 30 / 10 | 30 / 30 / 10 | 69 / 74 | 76 / 76 |
+| 29 | 30 / 20 / 18 | 30 / 23 / 17 | 163 / 158 | 96 / 96 |
+| 47 | 30 / 20 / 8 | 30 / 20 / 9 | 97 / 95 | 95 / 95 |
+| 59 | 30 / 23 / 21 | 30 / 22 / 18 | 119 / 116 | 97 / 97 |
+
+Uncued Foraging is 45 / 56 / 61 / 69 for both candidates, and Doors is 44 / 48 / 48 / 48.
+
+**`branch_usage` diagnostic (Dungeon, screen protocol).**
+
+| Candidate, seed | After Red: usage; belief; recoveries | After Blue: usage; belief; recoveries | BaB courtyard | RaB by start (courtyard / hallway / garden) |
+| --- | --- | --- | ---: | --- |
+| d3, 47 | 84.4k / 0.13k / 0.06k; 1.00 / 0.00 / 0.00; 10 | 113.0k / 1.2k / 24.2k; 0.00 / 0.00 / 1.00; 31 | 0/10 | 7 / 1 / 0 |
+| d3, 17 | 91.1k / 0.03k / 0.02k; 0.98 / 0.00 / 0.01; 2 | 112.8k / 9.3k / 13.1k; 0.17 / 0.83 / 0.00; 18 | 10/10 | 10 / 0 / 0 |
+| d2, 47 | 84.4k / 0.36k; 0.00 / 1.00; 10 | 100.9k / 37.6k; 1.00 / 0.00; 18 | 0/10 | 9 / 0 / 0 |
+| d2, 17 | 91.1k / 0.05k; 1.00 / 0.00; 2 | 123.8k / 14.0k; 0.18 / 0.82; 11 | 10/10 | 10 / 0 / 0 |
+
+- **Red stays on Branch 0.** Red training is now at least 99.5% on Branch 0 by usage, against #78's 78.7k / 3.7k / 2.4k on seed 47. Stray Red errors are undone by 2–10 success recoveries, and three of the four runs end Red with belief on Branch 0. In the exception (d2, seed 47) a late error left belief on Branch 1 at the end of the phase, but Branch 1 holds only 0.36k usage.
+- **Blue is drawn back onto Branch 0.**
+  - During Blue training, Branch 0's usage grows by 16–33k, and 8–21 further recoveries fire.
+  - The two compartments can only be told apart through the decision sources of a single decision. Many Blue successes are moves that Red's route shares, and Branch 0 holds far more consolidated strength for those moves than Blue's cold branch does. So the content signal favours Branch 0 for most Blue successes, and Blue partly writes into Red's compartment again.
+  - On seed 17, Blue's courtyard succeeds (10/10). Red-after-Blue's hallway and garden starts almost entirely fail: 1 of 80 across the four diagnostic runs.
+  - This is an interpretation of the usage and recovery counts, not a per-contact attribution.
+
+**Gate decision.** The confirmation gate required all three conditions:
+- `content_dendritic_3`: passed geo (0.865753 > 0.864978) and Foraging (57.75 / 112.00 ≥ 53.0 / 105.0), but **failed** Dungeon acquisition (0.8875 < 0.895).
+- `content_dendritic_2`: passed acquisition (0.8958) and Foraging, but **failed** geo (0.844689).
+
+Neither candidate qualified. The 12-seed confirmation and 12-seed Cognitive Suite were not run, and nothing was promoted.
+
+**Neural vs. external.**
+- Compatibility is computed from the brain's own consolidated compartment strengths on the contacts that drove its own decision, signed by the outcome it received. Belief moves only through the existing regime-belief mechanism.
+- No task identity, hidden rule, environment state or episode boundary is used.
+- The comparison is a readout over a handful of contacts (local to the decision's presynaptic cells), computed in the reward system rather than by spiking dendrites. It is a general rule for allocating plasticity, not a Dungeon-specific heuristic, and it encodes no solution.
+- The `0.02` margin and `0.45` step size are hand-set.
+
+**What was learned.**
+- Content matching fixes the problem #78 exposed: a stationary regime is no longer fragmented across branches.
+- Content matching on the *shared* parts of two regimes pulls the new regime back into the old compartment. Single-decision preferences cannot tell "this branch agrees because it is the right regime" from "this branch agrees because both regimes share this move".
+- `content_dendritic_3` produced the highest four-seed geo mean so far on this line (0.865753), driven by sequential speed (0.8677) and Foraging (57.75 uncued). Red-after-Blue (0.475) is below the control, and acquisition missed its gate.
+
+**Limitations.**
+- These are four-seed results; the branch diagnostic covers two seeds.
+- `vol_dendritic_*` presets on this branch now run the #79 selector, so #75, #77 and #78 numbers are not reproducible here without checking out their commits.
+
+**Artifact:** [four-seed screen](results/exp79_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because neither candidate passed the prespecified gate.

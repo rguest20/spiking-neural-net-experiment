@@ -378,6 +378,7 @@ pub fn reward_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Option<Boun
     if r.has_multiple_branches() {
         d.set_item("regime_belief", &r.regime_belief)?;
         d.set_item("branch_usage", &r.branch_usage)?;
+        d.set_item("regime_recoveries", r.regime_recoveries)?;
     }
     let frustration = PyDict::new(py);
     for (&e, &(v, t)) in &r.frustration {

@@ -337,6 +337,9 @@ impl Brain {
             let motor = if learn { action.map(|index| motors[index]) } else { None };
             self.lattice.prediction.as_mut().unwrap().record_decision(motor);
         }
+        if let Some(reward) = self.lattice.reward.as_mut().filter(|reward| reward.has_multiple_branches()) {
+            reward.decision = action.map(|index| (motors[index], self.last_decision_sources.clone(), motors.clone()));
+        }
         if self.failed_action_enabled() {
             self.last_chosen_motor = action.map(|index| motors[index]);
             self.last_outcome_motor = self.last_chosen_motor;

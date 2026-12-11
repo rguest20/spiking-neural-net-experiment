@@ -23,7 +23,8 @@ from brain.options import load_config
 
 SEEDS = (17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97, 101)
 CANDIDATES = ("integrated_default", "vte_referee", "no_vte_ablation", "vte_depth_2", "dendritic_2", "dendritic_3", "comp_dendritic_2", "comp_dendritic_3",
-              "dendritic_2_fixed", "dendritic_3_fixed", "vol_dendritic_2", "vol_dendritic_3")
+              "dendritic_2_fixed", "dendritic_3_fixed", "vol_dendritic_2", "vol_dendritic_3",
+              "content_dendritic_2", "content_dendritic_3")
 RISK_ACTIONS = ("steady", "volatile")
 CHAIN_ACTIONS = ("action0", "action1")
 GRID_ACTIONS = ("north", "south", "east", "west")
@@ -55,7 +56,7 @@ def preset_options(candidate: str) -> dict:
         options = load_config("integrated_default")
         options["dendritic_branches"] = int(candidate[-1])
         options["dendritic_competence_threshold"] = 0.20
-    elif candidate in ("vol_dendritic_2", "vol_dendritic_3"):
+    elif candidate in ("vol_dendritic_2", "vol_dendritic_3", "content_dendritic_2", "content_dendritic_3"):
         options = load_config("integrated_default")
         options["dendritic_branches"] = int(candidate[-1])
         options["dendritic_competence_threshold"] = 0.20

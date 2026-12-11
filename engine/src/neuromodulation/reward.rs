@@ -14,6 +14,8 @@ const SYNAPTIC_SURPRISE_THRESHOLD: f64 = 0.5;
 const SYNAPTIC_LTP_GAIN: f64 = 1.1;
 const SYNAPTIC_RELEASE_INERTIA: f64 = 0.1;
 const CONSOLIDATION_CONTEXT_SIMILARITY: f64 = 0.85;
+/// Compatibility advantage a compartment needs before content moves belief onto it.
+const BRANCH_FIT_MARGIN: f64 = 0.02;
 /// Belief-weighted stable strength an active motor contact needs before a learning-time regime switch.
 const ACTIVE_CONTACT_MASTERY: f64 = 0.20;
 /// Matches the surprise level at which uncertainty pauses stable writes.
@@ -78,6 +80,11 @@ pub struct RewardSystem {
     /// Set by the first actual regime shift. Until then every contact stays on the exact
     /// scalar stable trace, so a multi-branch brain on branch 0 matches a single-branch one.
     pub branches_engaged: bool,
+    /// The brain's latest decision: chosen motor, its readout sources and the menu it chose from.
+    /// Recorded only for multi-branch brains, in learning and frozen recall alike.
+    pub decision: Option<(Id, Vec<Id>, Vec<Id>)>,
+    /// Successes that returned belief to a better-fitting experienced compartment.
+    pub regime_recoveries: u64,
     pub dendritic_competence_threshold: f64,
     pub dendritic_require_volatility: bool,
     pub synaptic_inertia: f64,
@@ -159,6 +166,8 @@ impl RewardSystem {
             regime_belief: vec![0.0; options.dendritic_branches.max(1)],
             branch_usage: vec![0.0; options.dendritic_branches.max(1)],
             branches_engaged: false,
+            decision: None,
+            regime_recoveries: 0,
             dendritic_competence_threshold: options.dendritic_competence_threshold,
             dendritic_require_volatility: options.dendritic_require_volatility,
             synaptic_inertia: options.synaptic_inertia,
@@ -276,30 +285,102 @@ impl RewardSystem {
         }
     }
 
-    /// Move probability off the dominant compartment. While learning, the least-used
-    /// alternative is chosen, so a new regime never re-enters an established one; frozen
-    /// recall returns to the most-experienced alternative. Lower belief breaks ties.
-    pub fn shift_regime_on_surprise(&mut self, magnitude: f64, learning: bool) {
+    /// Consolidated strength of `link` in compartment `branch`; contacts not yet split hold
+    /// their whole history in Branch 0.
+    fn branch_stable(link: &Synapse, branch: usize, count: usize) -> f64 {
+        if link.stable_branches.len() == count { link.stable_branches[branch] }
+        else if branch == 0 { link.stable } else { 0.0 }
+    }
+
+    /// How well each compartment's own synaptic content agrees with the outcome of the
+    /// latest decision. A compartment's preference for the chosen motor is its mean
+    /// consolidated strength from the decision sources onto that motor, centred on their
+    /// mean onto the menu's other motors; compatibility is that preference signed by the
+    /// outcome's valence. Unrecruited compartments are neutral.
+    pub fn branch_compatibility(&self, lattice: &Lattice, valence: f64) -> Vec<f64> {
+        let count = self.regime_belief.len();
+        let mut fit = vec![0.0; count];
+        let Some((motor, sources, menu)) = &self.decision else { return fit };
+        let mut chosen = vec![0.0; count];
+        let mut others = vec![0.0; count];
+        let (mut chosen_n, mut others_n) = (0usize, 0usize);
+        for &source in sources {
+            if !lattice.alive(source) { continue; }
+            for &target in menu {
+                let Some(index) = self.eligible(lattice, source, target) else { continue };
+                let link = &lattice.nodes[source].links[index];
+                // Inhibitory contacts argue against their motor.
+                let sign = if link.kind == SynKind::Inhibitory { -1.0 } else { 1.0 };
+                let (sums, n) = if target == *motor { (&mut chosen, &mut chosen_n) } else { (&mut others, &mut others_n) };
+                *n += 1;
+                for (branch, sum) in sums.iter_mut().enumerate() {
+                    *sum += sign * Self::branch_stable(link, branch, count);
+                }
+            }
+        }
+        if chosen_n == 0 { return fit; }
+        for branch in 0..count {
+            if self.branch_usage[branch] == 0.0 { continue; }
+            let alternative = if others_n == 0 { 0.0 } else { others[branch] / others_n as f64 };
+            fit[branch] = valence * (chosen[branch] / chosen_n as f64 - alternative);
+        }
+        fit
+    }
+
+    /// Move probability off the dominant compartment after a contradicted decision. An
+    /// experienced compartment whose content already opposes the failed action is
+    /// re-entered; otherwise learning recruits an unused compartment, and frozen recall
+    /// (restricted to experienced compartments) takes the best fit, then the most used.
+    pub fn shift_regime_on_surprise(&mut self, lattice: &Lattice, magnitude: f64, learning: bool) {
         if !self.has_multiple_branches() || !magnitude.is_finite() || magnitude <= 0.0 { return; }
         let active = self.dominant_branch();
         let dominant = self.regime_belief[active];
         if dominant <= 0.5 { return; }
-        let candidates = (0..self.regime_belief.len())
-            .filter(|&index| index != active && (learning || self.branch_usage[index] > 0.0));
+        let fit = self.branch_compatibility(lattice, -1.0);
+        let candidates: Vec<usize> = (0..self.regime_belief.len())
+            .filter(|&index| index != active && (learning || self.branch_usage[index] > 0.0)).collect();
         let by_belief = |a: usize, b: usize| self.regime_belief[a].total_cmp(&self.regime_belief[b]).then_with(|| a.cmp(&b));
-        let alternative = if learning {
-            candidates.min_by(|&a, &b| self.branch_usage[a].total_cmp(&self.branch_usage[b]).then_with(|| by_belief(a, b)))
-        } else {
-            candidates.min_by(|&a, &b| self.branch_usage[b].total_cmp(&self.branch_usage[a]).then_with(|| by_belief(a, b)))
-        };
+        let matching = candidates.iter().copied()
+            .filter(|&index| self.branch_usage[index] > 0.0 && fit[index] > BRANCH_FIT_MARGIN)
+            .max_by(|&a, &b| fit[a].total_cmp(&fit[b]).then_with(|| by_belief(b, a)));
+        let unused = || candidates.iter().copied().filter(|&index| self.branch_usage[index] == 0.0).min();
+        let alternative = matching.or_else(|| if learning { unused() } else { None }).or_else(|| {
+            candidates.iter().copied().min_by(|&a, &b| fit[b].total_cmp(&fit[a]).then_with(|| if learning {
+                self.branch_usage[a].total_cmp(&self.branch_usage[b])
+            } else {
+                self.branch_usage[b].total_cmp(&self.branch_usage[a])
+            }).then_with(|| by_belief(a, b)))
+        });
         let Some(alternative) = alternative else { return };
-        let moved = pmin(dominant, 0.45 * magnitude);
+        self.move_belief(active, alternative, magnitude, learning);
+    }
+
+    fn move_belief(&mut self, from: usize, to: usize, magnitude: f64, learning: bool) {
+        let moved = pmin(self.regime_belief[from], 0.45 * magnitude);
         if moved <= 0.0 { return; }
-        self.regime_belief[active] -= moved;
-        self.regime_belief[alternative] += moved;
-        if learning && self.branch_usage[alternative] == 0.0 {
+        self.regime_belief[from] -= moved;
+        self.regime_belief[to] += moved;
+        if learning && self.branch_usage[to] == 0.0 {
             // Recruitment records experience without granting a usage count during recall.
-            self.branch_usage[alternative] = moved;
+            self.branch_usage[to] = moved;
+        }
+    }
+
+    /// A rewarded decision pulls belief back to the experienced compartment whose content
+    /// best predicted it, so a stray error inside a stationary regime is undone.
+    fn recover_regime_on_success(&mut self, lattice: &mut Lattice, magnitude: f64) {
+        if !self.branches_engaged || !magnitude.is_finite() || magnitude <= 0.0 { return; }
+        let fit = self.branch_compatibility(lattice, 1.0);
+        let active = self.dominant_branch();
+        let best = (0..fit.len()).filter(|&index| index != active && self.branch_usage[index] > 0.0)
+            .max_by(|&a, &b| fit[a].total_cmp(&fit[b]).then_with(|| b.cmp(&a)));
+        let Some(best) = best else { return };
+        if fit[best] < fit[active] + BRANCH_FIT_MARGIN { return; }
+        let before = self.regime_belief.clone();
+        self.move_belief(active, best, pmin(1.0, magnitude), true);
+        if self.regime_belief != before {
+            self.regime_recoveries += 1;
+            self.sync_branch_readouts(lattice);
         }
     }
 
@@ -341,7 +422,7 @@ impl RewardSystem {
     fn shift_regime_if_allowed(&mut self, lattice: &mut Lattice, magnitude: f64, learning: bool) {
         if !self.has_multiple_branches() || !self.regime_switch_allowed(lattice, learning) { return; }
         let before = self.regime_belief.clone();
-        self.shift_regime_on_surprise(magnitude, learning);
+        self.shift_regime_on_surprise(lattice, magnitude, learning);
         if self.regime_belief != before {
             self.engage_branches(lattice);
             self.sync_branch_readouts(lattice);
@@ -1040,6 +1121,9 @@ impl RewardSystem {
             let outcome = std::mem::take(&mut self.td_pending);
             self.last_td_error = intrinsic + actor_intrinsic + outcome + target - previous;
             self.last_compared = true;
+            if self.last_td_error > 0.25 {
+                self.recover_regime_on_success(lattice, self.last_td_error);
+            }
             if self.uncertainty_pause && !self.event_uncertainty {
                 self.observe_prediction_error(self.last_td_error);
                 self.update_pause();
@@ -1105,6 +1189,8 @@ impl RewardSystem {
         self.last_prediction_error = total - expected;
         if self.last_prediction_error < -0.35 {
             self.shift_regime_if_allowed(lattice, -self.last_prediction_error, self.learning);
+        } else if self.learning && (total > 0.1 || self.last_prediction_error > 0.25) {
+            self.recover_regime_on_success(lattice, pmax(total, self.last_prediction_error));
         }
         if !self.learning {
             return Ok(0);
@@ -1410,7 +1496,7 @@ mod tests {
         let mut system = RewardSystem::new(options(3, true));
         system.branch_usage = vec![79_600.0, 900.0, 0.0];
         system.regime_belief = vec![0.0, 1.0, 0.0];
-        system.shift_regime_on_surprise(1.0, true);
+        system.shift_regime_on_surprise(&Lattice::new(ContextMode::parse("off").unwrap(), false), 1.0, true);
         assert_eq!(system.regime_belief[0], 0.0, "Branch 0 is established, not an alternative");
         assert!(system.regime_belief[2] > 0.0);
         assert_eq!(system.branch_usage[0], 79_600.0);
@@ -1419,7 +1505,7 @@ mod tests {
         // Once every alternative is used, the least-used one still wins over Branch 0.
         system.branch_usage = vec![79_600.0, 900.0, 3_900.0];
         system.regime_belief = vec![0.0, 1.0, 0.0];
-        system.shift_regime_on_surprise(1.0, true);
+        system.shift_regime_on_surprise(&Lattice::new(ContextMode::parse("off").unwrap(), false), 1.0, true);
         assert_eq!(system.regime_belief[0], 0.0);
         assert!(system.regime_belief[2] > 0.0);
     }
@@ -1429,7 +1515,7 @@ mod tests {
         let mut system = RewardSystem::new(options(3, true));
         system.branch_usage = vec![79_600.0, 900.0, 0.0];
         system.regime_belief = vec![0.0, 1.0, 0.0];
-        system.shift_regime_on_surprise(1.0, false);
+        system.shift_regime_on_surprise(&Lattice::new(ContextMode::parse("off").unwrap(), false), 1.0, false);
         assert!(system.regime_belief[0] > 0.0, "recall returns to the established regime");
         assert_eq!(system.regime_belief[2], 0.0, "recall never wanders onto an empty branch");
         assert_eq!(system.branch_usage, vec![79_600.0, 900.0, 0.0], "recall records no usage");
@@ -1463,6 +1549,86 @@ mod tests {
         let before = scalar.stable;
         scalar.edit_stable(&[], |link| link.stable += 0.1);
         assert_eq!(scalar.stable, before + 0.1, "single-branch contacts edit the scalar directly");
+    }
+
+    /// Give both motor contacts of the decision source explicit compartments and record
+    /// the decision `cue -> chosen` from the menu `[MOTOR, OTHER_MOTOR]`.
+    fn compartments(lattice: &mut Lattice, system: &mut RewardSystem, motor: &[f64], other: &[f64], chosen: Id) {
+        for (target, branches) in [(MOTOR, motor), (OTHER_MOTOR, other)] {
+            let link = lattice.nodes[SOURCE].link_mut(target).unwrap();
+            link.stable_branches = branches.to_vec();
+            link.stable = link.stable_for_belief(&system.regime_belief);
+            link.refresh_weight();
+        }
+        system.branches_engaged = true;
+        system.decision = Some((chosen, vec![SOURCE], vec![MOTOR, OTHER_MOTOR]));
+    }
+
+    #[test]
+    fn a_rewarded_decision_returns_belief_to_the_compartment_that_predicted_it() {
+        let (mut lattice, mut system) = circuit(2, true);
+        compartments(&mut lattice, &mut system, &[0.50, 0.0], &[0.05, 0.0], MOTOR);
+        // A sustained run of errors on the learned action moves a stationary regime off Branch 0.
+        system.surprise_fast = 1.0;
+        system.surprise_slow = 0.0;
+        let mut errors = 0;
+        while system.regime_belief[1] <= 0.5 {
+            surprise(&mut lattice, &mut system);
+            errors += 1;
+            assert!(errors < 10);
+        }
+        assert!(system.branch_usage[1] > 0.0);
+        let fit = system.branch_compatibility(&lattice, 1.0);
+        assert!(fit[0] > fit[1] + BRANCH_FIT_MARGIN, "{fit:?}");
+
+        system.prediction = [0.0, 0.0];
+        let tick = lattice.context_clock;
+        system.feedback(&mut lattice, 1.0, tick, true).unwrap();
+        assert!(system.regime_belief[0] > system.regime_belief[1], "{:?}", system.regime_belief);
+        assert_eq!(system.regime_recoveries, 1);
+        assert_eq!(contact(&lattice).stable, contact(&lattice).stable_for_belief(&system.regime_belief));
+
+        // A success that the current compartment already predicts best leaves belief alone.
+        let settled = system.regime_belief.clone();
+        system.prediction = [0.0, 0.0];
+        system.feedback(&mut lattice, 1.0, tick, true).unwrap();
+        assert_eq!(system.regime_recoveries, 1);
+        assert!(system.regime_belief[0] >= settled[0]);
+    }
+
+    #[test]
+    fn a_failed_action_recruits_a_cold_branch_then_re_enters_the_branch_that_opposed_it() {
+        let empty = Lattice::new(ContextMode::parse("off").unwrap(), false);
+        let (mut lattice, mut system) = circuit(3, true);
+        // Regime A: Branch 0 learned cue -> MOTOR; now MOTOR fails.
+        compartments(&mut lattice, &mut system, &[0.50, 0.0, 0.0], &[0.05, 0.0, 0.0], MOTOR);
+        let fit = system.branch_compatibility(&lattice, -1.0);
+        assert!(fit[0] < 0.0);
+        assert_eq!(fit[1..], [0.0, 0.0], "unused compartments are neutral");
+        system.shift_regime_on_surprise(&lattice, 1.0, true);
+        assert!(system.regime_belief[1] > 0.0 && system.regime_belief[2] == 0.0, "{:?}", system.regime_belief);
+        assert!(system.branch_usage[1] > 0.0);
+
+        // Regime B: Branch 1 has since learned cue -> OTHER_MOTOR; now OTHER_MOTOR fails.
+        system.regime_belief = vec![0.0, 1.0, 0.0];
+        system.branch_usage = vec![100.0, 50.0, 0.0];
+        compartments(&mut lattice, &mut system, &[0.50, 0.05, 0.0], &[0.05, 0.50, 0.0], OTHER_MOTOR);
+        let fit = system.branch_compatibility(&lattice, -1.0);
+        assert!(fit[0] > BRANCH_FIT_MARGIN && fit[1] < 0.0, "{fit:?}");
+        let mut learning = system.clone();
+        learning.shift_regime_on_surprise(&lattice, 1.0, true);
+        assert!(learning.regime_belief[0] > 0.0, "learning re-enters the opposing branch");
+        assert_eq!(learning.regime_belief[2], 0.0, "no cold branch while an experienced one fits");
+        assert_eq!(learning.branch_usage[2], 0.0);
+        let mut recall = system.clone();
+        recall.shift_regime_on_surprise(&lattice, 1.0, false);
+        assert!(recall.regime_belief[0] > 0.0 && recall.regime_belief[2] == 0.0);
+
+        // Without a recorded decision, content is silent and the usage fallback applies.
+        let mut silent = system.clone();
+        silent.decision = None;
+        silent.shift_regime_on_surprise(&empty, 1.0, true);
+        assert!(silent.regime_belief[2] > 0.0, "learning recruits the unused branch");
     }
 
     fn surprise_or_reward(lattice: &mut Lattice, system: &mut RewardSystem, reward: f64) {
