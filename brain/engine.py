@@ -48,6 +48,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     failed_action_brake=None, failed_action_decay=None, failed_action_clear_on_reward=_UNSET,
                     ignore_terminal_flag=False,
                     endogenous_omission_threshold=0.0,
+                    endogenous_peak_drop_threshold=0.0,
+                    endogenous_consecutive_omissions=0,
                     failure_jitter_gain=None,
                     vte_lookahead=_UNSET, spiking_vte=False, vte_max_depth=_UNSET, vte_value_gain=_UNSET, vte_change_gain=_UNSET,
                     forward_model_rate=0.15, vte_habit_attenuation=_UNSET, tonic_motor_drive=False,
@@ -139,6 +141,12 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("ignore_terminal_flag must be a boolean")
     if not _real(endogenous_omission_threshold) or endogenous_omission_threshold < 0.0:
         raise ValueError("endogenous_omission_threshold must be finite and nonnegative")
+    if not _real(endogenous_peak_drop_threshold) or endogenous_peak_drop_threshold < 0.0:
+        raise ValueError("endogenous_peak_drop_threshold must be finite and nonnegative")
+    if (isinstance(endogenous_consecutive_omissions, bool)
+            or not isinstance(endogenous_consecutive_omissions, int)
+            or not 0 <= endogenous_consecutive_omissions <= 2**32 - 1):
+        raise ValueError("endogenous_consecutive_omissions must be an unsigned 32-bit integer")
     if vte_lookahead is _UNSET:
         vte_lookahead = vte_referee_default
     if vte_max_depth is _UNSET:
@@ -342,6 +350,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "failed_action_clear_on_reward": failed_action_clear_on_reward,
         "ignore_terminal_flag": ignore_terminal_flag,
         "endogenous_omission_threshold": float(endogenous_omission_threshold),
+        "endogenous_peak_drop_threshold": float(endogenous_peak_drop_threshold),
+        "endogenous_consecutive_omissions": endogenous_consecutive_omissions,
         "failure_jitter_gain": float(failure_jitter_gain),
         "vte_lookahead": vte_lookahead, "spiking_vte": spiking_vte,
         "vte_value_gain": float(vte_value_gain),

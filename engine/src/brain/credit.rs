@@ -6,6 +6,8 @@ impl Brain {
     /// Close an internally detected event without relying on an environment flag.
     pub(super) fn close_endogenous_boundary(&mut self) {
         self.endogenous_boundaries += 1;
+        self.endogenous_event_peak_value = 0.0;
+        self.endogenous_consecutive_omission_streak = 0;
         if let Some(mut system) = self.lattice.reward.take() {
             system.close_chain();
             system.clear_failure_brakes(&mut self.lattice);
@@ -332,14 +334,37 @@ impl Brain {
         } else {
             None
         };
+        if self.endogenous_peak_drop_threshold > 0.0 {
+            if let Some(value) = pre_feedback_value {
+                self.endogenous_event_peak_value = self.endogenous_event_peak_value.max(value);
+            }
+        }
         let omission_boundary = self.ignore_terminal_flag
             && reward <= 0.0
             && self.endogenous_omission_threshold > 0.0
             && pre_feedback_value.is_some_and(|value| value > self.endogenous_omission_threshold);
+        let peak_drop_boundary = self.ignore_terminal_flag
+            && reward <= 0.0
+            && self.endogenous_peak_drop_threshold > 0.0
+            && self.endogenous_event_peak_value > self.endogenous_peak_drop_threshold;
+        if self.ignore_terminal_flag && self.endogenous_consecutive_omissions > 0 && reward <= 0.0 {
+            self.endogenous_consecutive_omission_streak = self.endogenous_consecutive_omission_streak.saturating_add(1);
+        } else {
+            self.endogenous_consecutive_omission_streak = 0;
+        }
+        let consecutive_omission_boundary = self.ignore_terminal_flag
+            && self.endogenous_consecutive_omissions > 0
+            && self.endogenous_consecutive_omission_streak >= self.endogenous_consecutive_omissions;
         let outcome_boundary = self.ignore_terminal_flag && reward.abs() > 0.1;
-        let internal_boundary = outcome_boundary || omission_boundary;
+        let internal_boundary = outcome_boundary || omission_boundary || peak_drop_boundary || consecutive_omission_boundary;
         if omission_boundary {
             self.endogenous_omission_boundaries += 1;
+        }
+        if peak_drop_boundary {
+            self.endogenous_peak_drop_boundaries += 1;
+        }
+        if consecutive_omission_boundary {
+            self.endogenous_consecutive_omission_boundaries += 1;
         }
         let effective_terminal = if self.ignore_terminal_flag { internal_boundary } else { terminal };
         if self.ignore_terminal_flag && reward != 0.0 {
@@ -400,6 +425,48 @@ impl Brain {
             self.close_endogenous_boundary();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn brain() -> Brain {
+        let mut config = Config::default();
+        config.associative = true;
+        config.systems = vec!["reward".into()];
+        config.ignore_terminal_flag = true;
+        Brain::new(config).unwrap()
+    }
+
+    #[test]
+    fn peak_drop_closes_after_value_erodes_before_omission() {
+        let mut brain = brain();
+        brain.endogenous_peak_drop_threshold = 0.15;
+        brain.lattice.reward.as_mut().unwrap().td_value = Some(0.8);
+        brain.feedback(0.05, true).unwrap();
+        assert_eq!(brain.endogenous_boundaries, 0);
+
+        brain.lattice.reward.as_mut().unwrap().td_value = Some(0.12);
+        brain.feedback(0.0, true).unwrap();
+        assert_eq!(brain.endogenous_boundaries, 1);
+        assert_eq!(brain.endogenous_peak_drop_boundaries, 1);
+        assert_eq!(brain.endogenous_event_peak_value, 0.0);
+    }
+
+    #[test]
+    fn consecutive_omissions_close_at_configured_streak() {
+        let mut brain = brain();
+        brain.endogenous_consecutive_omissions = 3;
+        brain.feedback(0.0, true).unwrap();
+        brain.feedback(0.0, true).unwrap();
+        assert_eq!(brain.endogenous_boundaries, 0);
+
+        brain.feedback(0.0, true).unwrap();
+        assert_eq!(brain.endogenous_boundaries, 1);
+        assert_eq!(brain.endogenous_consecutive_omission_boundaries, 1);
+        assert_eq!(brain.endogenous_consecutive_omission_streak, 0);
     }
 }
 

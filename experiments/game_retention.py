@@ -205,7 +205,10 @@ def _run_trial(game, condition, seed, episodes, options):
     counters = brain.counters()
     return header, {**result, "game": game, "condition": condition, "seed": seed,
                     "endogenous_boundaries": counters.get("endogenous_boundaries", 0),
-                    "endogenous_omission_boundaries": counters.get("endogenous_omission_boundaries", 0)}
+                    "endogenous_omission_boundaries": counters.get("endogenous_omission_boundaries", 0),
+                    "endogenous_peak_drop_boundaries": counters.get("endogenous_peak_drop_boundaries", 0),
+                    "endogenous_consecutive_omission_boundaries": counters.get(
+                        "endogenous_consecutive_omission_boundaries", 0)}
 
 
 def main():

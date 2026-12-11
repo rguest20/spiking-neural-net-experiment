@@ -26,6 +26,8 @@ class RustEngineTest(unittest.TestCase):
         brain = RustSpikingBrain(MENUS, 7, **load_config("autonomous_continuous"))
         self.assertEqual(brain.counters()["endogenous_boundaries"], 0)
         self.assertEqual(brain._native.r_brain()["endogenous_boundaries"], 0)
+        self.assertIn("endogenous_peak_drop_boundaries", brain.counters())
+        self.assertIn("endogenous_consecutive_omission_boundaries", brain.counters())
 
     def test_decision_noise_generator_matches_cpython_random(self):
         # Decision noise converts to and from ``random.Random`` state (rng.to_random/from_random).
@@ -130,6 +132,12 @@ class RustEngineTest(unittest.TestCase):
         for value in (-0.1, float("nan"), "bad"):
             with self.subTest(omission_threshold=value), self.assertRaises(ValueError):
                 RustSpikingBrain(MENUS, 1, endogenous_omission_threshold=value)
+        for value in (-0.1, float("nan"), "bad"):
+            with self.subTest(peak_drop_threshold=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 1, endogenous_peak_drop_threshold=value)
+        for value in (-1, 1.5, True, 2**32):
+            with self.subTest(consecutive_omissions=value), self.assertRaises(ValueError):
+                RustSpikingBrain(MENUS, 1, endogenous_consecutive_omissions=value)
         with self.assertRaises(ValueError):
             RustSpikingBrain(MENUS, 1, cue_triggered_replay=True)
         config = resolve_options(MENUS, 1, systems=FULL, associative=True,
@@ -158,7 +166,8 @@ class RustEngineTest(unittest.TestCase):
     def test_toml_presets_match_legacy_python_construction(self):
         configs = Path(__file__).resolve().parents[1] / "configs"
         pre_spiking = {**INTEGRATED_DEFAULT, "spiking_vte": False,
-                       "ignore_terminal_flag": False, "endogenous_omission_threshold": 0.0}
+                       "ignore_terminal_flag": False, "endogenous_omission_threshold": 0.0,
+                       "endogenous_consecutive_omissions": 0}
         cases = {
             "baseline": {"systems": ("reward",), **PREVIOUS_DEFAULTS},
             "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},
@@ -206,6 +215,7 @@ class RustEngineTest(unittest.TestCase):
             RustSpikingBrain(MENUS, 29, **load_config("vte_referee")).config_toml())["reward_td"])
         implicit_options = {**INTEGRATED_DEFAULT, "spiking_vte": False, "reward_td": False,
                             "ignore_terminal_flag": False, "endogenous_omission_threshold": 0.0,
+                            "endogenous_consecutive_omissions": 0,
                             "exploration": "standard", "tonic_motor_drive": False}
         self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **implicit_options).config_toml())
         self.assertEqual(INTEGRATED_OPTIONS["failed_action_brake"], 3.5)

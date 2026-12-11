@@ -73,6 +73,8 @@ mod python {
             context_protected_contradiction, failed_action_brake, failed_action_decay, failed_action_clear_on_reward,
             ignore_terminal_flag,
             endogenous_omission_threshold,
+            endogenous_peak_drop_threshold,
+            endogenous_consecutive_omissions,
             cue_triggered_replay, cue_replay_ticks, cue_replay_cooldown, cue_replay_stabilization,
             failure_jitter_gain, event_uncertainty, readout_decay, predictive_associations,
             inhibitory_readout, bias_credit, reward_alarm_gain, surprise_exploration, surprise_mode,
@@ -212,6 +214,8 @@ mod python {
             out.set_item("reward_updates", b.reward_updates)?;
             out.set_item("endogenous_boundaries", b.endogenous_boundaries)?;
             out.set_item("endogenous_omission_boundaries", b.endogenous_omission_boundaries)?;
+            out.set_item("endogenous_peak_drop_boundaries", b.endogenous_peak_drop_boundaries)?;
+            out.set_item("endogenous_consecutive_omission_boundaries", b.endogenous_consecutive_omission_boundaries)?;
             out.set_item("curiosity_total", b.curiosity_total)?;
             out.set_item("curiosity_outcomes", b.curiosity_outcomes)?;
             out.set_item("last_tied", b.last_tied)?;
