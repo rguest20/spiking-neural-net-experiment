@@ -7904,3 +7904,25 @@ The selected setting produced 137–162 omission-streak boundaries per Foraging 
 In confirmation, the selected setting averaged 146.3 streak boundaries per Foraging seed and zero in Dungeon. Existing omission boundaries averaged 117.4 per Foraging seed and 93.5 Red-phase / 84.9 Blue-phase per Dungeon seed. Peak-drop boundaries remained zero. These counters identify where the new mechanism fired; they do not establish that it caused the full score change, since the action and reward sequence also changed.
 
 **Artifacts:** [Four-seed screen](exp50_foraging_screen.jsonl), [boundary-count diagnostic rerun](exp50_foraging_screen_diagnostics.jsonl), [12-seed confirmation](exp50_foraging_tournament.jsonl).
+
+## #59: Continuous Cognitive Suite
+
+**Question.** How do the #50 production default and VTE referee preset perform on risk–reward choice, delayed causal credit and a changing spatial route when execution continues across task trials without `start_episode()` resets? What changes when VTE is disabled?
+
+**Method and architecture boundary.** Added the standalone `experiments/cognitive_suite.py` runner and `tests/test_cognitive_suite.py`. Each benchmark receives only its observations, action menu, rewards and terminal events. There are no calls to `brain.start_episode()`; each preset/benchmark instance runs continuously through its training and probe phases with `ignore_terminal_flag = true`. Frozen probes use a copied brain, run continuously within that probe panel, and do not update weights. Risk-trap rewards are divided by 1.2 only for engine feedback because the engine accepts rewards in `[-1, 1]`; reported net reward remains on the task's requested raw scale, preserving the trap's negative expected value. VTE ablation uses the actual engine option `vte_lookahead = false` and disables spiking VTE and its gains. The `integrated_default.toml` and `vte_referee.toml` files on the #50 baseline are identical, so those two entries are a duplicate preset comparison rather than independent configurations.
+
+The requested spatial obstacle coordinates did not produce the stated 12-step detour on a 5×5 cardinal grid. The suite keeps the upper-route blocks at `(1,3)` and `(2,3)` and adds visible barriers at `(0,2)`, `(1,0)`, `(3,1)` and `(4,3)`, giving checked shortest-path lengths of 8, 12 and 8 across the baseline, detour and shortcut phases. The engine is not given the path lengths or route; the shortest-path calculation is used only to validate and report the environment. This geometry adjustment is a limitation when interpreting results against the originally described `(4,0)` outer wall.
+
+**Verification.** `cargo test` passed all unit, integration and doc tests. `.venv/bin/python -m unittest discover -s tests` passed all 292 tests, including six new cognitive-suite tests. `git diff --check` passed. The runner was smoke-tested on one seed for all three candidates before the 12-seed run.
+
+**Twelve-seed results.** Seeds 17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97 and 101. Risk-choice metrics are frozen probe rates; net reward is the mean raw total across training and probes. Causal metrics are frozen probe rates, with safe-pace rate conditional on entering. Grid goal rates are frozen probe success fractions; shortcut adoption is the fraction of Phase 3 probes that reached the goal in exactly 8 steps. Mean steps pools successful probes across phases.
+
+| Candidate | Safe choice | Reversal safe | Net reward | Step 0 enter | Step 1 safe pace | Chain success | Baseline goal | Detour goal | Shortcut adoption | Mean steps to goal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` | 1.000 | 1.000 | 119.188 | 0.414 | 0.750 | 0.414 | 0.083 | 0.000 | 0.000 | 17.785 |
+| `vte_referee` | 1.000 | 1.000 | 119.188 | 0.414 | 0.750 | 0.414 | 0.083 | 0.000 | 0.000 | 17.785 |
+| `no_vte_ablation` | 1.000 | 1.000 | 119.188 | 0.506 | 0.917 | 0.506 | 0.128 | 0.000 | 0.000 | 20.875 |
+
+**Interpretation.** All three variants selected the steady arm on every frozen risk probe, including after reversal. This suite did not show a measurable VTE effect on those one-state bandit choices; total reward was also equal across candidates. On the delayed chain, the VTE-disabled ablation had higher Step 0 entry and conditional Step 1 safe-pace rates, increasing joint chain success from 0.414 to 0.506. This does not support a claim that VTE improved causal attribution here. In the grid task, no candidate succeeded in the detour probes or took the exact 8-step shortcut. The VTE variants had an 8.3% baseline goal rate, versus 12.8% with VTE disabled; among successful probes pooled over phases, VTE variants used fewer steps on average (17.785 versus 20.875), but shortcut adoption remained zero. These low success rates and the adjusted maze geometry limit conclusions about spatial planning.
+
+**Artifact:** [12-seed cognitive suite](exp59_cognitive_suite.jsonl).
