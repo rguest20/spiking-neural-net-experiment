@@ -35,6 +35,13 @@ NO_CONTEXT = {"temporal_context": False, "uncertainty_pause": False,
               # context-gated plasticity reads the temporal context and cannot run without it
               "context_gated_plasticity": False}
 CANDIDATES = {
+    "integrated_default": ("integrated_default", {}),
+    "exp50_peak_drop_015": ("integrated_default", {"endogenous_peak_drop_threshold": 0.15}),
+    "exp50_omissions_2": ("integrated_default", {"endogenous_consecutive_omissions": 2}),
+    "exp50_omissions_3": ("integrated_default", {"endogenous_consecutive_omissions": 3}),
+    "exp50_peak_drop_015_omissions_2": ("integrated_default", {
+        "endogenous_peak_drop_threshold": 0.15, "endogenous_consecutive_omissions": 2,
+    }),
     "baseline": ("baseline", {}),
     "inertia_64": ("biological_64", NO_CONTEXT),
     "inertia_512": ("biological_64", {**NO_CONTEXT, "synaptic_inertia": 512.0}),
@@ -137,6 +144,24 @@ def _dungeon(seed, options, episodes):
                       - counters_before.get("endogenous_omission_boundaries", 0),
                 "blue": counters_after_blue.get("endogenous_omission_boundaries", 0)
                        - counters_after_red.get("endogenous_omission_boundaries", 0),
+            },
+            "endogenous_boundaries_training": {
+                "red": counters_after_red.get("endogenous_boundaries", 0)
+                       - counters_before.get("endogenous_boundaries", 0),
+                "blue": counters_after_blue.get("endogenous_boundaries", 0)
+                        - counters_after_red.get("endogenous_boundaries", 0),
+            },
+            "endogenous_peak_drop_boundaries_training": {
+                "red": counters_after_red.get("endogenous_peak_drop_boundaries", 0)
+                       - counters_before.get("endogenous_peak_drop_boundaries", 0),
+                "blue": counters_after_blue.get("endogenous_peak_drop_boundaries", 0)
+                        - counters_after_red.get("endogenous_peak_drop_boundaries", 0),
+            },
+            "endogenous_consecutive_omission_boundaries_training": {
+                "red": counters_after_red.get("endogenous_consecutive_omission_boundaries", 0)
+                       - counters_before.get("endogenous_consecutive_omission_boundaries", 0),
+                "blue": counters_after_blue.get("endogenous_consecutive_omission_boundaries", 0)
+                        - counters_after_red.get("endogenous_consecutive_omission_boundaries", 0),
             }}
 
 
@@ -157,6 +182,8 @@ def _game(seed, options, game):
         raw.update(net=result["net"], random_policy_expected_net=result["random_policy_expected_net"])
     raw["endogenous_boundaries"] = result.get("endogenous_boundaries", 0)
     raw["endogenous_omission_boundaries"] = result.get("endogenous_omission_boundaries", 0)
+    raw["endogenous_peak_drop_boundaries"] = result.get("endogenous_peak_drop_boundaries", 0)
+    raw["endogenous_consecutive_omission_boundaries"] = result.get("endogenous_consecutive_omission_boundaries", 0)
     return raw
 
 

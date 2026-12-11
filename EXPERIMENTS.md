@@ -7858,3 +7858,49 @@ At threshold 0.15, omission boundaries averaged 115.5 in uncued Foraging and 161
 In the 12-seed tournament, training recorded 1,328 omission boundaries in uncued Foraging (110.7 per seed), 1,897 in cued Foraging (158.1 per seed), and 1,122 Red-phase plus 1,019 Blue-phase Dungeon boundaries (93.5 and 84.9 per seed). `integrated_default` recorded zero because it had the feature disabled during this comparison. The Dungeon counts confirm some firing beyond Foraging corridors; causal attribution within Dungeon is not available from this counter alone.
 
 **Artifacts:** [Four-seed screen](exp49_omission_screen.jsonl), [12-seed confirmation](exp49_omission_tournament.jsonl).
+
+## #50: Consecutive Omission Segmentation for Uncued Foraging
+
+**Question.** Can a general endogenous boundary after repeated non-positive outcomes release transient action commitment in Uncued Foraging without disrupting Dungeon or sequential retention?
+
+**Task inspection and trace.** The Generalization Tournament's Uncued Foraging is the seasonal eat/ignore task in `experiments/seasonal_foraging.py`, not a patch that gradually depletes. Each day presents a species plus weather/site cues; eating gives `+1` for the currently safe species and `-1` for either toxic species, while ignoring gives `0`. The environment passes `terminal=True` after each day, but the promoted integrated preset ignores that flag. In a seed-17 trace, days 18 and 19 were both `ignore` with rewards `0.0` and pre-feedback TD values `0.0974` and `0.1247`; neither crossed the existing `0.15` single-step threshold. The next toxic eat at day 20 returned `-1` and closed the event. Thus the repeated-neutral-outcome signal matched the observed failure mode; the claimed gradual patch depletion does not occur in this benchmark.
+
+`start_episode()` marks an environmental boundary and does not clear neural context. `close_endogenous_boundary()` closes the reward chain, clears transient failure brakes and pending forward/action bookkeeping, and releases `last_chosen_motor`, while retaining learned weights and neural context. The new event peak and omission streak reset at that endogenous boundary. This gives the motor system a fresh transient action commitment without erasing learned state.
+
+**Mechanisms.** Added `endogenous_peak_drop_threshold` and `endogenous_consecutive_omissions`, both disabled by default. The peak-drop setting tracks the maximum pre-feedback TD value since the last endogenous boundary and fires on a non-positive outcome after that peak exceeds its threshold. The streak setting fires on the configured count of consecutive `reward <= 0` outcomes. Total, original omission, peak-drop and streak boundary counts are exposed in diagnostics. Rust unit tests cover eroded TD value and the exact `k` versus `k-1` streak threshold.
+
+**Four-seed screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials and 1,024 Red/Blue Dungeon episodes per phase. Metrics below are raw tournament means except geometric mean.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Signaling | Uncued net | Cued net | Geo. mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` | 0.822 | 0.938 | 0.858 | 0.658 | 0.732 | 48.8 | 97.5 | 0.855 |
+| Peak drop 0.15 | 0.822 | 0.938 | 0.858 | 0.658 | 0.732 | 48.8 | 97.5 | 0.855 |
+| 2 consecutive omissions | 0.822 | 0.938 | 0.858 | 0.658 | 0.732 | **56.0** | 113.8 | **0.859** |
+| 3 consecutive omissions | 0.822 | 0.938 | 0.858 | 0.658 | 0.732 | 36.0 | 115.5 | 0.848 |
+| Peak drop 0.15 + 2 omissions | 0.822 | 0.938 | 0.858 | 0.658 | 0.732 | **56.0** | 113.8 | **0.859** |
+
+Two omissions met the screen's Uncued threshold of 55 and preserved Dungeon and sequential metrics. Peak-drop added no benefit: it fired zero times in this screen. The Signaling screen mean was 0.732 for every candidate, so the candidate preserved the baseline but did not meet 0.77 as an absolute four-seed cutoff; the 12-seed confirmation below reaches 0.781.
+
+The selected setting produced 137–162 omission-streak boundaries per Foraging seed and none in either Dungeon phase. Dungeon counts and scores matched the control. The mean total Foraging endogenous boundary count rose from 676.5 to 718.5, reflecting both added streak boundaries and the changed action/reward trajectory. Full task-level counts are in the diagnostics artifact.
+
+**12-seed confirmation.** Seeds 17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97 and 101.
+
+| Metric | `integrated_default` | 2 consecutive omissions | Change |
+| --- | ---: | ---: | ---: |
+| Sequential stability speed | 0.7904 | 0.7904 | 0.0000 |
+| Sequential stability retention | 0.9421 | 0.9421 | 0.0000 |
+| Dungeon acquisition | 0.8569 | 0.8569 | 0.0000 |
+| Dungeon Red-after-Blue retention | 0.5722 | 0.5722 | 0.0000 |
+| Doors adaptation | 0.9045 | 0.9045 | 0.0000 |
+| Signaling adaptation | 0.7806 | 0.7806 | 0.0000 |
+| Uncued Foraging net | 41.0 | 48.1 | **+7.1** |
+| Cued Foraging net | 94.9 | 98.4 | +3.5 |
+| Mean normalized score | 0.849452 | 0.853669 | +0.004216 |
+| Geometric mean normalized | 0.837735 | **0.841557** | **+0.003822** |
+| Worst normalized metric | 0.580729 (sequential speed) | 0.580729 (sequential speed) | 0.000000 |
+
+**Promotion outcome: promoted.** The selected parameter beats the 0.837735 geometric-mean reference, improves Uncued Foraging, and does not regress Dungeon or Signaling. It raises the 12-seed Uncued result to 48.1, so it recovers part of the gap but does not reach the 55 screen target or the #46 score of 59.5. `endogenous_consecutive_omissions = 2` is now set in `integrated_default`, `vte_referee`, `autonomous_continuous`, and `INTEGRATED_DEFAULT`. The peak-drop parameter remains disabled. The general-purpose feature defaults and earlier controls remain disabled.
+
+In confirmation, the selected setting averaged 146.3 streak boundaries per Foraging seed and zero in Dungeon. Existing omission boundaries averaged 117.4 per Foraging seed and 93.5 Red-phase / 84.9 Blue-phase per Dungeon seed. Peak-drop boundaries remained zero. These counters identify where the new mechanism fired; they do not establish that it caused the full score change, since the action and reward sequence also changed.
+
+**Artifacts:** [Four-seed screen](exp50_foraging_screen.jsonl), [boundary-count diagnostic rerun](exp50_foraging_screen_diagnostics.jsonl), [12-seed confirmation](exp50_foraging_tournament.jsonl).

@@ -230,6 +230,8 @@ fn config(context_mode: &str) -> Config {
         failed_action_clear_on_reward: false,
         ignore_terminal_flag: false,
         endogenous_omission_threshold: 0.0,
+        endogenous_peak_drop_threshold: 0.0,
+        endogenous_consecutive_omissions: 0,
         cue_triggered_replay: false, cue_replay_ticks: 4, cue_replay_cooldown: 16,
         cue_replay_stabilization: 0.002,
         failure_jitter_gain: 0.0,

@@ -59,6 +59,7 @@ fn every_preset_matches_its_reference_config() {
     let mut referee_td = referee.clone();
     referee_td.ignore_terminal_flag = false;
     referee_td.endogenous_omission_threshold = 0.0;
+    referee_td.endogenous_consecutive_omissions = 0;
     referee_td.reward_td = true;
     referee_td.td_discount = 1.0;
     referee_td.tonic_motor_drive = true;
@@ -68,13 +69,16 @@ fn every_preset_matches_its_reference_config() {
     referee_local_tonic.spiking_vte = true;
     referee_local_tonic.ignore_terminal_flag = true;
     referee_local_tonic.endogenous_omission_threshold = 0.15;
+    referee_local_tonic.endogenous_consecutive_omissions = 2;
     let mut spiking_vte = referee_local_tonic.clone();
     spiking_vte.spiking_vte = true;
     spiking_vte.ignore_terminal_flag = false;
     spiking_vte.endogenous_omission_threshold = 0.0;
+    spiking_vte.endogenous_consecutive_omissions = 0;
     let mut autonomous_continuous = referee_local_tonic.clone();
     autonomous_continuous.ignore_terminal_flag = true;
     autonomous_continuous.endogenous_omission_threshold = 0.15;
+    autonomous_continuous.endogenous_consecutive_omissions = 2;
     let mut td_no_vte = referee_td.clone();
     td_no_vte.vte_lookahead = false;
     td_no_vte.vte_habit_attenuation = 0.0;
@@ -82,22 +86,26 @@ fn every_preset_matches_its_reference_config() {
     let mut subgoal = referee.clone();
     subgoal.ignore_terminal_flag = false;
     subgoal.endogenous_omission_threshold = 0.0;
+    subgoal.endogenous_consecutive_omissions = 0;
     subgoal.reward_td = true;
     subgoal.subgoal_dopamine_gain = 0.35;
     let mut cue_replay = referee.clone();
     cue_replay.ignore_terminal_flag = false;
     cue_replay.endogenous_omission_threshold = 0.0;
+    cue_replay.endogenous_consecutive_omissions = 0;
     cue_replay.cue_triggered_replay = true;
 
     let mut theta_decay90 = referee.clone();
     theta_decay90.ignore_terminal_flag = false;
     theta_decay90.endogenous_omission_threshold = 0.0;
+    theta_decay90.endogenous_consecutive_omissions = 0;
     theta_decay90.failed_action_decay = 0.90;
     theta_decay90.failed_action_clear_on_reward = false;
 
     let mut decay985_depth1 = referee.clone();
     decay985_depth1.ignore_terminal_flag = false;
     decay985_depth1.endogenous_omission_threshold = 0.0;
+    decay985_depth1.endogenous_consecutive_omissions = 0;
     decay985_depth1.vte_max_depth = 1;
 
     let mut expected = std::collections::BTreeMap::from([
