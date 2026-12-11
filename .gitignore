@@ -27,6 +27,9 @@ __pycache__/
 !/results/exp79_screen.jsonl
 !/results/exp79_confirm.jsonl
 !/results/exp79_cognitive_suite.jsonl
+!/results/exp80_screen.jsonl
+!/results/exp80_confirm.jsonl
+!/results/exp80_cognitive_suite.jsonl
 association-trace.json
 memory-trace.jsonl
 model.json

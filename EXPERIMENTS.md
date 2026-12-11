@@ -8486,3 +8486,179 @@ Neither candidate qualified. The 12-seed confirmation and 12-seed Cognitive Suit
 - `vol_dendritic_*` presets on this branch now run the #79 selector, so #75, #77 and #78 numbers are not reproducible here without checking out their commits.
 
 **Artifact:** [four-seed screen](results/exp79_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because neither candidate passed the prespecified gate.
+
+## #80 - Disagreement-Only Positive Regime Recovery
+
+**Base checkpoint.** Verified #79's 148 Rust tests, 297 Python tests, all 19
+`experiments.engine_regression` scenarios and both staged/unstaged whitespace
+checks. Committed it as `66b686e` on `exp79-content-driven-dendritic`, then
+created `exp80-disagreement-regime-recovery` directly from that branch.
+
+**Question and mechanism.** Does preventing positive recovery on shared,
+already-preferred moves preserve a new regime without losing recovery from
+stray errors? In `RewardSystem::recover_regime_on_success`:
+
+- Require `pref[dominant] <= 0.0` before considering another compartment.
+- Require the best experienced alternative to have `pref >= 0.02`. This is
+  an absolute positive-match threshold, replacing #79's relative 0.02
+  advantage over the dominant compartment. An alternative that is merely
+  less negative is not sufficient.
+- Leave the positive reward/prediction-error/TD triggers, step size,
+  failure/stall selection, learning guards and frozen recall unchanged.
+  Keep #78's `Synapse::edit_stable` writes.
+- No new configuration flag or default promotion. Both
+  `content_dendritic_2/3` retain their existing settings (2/3 branches,
+  competence threshold 0.20, volatility required). Other multi-branch
+  presets also use this updated helper; single-branch behavior is unchanged.
+
+**Verification.** All 150 Rust tests and 297 Python tests pass after rebuilding
+the release extension; all 19 engine-regression scenarios remain OK.
+`git diff --check` passes.
+
+- New Rust feedback test sets preferences to exactly `[0.40, 0.15]` with
+  Branch 1 dominant. Reward +1 leaves belief unchanged and recovery count 0.
+  This would recover under #79.
+- A second focused test covers dominant preference 0.0 or -0.10 and
+  alternative preference 0.0, 0.01, 0.02 or 0.40. Recovery occurs only at
+  the inclusive positive threshold 0.02 or above. From belief `[0.4, 0.6]`,
+  the matching Branch 0 becomes dominant.
+- The existing stray-error/success feedback test still passes: errors
+  displace belief, then a single success restores Branch 0.
+- The seed-17 five-season cued-Foraging equivalence test still compares
+  all 420 choices (300 training plus 120 frozen probes), rewards, counters
+  and every node/synapse against the single-branch control, bit for bit.
+- The screen control exactly reproduces #62's geo mean
+  `0.8649777429815745`. The separate Rust single-branch #62 trace test passes.
+
+**Four-seed screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per
+order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Seq speed | Seq retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | 0.9083 | 0.5750 | 0.9792 | 0.7324 | 56.00 / 113.75 | 0.864978 |
+| #79 `content_dendritic_3` (historical) | 0.8677 | 0.9321 | 0.8875 | 0.4750 | 0.9792 | 0.7109 | 57.75 / 112.00 | 0.865753 |
+| #80 `content_dendritic_2` | 0.8052 | 0.9316 | 0.8833 | 0.5917 | 0.9792 | 0.7109 | 57.75 / 112.25 | 0.850643 |
+| #80 `content_dendritic_3` | 0.8667 | 0.9414 | 0.9000 | 0.5917 | 0.9792 | 0.7109 | 57.75 / 113.25 | 0.874876 |
+
+`content_dendritic_3` passes all screen gates: geo > 0.864978, acquisition
+>= 0.895 and Foraging >= 53.0 / 105.0. It is the selected candidate for
+both twelve-seed runs. The two-branch candidate fails geo and acquisition.
+
+| Seed | d2 RaR / BaB / RaB (of 30) | d3 RaR / BaB / RaB | d2 Foraging uncued / cued | d3 Foraging uncued / cued |
+| ---: | --- | --- | ---: | ---: |
+| 17 | 30 / 30 / 20 | 30 / 30 / 11 | 45 / 74 | 45 / 75 |
+| 29 | 30 / 21 / 21 | 30 / 23 / 20 | 56 / 166 | 56 / 160 |
+| 47 | 30 / 20 / 10 | 30 / 20 / 14 | 61 / 93 | 61 / 101 |
+| 59 | 30 / 21 / 20 | 30 / 23 / 26 | 69 / 116 | 69 / 117 |
+
+**Branch diagnostic.** Same Dungeon training/probe protocol, seeds 17 and
+47. Usage and belief vectors are in branch-index order. Recovery counts
+are cumulative; frozen panels operate on copies.
+
+| Candidate, seed | After Red: usage; belief; recoveries | After Blue: usage; belief; recoveries | Red Branch-0 usage share | Additional Blue recoveries |
+| --- | --- | --- | ---: | ---: |
+| d2, 17 | 91,069.7 / 45.3; 0.9998 / 0.0002; 2 | 111,159.2 / 30,559.9; 0.9906 / 0.0094; 2 | 99.95% | 0 |
+| d2, 47 | 82,464.8 / 2,067.0; 0.0002 / 0.9998; 0 | 91,633.8 / 49,026.0; 0.0510 / 0.9490; 0 | 97.55% | 0 |
+| d3, 17 | 89,936.9 / 41.0 / 988.8; 0.0011 / 0.0015 / 0.9974; 1 | 111,574.1 / 13,972.9 / 9,058.2; 0.1523 / 0.6319 / 0.2158; 1 | 98.87% | 0 |
+| d3, 47 | 81,858.6 / 911.8 / 1,646.3; 0.1215 / 0.8109 / 0.0676; 0 | 94,433.8 / 33,849.5 / 6,923.6; 0.0001 / 0.0005 / 0.9995; 0 | 96.97% | 0 |
+
+All four runs have **zero positive recoveries during Blue**, which is stronger
+than zero false recoveries. However, the other diagnostic target fails:
+Red's Branch-0 usage is below 99% in three of four runs. Only d2/17 ends Red
+with Branch 0 dominant. The guard therefore also suppresses some useful
+stationary recovery. Belief after Blue is not consistently on Branch 1.
+
+Branch 0 still gains 20,089.5 / 9,169.1 usage during Blue for d2 seeds 17/47,
+and 21,637.2 / 12,575.2 for d3. Because the recovery count does not increase,
+this cannot be attributed to positive recovery; #79's failure/stall selector
+and ongoing belief persistence remain possible routes. Usage is not a
+per-contact write count, so these numbers alone do not prove overwriting.
+
+**Twelve-seed Generalization confirmation.** Seeds
+17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97 and 101; 8,192 sequential
+trials per order and unchanged 1,024 Dungeon episodes per phase. The #62
+column is the historical promoted configuration, not a fresh 12-seed control.
+
+| Metric | #62 historical reference | #80 `content_dendritic_3` | Promotion requirement | Result |
+| --- | ---: | ---: | --- | --- |
+| Geo mean normalized | 0.846893 | 0.865015 | > 0.846893 | pass |
+| Dungeon acquisition | 0.9014 | 0.8889 | >= 0.9014 | **fail** |
+| Dungeon Red after Blue | 214/360 (0.5944) | 213/360 (0.5917) | > 214/360 | **fail** |
+| Foraging uncued | 48.1 | 50.75 | >= 48.1 | pass |
+| Foraging cued | 98.4 | 97.17 | >= 98.4 | **fail** |
+| Doors adaptation | 0.9045 | 0.9115 | >= 0.9045 | pass |
+| Sequential speed | 0.7904 | 0.8270 | >= 0.7904 | pass |
+| Sequential retention | 0.9421 | 0.9525 | >= 0.9421 | pass |
+| Signaling adaptation | 0.7806 | 0.7891 | reported, no numeric promotion gate | - |
+
+Exact confirmation geo mean is `0.8650152600018537`; cued Foraging is
+`97.16666666666667`, and acquisition is `0.8888888888888888`.
+The strict retention requirement needs at least 215 successes, not 214.
+
+| Seed | RaR / BaB / RaB (of 30) | Foraging uncued / cued |
+| ---: | --- | ---: |
+| 17 | 30 / 30 / 11 | 45 / 75 |
+| 29 | 30 / 23 / 20 | 56 / 160 |
+| 47 | 30 / 20 / 14 | 61 / 101 |
+| 59 | 30 / 23 / 26 | 69 / 117 |
+| 61 | 30 / 24 / 19 | 18 / 132 |
+| 67 | 30 / 23 / 25 | 46 / 131 |
+| 71 | 30 / 23 / 10 | 36 / 79 |
+| 79 | 30 / 30 / 10 | 34 / 109 |
+| 83 | 28 / 21 / 11 | 70 / 50 |
+| 89 | 30 / 20 / 12 | 57 / 47 |
+| 97 | 30 / 25 / 29 | 69 / 105 |
+| 101 | 30 / 20 / 26 | 48 / 60 |
+
+**Twelve-seed Cognitive Suite.** Same 12 seeds, unchanged continuous-execution
+protocol, frozen copied probes and no episode resets. Safe pace is conditional
+on entering. The #62 row is the historically promoted depth-2 candidate
+reported in #62, not a rerun or a matched ablation.
+
+| Candidate | Safe choice | Reversal safe | Net reward | Enter | Safe pace | Chain success | Baseline goal | Detour goal | Shortcut adoption | Mean steps to goal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| #62 promoted depth 2 (historical) | 1.000 | 1.000 | 119.188 | 0.414 | 0.750 | 0.414 | 0.046 | 0.000 | 0.000 | 17.759 |
+| #80 `content_dendritic_3` | 1.000 | 1.000 | 119.829 | 0.322 | 0.667 | 0.322 | 0.046 | 0.000 | 0.000 | 17.759 |
+
+Risk avoidance and its reversal succeed in all seeds' frozen probes. Causal
+chain success varies from 0 to 0.60, with zero success on seeds 47, 59, 71
+and 89. Baseline spatial goals occur on only three seeds (17: 0.40,
+47: 0.10, 61: 0.05). Detour completion and optimal shortcut adoption are
+zero on every seed. This is not evidence for route generalization. The mean
+steps field averages per-seed successful-probe means, excluding seeds without
+any successful spatial probe (six seeds contribute); it must not be
+interpreted as an all-attempt route length.
+
+**Promotion decision: do not promote.** Both required twelve-seed runs
+completed, but acquisition, strict Red-after-Blue retention and cued
+Foraging fail the conjunctive promotion rule. Leave
+`configs/integrated_default.toml`, `configs/vte_referee.toml`,
+`configs/autonomous_continuous.toml` and `brain/options.py` unchanged.
+Engine regression already passes on the unpromoted engine.
+
+**Neural vs. external and limitations.** Knowledge remains in the existing
+synaptic compartments, learned through experience. The change is an explicit,
+hand-set guard in the existing non-spiking reward-system readout, not an
+emergent neural comparator. It reads only the brain's decision sources,
+motor menu and compartment preferences, and uses observed outcome signals.
+It introduces no environment identity, hidden-state access, solution lookup
+or environmental manipulation of neurons. Evaluation aggregation and the
+two-seed read-only branch diagnostics remain external instrumentation.
+
+The four-seed improvements partially generalize: sequential speed/retention,
+Doors, Signaling and uncued Foraging exceed the historical twelve-seed
+reference, but Dungeon acquisition, retention and cued Foraging do not all
+hold. The Cognitive Suite shows weaker chain success than the historical
+depth-2 reference and no spatial detour/shortcut learning. No new
+cross-environment transfer capability is established.
+
+**Next experiments.** Separate failure/stall-driven branch re-entry from
+positive recovery in read-only traces. Test a general temporal trace of
+compartment disagreement, rather than a single-decision sign gate, against
+matched #79 and #80 controls. Do not tune against these confirmation seeds;
+the failure of the 99% Red diagnostic and the successful elimination of Blue
+positive recoveries must both remain visible.
+
+**Artifacts:** [four-seed screen](results/exp80_screen.jsonl),
+[twelve-seed confirmation](results/exp80_confirm.jsonl) and
+[twelve-seed Cognitive Suite](results/exp80_cognitive_suite.jsonl).

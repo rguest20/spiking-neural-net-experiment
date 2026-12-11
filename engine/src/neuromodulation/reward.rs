@@ -366,16 +366,17 @@ impl RewardSystem {
         }
     }
 
-    /// A rewarded decision pulls belief back to the experienced compartment whose content
-    /// best predicted it, so a stray error inside a stationary regime is undone.
+    /// Recover only when the dominant compartment did not prefer the successful action;
+    /// stronger weights on a shared move are not evidence for a different regime.
     fn recover_regime_on_success(&mut self, lattice: &mut Lattice, magnitude: f64) {
         if !self.branches_engaged || !magnitude.is_finite() || magnitude <= 0.0 { return; }
         let fit = self.branch_compatibility(lattice, 1.0);
         let active = self.dominant_branch();
+        if fit[active] > 0.0 { return; }
         let best = (0..fit.len()).filter(|&index| index != active && self.branch_usage[index] > 0.0)
             .max_by(|&a, &b| fit[a].total_cmp(&fit[b]).then_with(|| b.cmp(&a)));
         let Some(best) = best else { return };
-        if fit[best] < fit[active] + BRANCH_FIT_MARGIN { return; }
+        if fit[best] < BRANCH_FIT_MARGIN { return; }
         let before = self.regime_belief.clone();
         self.move_belief(active, best, pmin(1.0, magnitude), true);
         if self.regime_belief != before {
@@ -1562,6 +1563,43 @@ mod tests {
         }
         system.branches_engaged = true;
         system.decision = Some((chosen, vec![SOURCE], vec![MOTOR, OTHER_MOTOR]));
+    }
+
+    #[test]
+    fn a_shared_success_does_not_recover_to_a_stronger_matching_compartment() {
+        let (mut lattice, mut system) = circuit(2, true);
+        system.regime_belief = vec![0.1, 0.9];
+        system.branch_usage = vec![100.0, 50.0];
+        compartments(&mut lattice, &mut system, &[0.40, 0.15], &[0.0, 0.0], MOTOR);
+        assert_eq!(system.branch_compatibility(&lattice, 1.0), vec![0.40, 0.15]);
+        let before = system.regime_belief.clone();
+        system.prediction = [0.0, 0.0];
+        let tick = lattice.context_clock;
+        system.feedback(&mut lattice, 1.0, tick, true).unwrap();
+        assert_eq!(system.regime_belief, before);
+        assert_eq!(system.regime_recoveries, 0);
+    }
+
+    #[test]
+    fn success_recovers_from_a_neutral_or_opposing_branch_only_to_a_positive_match() {
+        for active_preference in [0.0, -0.10] {
+            for matching_preference in [0.0, 0.01, BRANCH_FIT_MARGIN, 0.40] {
+                let (mut lattice, mut system) = circuit(2, true);
+                system.regime_belief = vec![0.4, 0.6];
+                system.branch_usage = vec![100.0, 1.0];
+                compartments(&mut lattice, &mut system,
+                    &[matching_preference, 0.0], &[0.0, -active_preference], MOTOR);
+                let before = system.regime_belief.clone();
+                system.recover_regime_on_success(&mut lattice, 1.0);
+                if matching_preference >= BRANCH_FIT_MARGIN {
+                    assert!(system.regime_belief[0] > system.regime_belief[1]);
+                    assert_eq!(system.regime_recoveries, 1);
+                } else {
+                    assert_eq!(system.regime_belief, before);
+                    assert_eq!(system.regime_recoveries, 0);
+                }
+            }
+        }
     }
 
     #[test]

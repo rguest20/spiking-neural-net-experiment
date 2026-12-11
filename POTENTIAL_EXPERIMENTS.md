@@ -763,3 +763,23 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     calm (not volatile), so a new regime's early successes do not drag it
     back. See
     [#79 results](EXPERIMENTS.md#79--content-driven-dendritic-branch-selection).
+
+80. **Disagreement-only positive regime recovery** *(tested, not promoted).*
+    Keep #79's content-driven failure selection and #78's belief-synced
+    scalar writes. Recover after a successful action only when the dominant
+    compartment's preference is non-positive and an experienced alternative
+    has preference at least 0.02. Stronger agreement on a shared move must
+    not pull a newly learned regime back to an older branch. The four-seed
+    `content_dendritic_3` screen qualifies for confirmation: geo mean
+    0.874876, acquisition 0.9000, Foraging 57.75 / 113.25. Both candidates
+    have zero additional positive recoveries during Blue in the two-seed
+    diagnostic, but Red's Branch-0 usage falls below 99% in three of four
+    runs, and Branch 0 still gains usage during Blue through other paths.
+    Twelve-seed geo mean is 0.865015, but acquisition (0.8889), Red-after-Blue
+    (213/360, needing > 214/360) and cued Foraging (97.17) fail promotion.
+    The Cognitive Suite retains risk avoidance but not spatial
+    detour/shortcut learning; chain success is 0.322. Follow-ups:
+    read-only attribution of failure/stall-driven re-entry, then a temporal
+    trace of compartment disagreement tested against matched #79/#80
+    controls, without tuning to confirmation seeds. See
+    [#80 results](EXPERIMENTS.md#80---disagreement-only-positive-regime-recovery).
