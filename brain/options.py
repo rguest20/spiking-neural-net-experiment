@@ -109,6 +109,11 @@ INTEGRATED_DEFAULT = {
     "exploration": "local-homeostatic",
     "tonic_motor_drive": True,
     "spiking_vte": True,
+    # #80 (content_dendritic_3): named presets only; the implicit constructor and
+    # Rust Config::default() keep a single compartment.
+    "dendritic_branches": 3,
+    "dendritic_competence_threshold": 0.20,
+    "dendritic_require_volatility": True,
 }
 CONTEXT_MODES = ("off", "tags", "transmission", "plasticity", "combined",
                  "tags-transmission", "tags-plasticity", "full")

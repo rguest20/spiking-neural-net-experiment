@@ -146,7 +146,7 @@ class RustEngineTest(unittest.TestCase):
             counters = brain.counters()
             return brain, actions, report, counters, brain._native.r_nodes()
 
-        _, control_actions, control_report, control_counters, control_nodes = run("integrated_default")
+        _, control_actions, control_report, control_counters, control_nodes = run("single_branch_62")
         branched, actions, report, counters, nodes = run("vol_dendritic_3")
         self.assertEqual(branched.research.reward["regime_belief"], [1.0, 0.0, 0.0])
         self.assertEqual(len(actions), 5 * (60 + 24))
@@ -227,6 +227,8 @@ class RustEngineTest(unittest.TestCase):
                        "ignore_terminal_flag": False, "endogenous_omission_threshold": 0.0,
                        "endogenous_consecutive_omissions": 0}
         pre_spiking["vte_rollout_depth"] = 1
+        pre_spiking.update(dendritic_branches=1, dendritic_competence_threshold=0.0,
+                           dendritic_require_volatility=False)
         cases = {
             "baseline": {"systems": ("reward",), **PREVIOUS_DEFAULTS},
             "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},
@@ -275,13 +277,17 @@ class RustEngineTest(unittest.TestCase):
         implicit_options = {**INTEGRATED_DEFAULT, "spiking_vte": False, "reward_td": False,
                             "ignore_terminal_flag": False, "endogenous_omission_threshold": 0.0,
                             "endogenous_consecutive_omissions": 0,
-                            "exploration": "standard", "tonic_motor_drive": False}
+                            "exploration": "standard", "tonic_motor_drive": False,
+                            "dendritic_branches": 1, "dendritic_competence_threshold": 0.0,
+                            "dendritic_require_volatility": False}
         self.assertEqual(promoted, RustSpikingBrain(MENUS, 29, **implicit_options).config_toml())
         self.assertEqual(INTEGRATED_OPTIONS["failed_action_brake"], 3.5)
         # The named integrated preset is frozen and remains suitable as a comparison arm.
         integrated = RustSpikingBrain(MENUS, 29, **load_config("integrated_default")).config_toml()
         integrated_expected = RustSpikingBrain(MENUS, 29, **INTEGRATED_DEFAULT).config_toml()
         self.assertEqual(integrated, integrated_expected)
+        self.assertEqual(tomllib.loads(integrated)["dendritic_branches"], 3, "#80 is promoted into the presets")
+        self.assertEqual(tomllib.loads(promoted)["dendritic_branches"], 1, "the implicit constructor is unchanged")
         previous = RustSpikingBrain(MENUS, 29, associative=True, systems=FULL, **INTEGRATED_PREVIOUS_OPTIONS)
         self.assertEqual(previous.config_toml(),
                          RustSpikingBrain(MENUS, 29, **load_config("integrated_previous")).config_toml())

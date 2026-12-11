@@ -8662,3 +8662,43 @@ positive recoveries must both remain visible.
 **Artifacts:** [four-seed screen](results/exp80_screen.jsonl),
 [twelve-seed confirmation](results/exp80_confirm.jsonl) and
 [twelve-seed Cognitive Suite](results/exp80_cognitive_suite.jsonl).
+
+## #80 promotion - `content_dendritic_3` becomes the named default
+
+**Decision.** At the project owner's direction, #80's `content_dendritic_3`
+(`dendritic_branches = 3`, `dendritic_competence_threshold = 0.20`,
+`dendritic_require_volatility = true`) is promoted on `promote-exp80-default`.
+The branch is cut from `c4344b2`, so #81's selector is **not** included.
+
+This is an explicit owner override of #80's own conjunctive promotion rule,
+which it failed on three counts:
+
+- acquisition 0.8889 < 0.9014;
+- Red-after-Blue 213/360, which is not > 214/360;
+- cued Foraging 97.17 < 98.4.
+
+It is promoted on the strength of its all-time-high 12-seed geo mean
+(0.865015 vs #62's 0.846893) and its gains on Sequential, Doors, Signaling
+and uncued Foraging. Those three regressions remain part of the record.
+
+**What changed.**
+
+- `configs/integrated_default.toml`, `configs/vte_referee.toml`,
+  `configs/autonomous_continuous.toml` and `INTEGRATED_DEFAULT` in
+  `brain/options.py` gain the three dendritic settings.
+- Unchanged and still single-compartment:
+  - `STABILITY_PREVIOUS`;
+  - the implicit `resolve_options` constructor;
+  - Rust `Config::default()`;
+  - all older presets (`spiking_vte`, `cue_replay`, `vte_referee_td`,
+    `subgoal_referee`, `td_brake_no_vte`, ...).
+- Tournament and Cognitive Suite candidates defined before the promotion now
+  pin `SINGLE_BRANCH`, so historical candidates keep the brain they ran on:
+  `exp50_*`, `vte_depth_2`, `dendritic_2/3`, `comp_dendritic_*` and
+  `dendritic_*_fixed`.
+- A new tournament candidate, `single_branch_62`, reproduces the #62 default.
+  The seed-17 five-season bit-identity test now uses it as its control.
+
+**Verification.** 150 Rust tests (including the updated preset reference
+map), 297 Python tests and all `experiments.engine_regression` scenarios
+pass. `git diff --check` is clean.
