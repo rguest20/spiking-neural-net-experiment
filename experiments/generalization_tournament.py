@@ -51,6 +51,13 @@ CANDIDATES = {
     "comp_dendritic_3": ("integrated_default", {
         "dendritic_branches": 3, "dendritic_competence_threshold": 0.20,
     }),
+    # #73: same gate with an active-contact mastery requirement and belief-synced readouts.
+    "dendritic_2_fixed": ("integrated_default", {
+        "dendritic_branches": 2, "dendritic_competence_threshold": 0.20,
+    }),
+    "dendritic_3_fixed": ("integrated_default", {
+        "dendritic_branches": 3, "dendritic_competence_threshold": 0.20,
+    }),
     "dendritic_2": ("integrated_default", {"dendritic_branches": 2}),
     "dendritic_3": ("integrated_default", {"dendritic_branches": 3}),
     "baseline": ("baseline", {}),

@@ -401,8 +401,9 @@ impl Brain {
         if overlap >= 0.78 {
             self.last_sensory_stall = true;
             self.apply_failure_shortfall(motor, 0.5);
-            if let Some(reward) = self.lattice.reward.as_mut() {
-                reward.observe_regime_stall(learn);
+            if let Some(mut reward) = self.lattice.reward.take() {
+                reward.observe_regime_stall(&mut self.lattice, learn);
+                self.lattice.reward = Some(reward);
             }
         }
     }

@@ -649,3 +649,18 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     geometric mean and Red-after-Blue, but failed the Foraging and Dungeon
     acquisition gates; confirmation was not run. See
     [#72 results](EXPERIMENTS.md#72--competence-gated-coherent-dendritic-branches).
+
+73. **Active-contact regime guard with belief-synced branch readouts** *(tested, not promoted).*
+    Replace #72's "secondary branch already recruited" bypass with a local
+    mastery check. A learning-time regime switch needs both global competence
+    and a currently tagged motor contact with belief-weighted stable strength
+    ≥ 0.20, unless the brain already mainly believes a secondary regime. The
+    audit found branch consolidation and critic readout already
+    belief-correct; only the cached scalars were stale, and they now re-sync
+    on regime shifts. Three branches reached a 0.874 four-seed geometric mean
+    and 0.775 Red-after-Blue, but Dungeon acquisition (0.842) and cued
+    Foraging (97.75) failed the gates; confirmation was not run. A follow-up
+    could initialise a newly recruited branch from the belief-weighted readout
+    instead of zero, to test whether the persistent acquisition cost comes
+    from starting branches empty. See
+    [#73 results](EXPERIMENTS.md#73--belief-synced-branch-readouts-and-active-contact-regime-guard).

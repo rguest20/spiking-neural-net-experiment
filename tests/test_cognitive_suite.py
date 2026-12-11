@@ -39,7 +39,7 @@ class _AlwaysActionZero:
 
 class CognitiveSuiteTests(unittest.TestCase):
     def test_production_candidates_and_continuous_vte_ablation_options(self):
-        self.assertEqual(CANDIDATES, ("integrated_default", "vte_referee", "no_vte_ablation", "vte_depth_2", "dendritic_2", "dendritic_3", "comp_dendritic_2", "comp_dendritic_3"))
+        self.assertEqual(CANDIDATES, ("integrated_default", "vte_referee", "no_vte_ablation", "vte_depth_2", "dendritic_2", "dendritic_3", "comp_dendritic_2", "comp_dendritic_3", "dendritic_2_fixed", "dendritic_3_fixed"))
         self.assertTrue(preset_options("integrated_default")["ignore_terminal_flag"])
         ablation = preset_options("no_vte_ablation")
         self.assertTrue(ablation["ignore_terminal_flag"])

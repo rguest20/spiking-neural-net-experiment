@@ -8,6 +8,9 @@ __pycache__/
 !/results/exp72_screen.jsonl
 !/results/exp72_confirm.jsonl
 !/results/exp72_cognitive_suite.jsonl
+!/results/exp73_screen.jsonl
+!/results/exp73_confirm.jsonl
+!/results/exp73_cognitive_suite.jsonl
 association-trace.json
 memory-trace.jsonl
 model.json

@@ -8012,3 +8012,42 @@ The screen supports improved retention alongside a broader learning cost, not a 
 **Confirmation and promotion decision.** Neither candidate met all screen safeguards, so the 12-seed tournament and Cognitive Suite were skipped. Nothing was promoted. The three-branch result is a promising retention signal accompanied by acquisition and Foraging costs; the current evidence does not establish generalization.
 
 **Artifact:** [four-seed screen](results/exp72_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.
+
+## #73 — Belief-Synced Branch Readouts and Active-Contact Regime Guard
+
+**Base checkpoint.** Branched from #72 commit `87b3b03` (`exp72-competence-gated-dendritic`) onto `exp73-belief-consolidation-fix`.
+
+**Audit of the suspected consolidation bug.** The hypothesis was that `Synapse::stable` summed all branches, blocking Branch 1 consolidation whenever Branch 0 was strong and mixing Red and Blue strengths in the critic. The code did not support that hypothesis. `Synapse::consolidate_branches` already set `stable = stable_for_belief(belief)` and moved each branch toward the labile trace against its own value. `Lattice::consolidate_reward_contact` checked its early-return condition against the belief-weighted readout. The critic (`RewardSystem::value_of`), spike transmission (`transmitted_weight_at`) and motor readout all use `weight_for_belief`. The only inconsistency was that the cached scalar `stable` and `weight` fields stayed at the previous belief until the contact was next touched. With `integrated_default`, no behaviour-relevant code reads those scalars while branches are enabled; cue-triggered replay reads them but is disabled. This could not have caused the #69/#72 results.
+
+**Mechanism changes.**
+- *Readout sync:* when the regime belief changes, `RewardSystem::sync_branch_readouts` updates the cached `stable` and `weight` of contacts that are still tagged. This affects consistency and instrumentation only; consolidation was already branch-correct and is unchanged.
+- *Active-contact guard (replaces #72's recruitment bypass):* when `dendritic_competence_threshold > 0` during learning, a negative prediction error or sensory stall can shift the regime only if:
+  - global competence has reached the threshold; and
+  - a currently tagged motor contact already has belief-weighted stable strength ≥ 0.20. This check is waived once belief in Branch 0 falls below 0.5.
+
+  The guard reads local consolidation state on the contradicted decision plus the broadly distributed competence signal. It contains no task-specific information. The 0.20 mastery level is a fixed constant and was not tuned. Frozen recall is still not gated.
+
+Branching stays opt-in. New Rust tests check that:
+- after Branch 0 reaches 0.55 and belief moves to Branch 1, the scalar readouts show Branch 1's 0.0, and two consolidations write 0.18 and then 0.279 into Branch 1 without changing Branch 0;
+- a fresh tagged contact does not recruit a regime at competence 0.80, while the same contact at stable 0.30 does.
+
+The #72 gate test now tags its contact, and the frozen-switch test now checks stored traces instead of the cached weight. `cargo test`, 295 Python tests, `git diff --check` and every `experiments.engine_regression` scenario passed. The screen's `integrated_default` control reproduced #62/#72 exactly (geo mean 0.8649777429815745, identical per-seed values), so the single-branch path is bit-identical.
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; 2,048 sequential trials per order and 1,024 Dungeon episodes per phase.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Foraging uncued / cued | Geo. mean norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (#62 control) | 0.8218 | 0.9385 | 0.9083 | 0.5750 | 0.9792 | 0.7324 | 56.00 / 113.75 | 0.864978 |
+| #72 `comp_dendritic_3` (reference) | 0.8115 | 0.9204 | 0.8333 | 0.6000 | 1.0000 | 0.8379 | 52.50 / 101.75 | 0.870584 |
+| `dendritic_2_fixed` | 0.7710 | 0.9512 | 0.8292 | 0.6500 | 1.0000 | 0.6191 | 51.25 / 106.50 | 0.813218 |
+| `dendritic_3_fixed` | 0.8154 | 0.9458 | 0.8417 | **0.7750** | 1.0000 | 0.7988 | 57.00 / 97.75 | **0.874322** |
+
+`dendritic_3_fixed` had the highest screen geometric mean of any dendritic variant so far. Red-after-Blue rose from 0.575 to 0.775, reaching at least 0.667 on all four seeds, compared with 0.367 for the control on seed 47. Sequential retention, uncued Foraging, Doors and Signaling also met or exceeded the control. Dungeon acquisition remained about 0.07 below the control, as in #69/#72. Cued Foraging fell to 97.75, mainly because seed 17 scored 57 against the control's 86. `dendritic_2_fixed` regressed Signaling and Sequential speed and missed the geometric-mean gate.
+
+**Confirmation and promotion decision.** The prespecified screen gate required a geometric mean above 0.864978, Foraging of at least 55.0 / 112.0, and Dungeon acquisition of at least 0.900. `dendritic_3_fixed` passed the geometric mean and uncued Foraging, but failed Dungeon acquisition (0.842) and cued Foraging (97.75). `dendritic_2_fixed` failed several conditions. The 12-seed confirmation and the 12-seed Cognitive Suite were therefore not run, nothing was promoted, and `experiments.engine_regression` was run only as a correctness check.
+
+**Neural vs. external.** Regime belief is a single brain-wide scalar vector inside `RewardSystem`. It is not inferred from task identity, and the environment cannot see or set it. The guard depends only on synaptic consolidation and reward history. Episode boundaries still do not reset belief. The fixed constants (threshold 0.20, mastery level 0.20, shift size) are design choices, not learned values.
+
+**Interpretation.** Requiring a mastered contact before recruitment seems to reduce false recruitment in three-branch mode. Red-after-Blue retention improved further, and Sequential retention and Signaling did not regress. This is a four-seed result and does not show generalisation. The acquisition cost persists across #69, #72 and #73, which suggests it does not come from when regimes switch. The cause is more likely the extra branches themselves: each new branch starts from zero stable strength, and the labile and fast traces are shared. The cued-Foraging drop rests mostly on one seed and needs more seeds before it can be attributed to the mechanism.
+
+**Artifact:** [four-seed screen](results/exp73_screen.jsonl). Confirmation and Cognitive Suite artifacts were not generated because the prespecified gate failed.

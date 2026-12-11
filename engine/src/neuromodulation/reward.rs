@@ -14,6 +14,8 @@ const SYNAPTIC_SURPRISE_THRESHOLD: f64 = 0.5;
 const SYNAPTIC_LTP_GAIN: f64 = 1.1;
 const SYNAPTIC_RELEASE_INERTIA: f64 = 0.1;
 const CONSOLIDATION_CONTEXT_SIMILARITY: f64 = 0.85;
+/// Belief-weighted stable strength an active motor contact needs before a learning-time regime switch.
+const ACTIVE_CONTACT_MASTERY: f64 = 0.20;
 
 fn sensory_cosine(first: &SensoryPattern, second: &SensoryPattern) -> f64 {
     if first.is_empty() || second.is_empty() {
@@ -292,20 +294,54 @@ impl RewardSystem {
         }
     }
 
-    pub fn observe_regime_stall(&mut self, learning: bool) {
-        self.shift_regime_if_allowed(0.5, learning);
+    pub fn observe_regime_stall(&mut self, lattice: &mut Lattice, learning: bool) {
+        self.shift_regime_if_allowed(lattice, 0.5, learning);
     }
 
-    fn regime_switch_allowed(&self, learning: bool) -> bool {
+    /// Strongest belief-weighted consolidated strength among motor contacts still tagged
+    /// by the current decision.
+    fn max_active_stable(&self, lattice: &Lattice) -> f64 {
+        let mut strongest: f64 = 0.0;
+        for ((source, target), (value, tagged)) in self.eligibility.iter() {
+            if !self.motors.contains(&target) || value * ppow(self.decay, (self.tick - tagged) as f64) < 1e-6 {
+                continue;
+            }
+            if let Some(index) = self.eligible(lattice, source, target) {
+                strongest = pmax(strongest, lattice.nodes[source].links[index].stable_for_belief(&self.regime_belief));
+            }
+        }
+        strongest
+    }
+
+    /// During learning, a new regime is recruited only once the brain is broadly competent
+    /// and the contradicted decision itself rests on a consolidated contact.
+    fn regime_switch_allowed(&self, lattice: &Lattice, learning: bool) -> bool {
         !learning
             || self.dendritic_competence_threshold == 0.0
-            || self.global_competence >= self.dendritic_competence_threshold
-            || self.branch_usage.iter().skip(1).any(|usage| *usage > 0.0)
+            || (self.global_competence >= self.dendritic_competence_threshold
+                && (self.regime_belief[0] < 0.5 || self.max_active_stable(lattice) >= ACTIVE_CONTACT_MASTERY))
     }
 
-    fn shift_regime_if_allowed(&mut self, magnitude: f64, learning: bool) {
-        if self.regime_switch_allowed(learning) {
-            self.shift_regime_on_surprise(magnitude, learning);
+    fn shift_regime_if_allowed(&mut self, lattice: &mut Lattice, magnitude: f64, learning: bool) {
+        if !self.has_multiple_branches() || !self.regime_switch_allowed(lattice, learning) { return; }
+        let before = self.regime_belief.clone();
+        self.shift_regime_on_surprise(magnitude, learning);
+        if self.regime_belief != before {
+            self.sync_branch_readouts(lattice);
+        }
+    }
+
+    /// Re-express the scalar stable/weight of tagged contacts under the current belief.
+    pub fn sync_branch_readouts(&self, lattice: &mut Lattice) {
+        if !self.has_multiple_branches() { return; }
+        for ((source, target), _) in self.eligibility.iter() {
+            if !lattice.alive(source) { continue; }
+            if let Some(link) = lattice.nodes[source].link_mut(target) {
+                if link.stable_branches.len() == self.regime_belief.len() {
+                    link.stable = link.stable_for_belief(&self.regime_belief);
+                    link.refresh_weight();
+                }
+            }
         }
     }
 
@@ -1030,7 +1066,7 @@ impl RewardSystem {
         };
         self.last_prediction_error = total - expected;
         if self.last_prediction_error < -0.35 {
-            self.shift_regime_if_allowed(-self.last_prediction_error, self.learning);
+            self.shift_regime_if_allowed(lattice, -self.last_prediction_error, self.learning);
         }
         if !self.learning {
             return Ok(0);
