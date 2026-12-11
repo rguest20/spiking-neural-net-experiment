@@ -9,6 +9,7 @@ impl Brain {
         self.endogenous_boundaries += 1;
         self.endogenous_event_peak_value = 0.0;
         self.endogenous_consecutive_omission_streak = 0;
+        self.prev_omission_motor = None;
         if let Some(mut system) = self.lattice.reward.take() {
             system.close_chain();
             system.clear_failure_brakes(&mut self.lattice);
@@ -350,9 +351,19 @@ impl Brain {
             && self.endogenous_peak_drop_threshold > 0.0
             && self.endogenous_event_peak_value > self.endogenous_peak_drop_threshold;
         if self.ignore_terminal_flag && self.endogenous_consecutive_omissions > 0 && reward <= 0.0 {
-            self.endogenous_consecutive_omission_streak = self.endogenous_consecutive_omission_streak.saturating_add(1);
+            if self.endogenous_omissions_require_same_action {
+                if self.last_outcome_motor.is_some() && self.last_outcome_motor == self.prev_omission_motor {
+                    self.endogenous_consecutive_omission_streak = self.endogenous_consecutive_omission_streak.saturating_add(1);
+                } else {
+                    self.endogenous_consecutive_omission_streak = 1;
+                }
+                self.prev_omission_motor = self.last_outcome_motor;
+            } else {
+                self.endogenous_consecutive_omission_streak = self.endogenous_consecutive_omission_streak.saturating_add(1);
+            }
         } else {
             self.endogenous_consecutive_omission_streak = 0;
+            if reward > 0.0 { self.prev_omission_motor = None; }
         }
         let consecutive_omission_boundary = self.ignore_terminal_flag
             && self.endogenous_consecutive_omissions > 0
@@ -469,6 +480,52 @@ mod tests {
         assert_eq!(brain.endogenous_boundaries, 1);
         assert_eq!(brain.endogenous_consecutive_omission_boundaries, 1);
         assert_eq!(brain.endogenous_consecutive_omission_streak, 0);
+    }
+
+    fn omit_after(brain: &mut Brain, motor: Id) {
+        brain.last_outcome_motor = Some(motor);
+        brain.feedback(0.0, false).unwrap();
+    }
+
+    #[test]
+    fn legacy_consecutive_omissions_ignore_motor_identity_when_opt_out() {
+        let mut brain = brain();
+        brain.endogenous_consecutive_omissions = 2;
+        assert!(!brain.endogenous_omissions_require_same_action);
+        let motors = brain.all_motors();
+        omit_after(&mut brain, motors[0]);
+        assert_eq!(brain.endogenous_consecutive_omission_streak, 1);
+        omit_after(&mut brain, motors[1]);
+        assert_eq!(brain.endogenous_consecutive_omission_boundaries, 1);
+        assert_eq!(brain.endogenous_boundaries, 1);
+    }
+
+    #[test]
+    fn same_action_omissions_close_but_alternating_actions_keep_chain_open() {
+        let mut repeated = brain();
+        repeated.endogenous_consecutive_omissions = 2;
+        repeated.endogenous_omissions_require_same_action = true;
+        let motors = repeated.all_motors();
+        omit_after(&mut repeated, motors[0]);
+        assert_eq!(repeated.endogenous_consecutive_omission_streak, 1);
+        assert_eq!(repeated.endogenous_consecutive_omission_boundaries, 0);
+        omit_after(&mut repeated, motors[0]);
+        assert_eq!(repeated.endogenous_consecutive_omission_boundaries, 1);
+        assert_eq!(repeated.endogenous_boundaries, 1);
+        assert_eq!(repeated.endogenous_consecutive_omission_streak, 0);
+        assert_eq!(repeated.prev_omission_motor, None);
+
+        let mut alternating = brain();
+        alternating.endogenous_consecutive_omissions = 2;
+        alternating.endogenous_omissions_require_same_action = true;
+        let motors = alternating.all_motors();
+        omit_after(&mut alternating, motors[0]);
+        omit_after(&mut alternating, motors[1]);
+        omit_after(&mut alternating, motors[0]);
+        assert_eq!(alternating.endogenous_consecutive_omission_boundaries, 0);
+        assert_eq!(alternating.endogenous_boundaries, 0);
+        assert_eq!(alternating.endogenous_consecutive_omission_streak, 1);
+        assert_eq!(alternating.prev_omission_motor, Some(motors[0]));
     }
 }
 

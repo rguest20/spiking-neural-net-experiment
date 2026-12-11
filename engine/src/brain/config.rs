@@ -51,6 +51,8 @@ pub struct Config {
     pub endogenous_peak_drop_threshold: f64,
     /// Close an event after this many consecutive non-positive outcomes; zero disables it.
     pub endogenous_consecutive_omissions: u32,
+    /// Require repeated non-positive feedback to follow the same motor action before closing an event.
+    pub endogenous_omissions_require_same_action: bool,
     pub cue_triggered_replay: bool,
     pub cue_replay_ticks: usize,
     pub cue_replay_cooldown: i64,
@@ -148,6 +150,7 @@ impl Default for Config {
             endogenous_omission_threshold: 0.0,
             endogenous_peak_drop_threshold: 0.0,
             endogenous_consecutive_omissions: 0,
+            endogenous_omissions_require_same_action: false,
             cue_triggered_replay: false,
             cue_replay_ticks: 4,
             cue_replay_cooldown: 16,

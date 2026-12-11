@@ -418,6 +418,7 @@ fn recall_stall_gate_keeps_learning_trajectory_at_exp80_digest() {
         let mut config = Config::from_toml_str(include_str!("../../configs/integrated_default.toml")).unwrap();
         config.seed = 29;
         config.vte_stall_uncertainty = enabled;
+        config.endogenous_omissions_require_same_action = false;
         let mut brain = Brain::new(config).unwrap();
         let mut hash = 0xcbf29ce484222325_u64;
         let mut fold = |bits: u64| { hash = (hash ^ bits).wrapping_mul(0x100000001b3); };

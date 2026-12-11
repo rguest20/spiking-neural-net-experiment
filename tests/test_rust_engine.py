@@ -240,6 +240,7 @@ class RustEngineTest(unittest.TestCase):
         pre_spiking.update(dendritic_branches=1, dendritic_competence_threshold=0.0,
                            dendritic_require_volatility=False)
         pre_spiking["vte_stall_uncertainty"] = False
+        pre_spiking["endogenous_omissions_require_same_action"] = False
         cases = {
             "baseline": {"systems": ("reward",), **PREVIOUS_DEFAULTS},
             "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},

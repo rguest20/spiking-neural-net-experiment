@@ -25,6 +25,7 @@ failed_action_clear_on_reward = true
 ignore_terminal_flag = true
 endogenous_omission_threshold = 0.15
 endogenous_consecutive_omissions = 2
+endogenous_omissions_require_same_action = true
 failure_jitter_gain = 0.35
 
 vte_lookahead = true

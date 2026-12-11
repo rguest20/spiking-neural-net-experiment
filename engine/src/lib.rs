@@ -74,7 +74,7 @@ mod python {
             ignore_terminal_flag,
             endogenous_omission_threshold,
             endogenous_peak_drop_threshold,
-            endogenous_consecutive_omissions,
+            endogenous_consecutive_omissions, endogenous_omissions_require_same_action,
             cue_triggered_replay, cue_replay_ticks, cue_replay_cooldown, cue_replay_stabilization,
             failure_jitter_gain, event_uncertainty, readout_decay, predictive_associations,
             inhibitory_readout, bias_credit, reward_alarm_gain, surprise_exploration, surprise_mode,

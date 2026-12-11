@@ -37,6 +37,7 @@ STABILITY_PREVIOUS = {
     "forward_model_rate": 0.15,
     "vte_habit_attenuation": 0.0,
     "vte_stall_uncertainty": False,
+    "endogenous_omissions_require_same_action": False,
 }
 # The integrated stack before the tournament promotion (configs/integrated_previous.toml).
 INTEGRATED_PREVIOUS_OPTIONS = {
@@ -75,6 +76,7 @@ INTEGRATED_OPTIONS = {
     **BIOLOGICAL_64_OPTIONS,
     **FAILURE_BRAKE_OPTIONS,
     "vte_stall_uncertainty": True,
+    "endogenous_omissions_require_same_action": True,
 }
 VTE_REFEREE_OPTIONS = {
     "failed_action_decay": 0.985,
@@ -87,6 +89,7 @@ VTE_REFEREE_OPTIONS = {
     "forward_model_rate": 0.15,
     "vte_habit_attenuation": 0.7,
     "vte_stall_uncertainty": True,
+    "endogenous_omissions_require_same_action": True,
 }
 PREVIOUS_DEFAULTS = {
     "inhibitory_readout": False,
@@ -175,6 +178,7 @@ def load_config(preset_or_path: str, overrides: dict | None = None) -> dict:
         "endogenous_omission_threshold": 0.0,
         "endogenous_peak_drop_threshold": 0.0,
         "endogenous_consecutive_omissions": 0,
+        "endogenous_omissions_require_same_action": False,
         "vte_lookahead": False,
         "spiking_vte": False,
         "vte_max_depth": 1,
