@@ -139,6 +139,9 @@ pub struct Synapse {
     pub context: Option<Box<SynapticContext>>,
     pub labile: f64,
     pub stable: f64,
+    /// Per-regime consolidated strengths for the opt-in dendritic branch experiment.
+    /// Empty retains the historical scalar stable trace exactly.
+    pub stable_branches: Vec<f64>,
     pub contradictions: i64,
     pub metaplastic: bool,
     pub capture_ready: bool,
@@ -152,6 +155,61 @@ pub struct Synapse {
 }
 
 impl Synapse {
+    pub fn stable_for_belief(&self, belief: &[f64]) -> f64 {
+        if self.stable_branches.len() != belief.len() || self.stable_branches.is_empty() {
+            return self.stable;
+        }
+        self.stable_branches.iter().zip(belief).map(|(stable, weight)| stable * weight).sum()
+    }
+
+    pub fn weight_for_belief(&self, belief: &[f64]) -> f64 {
+        if self.kind == SynKind::Plain {
+            return self.weight;
+        }
+        let stable = self.stable_for_belief(belief);
+        let mut magnitude = pmax(0.0, pmax(self.labile, stable) + self.fast);
+        if self.soft_capture.is_some() {
+            magnitude = magnitude.min(LABILE_LIMIT);
+        }
+        if self.kind == SynKind::Inhibitory { -magnitude } else { magnitude }
+    }
+
+    pub fn initialize_stable_branches(&mut self, count: usize) {
+        if self.stable_branches.len() != count {
+            self.stable_branches = vec![self.stable; count];
+        }
+    }
+
+    pub fn consolidate_branches(&mut self, belief: &[f64], gain: f64) {
+        if self.stable_branches.len() != belief.len() || belief.is_empty() { return; }
+        for (stable, weight) in self.stable_branches.iter_mut().zip(belief) {
+            *stable += 0.45 * gain * (*weight) * pmax(0.0, self.labile - *stable);
+        }
+        self.stable = self.stable_for_belief(belief);
+        self.refresh_weight();
+    }
+
+    pub fn resolve_labile_branches(&mut self, belief: &[f64]) {
+        if self.stable_branches.len() != belief.len() || belief.is_empty() { self.resolve_labile(); return; }
+        if self.metaplastic {
+            if self.capture_ready {
+                let before = self.stable_for_belief(belief);
+                self.consolidate_branches(belief, 1.0);
+                if let Some(context) = self.soft_capture.as_mut() {
+                    let captured = context.pending.take();
+                    if self.stable > before && context.consolidated.is_none() { context.consolidated = captured; }
+                }
+                self.capture_ready = false;
+            } else {
+                let stable = self.stable_for_belief(belief);
+                self.labile += 0.1 * (stable - self.labile);
+                self.refresh_weight();
+            }
+        } else {
+            self.consolidate_branches(belief, 1.0);
+        }
+    }
+
     pub fn plain(target: Id, weight: f64, plastic: bool) -> Self {
         Synapse {
             target,
@@ -161,6 +219,7 @@ impl Synapse {
             context: None,
             labile: 0.0,
             stable: 0.0,
+            stable_branches: Vec::new(),
             contradictions: 0,
             metaplastic: false,
             capture_ready: false,
@@ -221,6 +280,20 @@ impl Synapse {
         self.contradictions = (self.contradictions + 1).min(CONTRADICTIONS_REQUIRED);
         if self.contradictions == CONTRADICTIONS_REQUIRED {
             self.stable *= 1.0 - rate;
+            self.refresh_weight();
+        }
+    }
+
+    pub fn contradict_branches(&mut self, rate: f64, belief: &[f64]) {
+        self.contradictions = (self.contradictions + 1).min(CONTRADICTIONS_REQUIRED);
+        if self.contradictions == CONTRADICTIONS_REQUIRED {
+            if self.stable_branches.len() == belief.len() && !belief.is_empty() {
+                for (stable, weight) in self.stable_branches.iter_mut().zip(belief) {
+                    *stable *= 1.0 - rate * weight;
+                }
+            } else {
+                self.stable *= 1.0 - rate;
+            }
             self.refresh_weight();
         }
     }

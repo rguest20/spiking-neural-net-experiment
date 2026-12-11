@@ -22,7 +22,7 @@ from brain.options import load_config
 
 
 SEEDS = (17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97, 101)
-CANDIDATES = ("integrated_default", "vte_referee", "no_vte_ablation", "vte_depth_2")
+CANDIDATES = ("integrated_default", "vte_referee", "no_vte_ablation", "vte_depth_2", "dendritic_2", "dendritic_3")
 RISK_ACTIONS = ("steady", "volatile")
 CHAIN_ACTIONS = ("action0", "action1")
 GRID_ACTIONS = ("north", "south", "east", "west")
@@ -47,6 +47,9 @@ def preset_options(candidate: str) -> dict:
     if candidate == "vte_depth_2":
         options = load_config("integrated_default")
         options["vte_rollout_depth"] = 2
+    elif candidate in ("dendritic_2", "dendritic_3"):
+        options = load_config("integrated_default")
+        options["dendritic_branches"] = int(candidate[-1])
     elif candidate == "no_vte_ablation":
         options = load_config("integrated_default")
         options.update({
@@ -359,7 +362,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", nargs="+", type=int, default=list(SEEDS))
     parser.add_argument("--presets", nargs="+", choices=CANDIDATES, default=list(CANDIDATES))
-    parser.add_argument("--output", type=Path, default=Path("exp59_cognitive_suite.jsonl"))
+    parser.add_argument("--output", type=Path, default=Path("results/exp59_cognitive_suite.jsonl"))
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     metadata = {

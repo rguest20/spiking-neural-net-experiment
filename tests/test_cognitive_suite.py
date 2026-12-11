@@ -39,7 +39,7 @@ class _AlwaysActionZero:
 
 class CognitiveSuiteTests(unittest.TestCase):
     def test_production_candidates_and_continuous_vte_ablation_options(self):
-        self.assertEqual(CANDIDATES, ("integrated_default", "vte_referee", "no_vte_ablation", "vte_depth_2"))
+        self.assertEqual(CANDIDATES, ("integrated_default", "vte_referee", "no_vte_ablation", "vte_depth_2", "dendritic_2", "dendritic_3"))
         self.assertTrue(preset_options("integrated_default")["ignore_terminal_flag"])
         ablation = preset_options("no_vte_ablation")
         self.assertTrue(ablation["ignore_terminal_flag"])
@@ -50,6 +50,8 @@ class CognitiveSuiteTests(unittest.TestCase):
         depth_two = preset_options("vte_depth_2")
         self.assertEqual(depth_two["vte_rollout_depth"], 2)
         self.assertEqual(preset_options("integrated_default")["vte_rollout_depth"], 2)
+        self.assertEqual(preset_options("dendritic_2")["dendritic_branches"], 2)
+        self.assertEqual(preset_options("dendritic_3")["dendritic_branches"], 3)
 
     def test_risk_trap_has_stable_observation_and_expected_arm_returns(self):
         env = RiskRewardTrap(5)

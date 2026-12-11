@@ -62,6 +62,7 @@ pub fn link_dict<'py>(py: Python<'py>, brain: &Brain, link: &Synapse) -> PyResul
     d.set_item("weight", link.weight)?;
     d.set_item("labile", link.labile)?;
     d.set_item("stable", link.stable)?;
+    if !link.stable_branches.is_empty() { d.set_item("stable_branches", &link.stable_branches)?; }
     d.set_item("fast", link.fast)?;
     d.set_item("failure_brake", link.failure_brake)?;
     d.set_item("contradictions", link.contradictions)?;
@@ -374,6 +375,10 @@ pub fn reward_state<'py>(py: Python<'py>, brain: &Brain) -> PyResult<Option<Boun
     d.set_item("paused_outcomes", r.paused_outcomes)?;
     d.set_item("critic_updates", r.critic_updates)?;
     d.set_item("last_shortfall", r.last_shortfall)?;
+    if r.has_multiple_branches() {
+        d.set_item("regime_belief", &r.regime_belief)?;
+        d.set_item("branch_usage", &r.branch_usage)?;
+    }
     let frustration = PyDict::new(py);
     for (&e, &(v, t)) in &r.frustration {
         frustration.set_item(edge(py, brain, e)?, (v, t))?;

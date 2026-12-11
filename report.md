@@ -187,8 +187,8 @@ parameter search or cognitive controller is introduced here.
 
 Artifacts (local JSONL files follow the repository's existing ignore rule):
 
-- [Full fresh confirmation](referee_theta_confirm.jsonl).
-- [Seed 29/101 route, depth, precision and duty records](referee_theta_trace.jsonl).
+- [Full fresh confirmation](results/referee_theta_confirm.jsonl).
+- [Seed 29/101 route, depth, precision and duty records](results/referee_theta_trace.jsonl).
 
 Reproduction, after building the release extension:
 
@@ -197,8 +197,8 @@ Reproduction, after building the release extension:
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_theta_confirm.jsonl
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_theta_trace.jsonl
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_theta_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_theta_trace.jsonl
 ```
 
 Use a fresh tournament output filename when rerunning changed source; completed

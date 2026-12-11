@@ -29,6 +29,7 @@ pub struct RewardOptions {
     pub pairing_decay: Option<f64>,
     pub tag_capture: f64,
     pub reconsolidate: bool,
+    pub dendritic_branches: usize,
     /// Scale reward updates down as a contact's slowly consolidated component grows.
     pub synaptic_inertia: f64,
     pub competence_gated_inertia: bool,
@@ -65,6 +66,8 @@ pub struct RewardSystem {
     pub pairing_decay: f64,
     pub tag_capture: f64,
     pub reconsolidate: bool,
+    pub regime_belief: Vec<f64>,
+    pub branch_usage: Vec<f64>,
     pub synaptic_inertia: f64,
     pub competence_gated_inertia: bool,
     pub synaptic_asymmetry: bool,
@@ -130,7 +133,7 @@ pub struct RewardSystem {
 
 impl RewardSystem {
     pub fn new(options: RewardOptions) -> Self {
-        RewardSystem {
+        let mut system = RewardSystem {
             positive: usize::MAX,
             negative: usize::MAX,
             motors: HashSet::new(),
@@ -141,6 +144,8 @@ impl RewardSystem {
             pairing_decay: options.pairing_decay.unwrap_or(options.decay),
             tag_capture: options.tag_capture,
             reconsolidate: options.reconsolidate,
+            regime_belief: vec![0.0; options.dendritic_branches.max(1)],
+            branch_usage: vec![0.0; options.dendritic_branches.max(1)],
             synaptic_inertia: options.synaptic_inertia,
             competence_gated_inertia: options.competence_gated_inertia,
             synaptic_asymmetry: options.synaptic_asymmetry,
@@ -199,7 +204,12 @@ impl RewardSystem {
             feedback_count: 0,
             reward_updates: 0,
             critic_updates: 0,
+        };
+        if !system.regime_belief.is_empty() {
+            system.regime_belief[0] = 1.0;
+            system.branch_usage[0] = 1.0;
         }
+        system
     }
 
     /// Add the two innate outcome cells to the lattice.
@@ -228,6 +238,66 @@ impl RewardSystem {
 
     pub fn volatility(&self) -> f64 {
         pmax(0.0, self.surprise_fast - self.surprise_slow)
+    }
+
+    pub fn has_multiple_branches(&self) -> bool {
+        self.regime_belief.len() > 1
+    }
+
+    fn dominant_branch(&self) -> usize {
+        self.regime_belief.iter().enumerate().max_by(|(ia, a), (ib, b)|
+            a.total_cmp(b).then_with(|| ib.cmp(ia))).map(|(index, _)| index).unwrap_or(0)
+    }
+
+    /// Let the current attractor slowly recover between discrete prediction surprises.
+    fn persist_regime_belief(&mut self, elapsed: i64, learning: bool) {
+        if !self.has_multiple_branches() || elapsed <= 0 { return; }
+        let active = self.dominant_branch();
+        let retention = ppow(0.995, elapsed as f64);
+        for belief in &mut self.regime_belief { *belief *= retention; }
+        self.regime_belief[active] += 1.0 - psum(self.regime_belief.iter().copied());
+        if learning {
+            self.branch_usage[active] += elapsed as f64 * self.regime_belief[active];
+        }
+    }
+
+    /// Allocate probability to the least-believed alternative. Experience breaks ties;
+    /// frozen recall is restricted to experienced compartments.
+    pub fn shift_regime_on_surprise(&mut self, magnitude: f64, learning: bool) {
+        if !self.has_multiple_branches() || !magnitude.is_finite() || magnitude <= 0.0 { return; }
+        let active = self.dominant_branch();
+        let dominant = self.regime_belief[active];
+        if dominant <= 0.5 { return; }
+        let experienced: Vec<usize> = (0..self.branch_usage.len())
+            .filter(|&index| index != active && self.branch_usage[index] > 0.0).collect();
+        let candidates: Vec<usize> = if learning {
+            (0..self.regime_belief.len()).filter(|&index| index != active).collect()
+        } else {
+            experienced
+        };
+        let Some(alternative) = candidates.into_iter().min_by(|&a, &b|
+            self.regime_belief[a].total_cmp(&self.regime_belief[b])
+                .then_with(|| (self.branch_usage[b] > 0.0).cmp(&(self.branch_usage[a] > 0.0)))
+                .then_with(|| a.cmp(&b))) else { return };
+        let moved = pmin(dominant, 0.45 * magnitude);
+        if moved <= 0.0 { return; }
+        self.regime_belief[active] -= moved;
+        self.regime_belief[alternative] += moved;
+        if learning && self.branch_usage[alternative] == 0.0 {
+            // Recruitment records experience without granting a usage count during recall.
+            self.branch_usage[alternative] = moved;
+        }
+    }
+
+    pub fn observe_regime_stall(&mut self, learning: bool) {
+        self.shift_regime_on_surprise(0.5, learning);
+    }
+
+    pub fn reset_regime_belief(&mut self) {
+        if self.has_multiple_branches() {
+            self.regime_belief.fill(0.0);
+            self.regime_belief[0] = 1.0;
+        }
     }
 
     pub fn predicted_reward(&self) -> f64 {
@@ -397,6 +467,7 @@ impl RewardSystem {
         }
         self.tick = tick;
         self.learning = learning;
+        self.persist_regime_belief(elapsed as i64, learning);
         if !self.braked_links.is_empty() {
             self.decay_failure_brakes(lattice, tick);
         }
@@ -546,15 +617,17 @@ impl RewardSystem {
             return false;
         }
         let eligibility = eligibility.clamp(0.0, 1.0);
+        let branched = self.has_multiple_branches();
+        if branched { link.initialize_stable_branches(self.regime_belief.len()); }
         let before = (link.labile, link.stable, link.fast, link.weight);
-        let stored = link.soft_capture.get_or_insert_with(Default::default);
+        link.soft_capture.get_or_insert_with(Default::default);
         link.metaplastic = true;
-        let stable = link.stable;
+        let stable = link.stable_for_belief(&self.regime_belief);
         let weakening = change < 0.0;
         let mut release = false;
         if weakening && stable > 0.0 && self.synaptic_error_release
             && eligibility > 0.0 && eligibility * prediction_error.abs() > SYNAPTIC_SURPRISE_THRESHOLD {
-            release = stored.consolidated.as_ref().is_some_and(|context|
+            release = link.soft_capture.as_ref().and_then(|stored| stored.consolidated.as_ref()).is_some_and(|context|
                 sensory_cosine(&self.sensory_pattern, context) > CONSOLIDATION_CONTEXT_SIMILARITY);
             if release {
                 self.context_releases += 1;
@@ -576,12 +649,22 @@ impl RewardSystem {
         }
         if release && link.labile < stable {
             // Permit an ordinary, attenuated depression step on the stable component.
-            link.stable = (stable + delta).max(link.labile).clamp(0.0, LABILE_LIMIT);
+            if branched {
+                for (branch, belief) in link.stable_branches.iter_mut().zip(&self.regime_belief) {
+                    if *belief > 0.0 {
+                        *branch = (*branch + delta * belief).max(link.labile).clamp(0.0, LABILE_LIMIT);
+                    }
+                }
+                link.stable = link.stable_for_belief(&self.regime_belief);
+            } else {
+                link.stable = (stable + delta).max(link.labile).clamp(0.0, LABILE_LIMIT);
+            }
         }
         if delta > 0.0 && eligibility * capture_reward > SYNAPTIC_CAPTURE_THRESHOLD {
             link.capture_ready = true;
-            if self.synaptic_error_release && stored.pending.is_none() && !self.sensory_pattern.is_empty() {
-                stored.pending = Some(self.sensory_pattern.clone());
+            if self.synaptic_error_release && !self.sensory_pattern.is_empty() {
+                let stored = link.soft_capture.as_mut().unwrap();
+                if stored.pending.is_none() { stored.pending = Some(self.sensory_pattern.clone()); }
             }
         }
         link.refresh_weight();
@@ -603,6 +686,10 @@ impl RewardSystem {
         let stable_gain = lattice.temporal_gain(&lattice.nodes[source].links[index]);
         let node = &mut lattice.nodes[source];
         let link = &mut node.links[index];
+        let branched = self.has_multiple_branches();
+        if branched { link.initialize_stable_branches(self.regime_belief.len()); }
+        let stable_readout = link.stable_for_belief(&self.regime_belief);
+        if branched { link.stable = stable_readout; }
         let mut change = if link.kind == SynKind::Inhibitory { -change } else { change };
         if self.context_gated_plasticity && self.motors.contains(&target) {
             change *= stable_gain;
@@ -621,7 +708,7 @@ impl RewardSystem {
             return true;
         }
         let before = (link.labile, link.stable, link.contradictions, link.weight);
-        let stable = link.stable;
+        let stable = stable_readout;
         let protect_stable = self.context_protected_contradiction
             && self.motors.contains(&target)
             && stable_gain < CONSOLIDATION_CONTEXT_SIMILARITY;
@@ -653,7 +740,12 @@ impl RewardSystem {
             if surprising {
                 // A repeatedly surprising, actively tagged contact can reconsolidate.
                 if !protect_stable {
-                    link.contradict(0.15);
+                    if branched {
+                        link.contradict_branches(0.15, &self.regime_belief);
+                        link.stable = link.stable_for_belief(&self.regime_belief);
+                    } else {
+                        link.contradict(0.15);
+                    }
                 }
             }
         } else if self.stable_writes_paused && change < 0.0 {
@@ -662,9 +754,23 @@ impl RewardSystem {
             // Mismatched context may update the labile trace but cannot erode stable motor strength.
         } else if !self.synaptic_asymmetry && change < 0.0 && link.stable > link.labile && self.reconsolidate {
             // A reactivated, contradicted memory becomes labile.
-            link.stable = pmax(link.labile, link.stable + change * stable_gain);
+            if branched {
+                for (branch, belief) in link.stable_branches.iter_mut().zip(&self.regime_belief) {
+                    if *branch > link.labile {
+                        *branch = pmax(link.labile, *branch + change * stable_gain * belief);
+                    }
+                }
+                link.stable = link.stable_for_belief(&self.regime_belief);
+            } else {
+                link.stable = pmax(link.labile, link.stable + change * stable_gain);
+            }
         } else if !self.synaptic_asymmetry && change < 0.0 && link.stable > link.labile {
-            link.contradict(pmin(0.04, change.abs() * stable_gain));
+            if branched {
+                link.contradict_branches(pmin(0.04, change.abs() * stable_gain), &self.regime_belief);
+                link.stable = link.stable_for_belief(&self.regime_belief);
+            } else {
+                link.contradict(pmin(0.04, change.abs() * stable_gain));
+            }
         } else if change > 0.0 {
             link.contradictions = (link.contradictions - 1).max(0);
         }
@@ -773,7 +879,10 @@ impl RewardSystem {
             }
             for (index, cell) in self.cells().into_iter().enumerate() {
                 if let Some(link) = lattice.nodes[source].link(cell) {
-                    drive[index] += pmax(0.0, link.weight);
+                    let weight = if self.has_multiple_branches() {
+                        link.weight_for_belief(&self.regime_belief)
+                    } else { link.weight };
+                    drive[index] += pmax(0.0, weight);
                 }
             }
         }
@@ -904,6 +1013,9 @@ impl RewardSystem {
             _ => self.predicted_reward(),
         };
         self.last_prediction_error = total - expected;
+        if self.last_prediction_error < -0.35 {
+            self.shift_regime_on_surprise(-self.last_prediction_error, self.learning);
+        }
         if !self.learning {
             return Ok(0);
         }

@@ -67,7 +67,7 @@ mod python {
         fields!(
             seed, menus, plasticity, curiosity, credit, exploration, context_mode,
             action_recency_gain, action_recency_decay, relay_copies, recurrent_context,
-            associative, systems, reward_pairing_decay, reward_tag_capture, reward_reconsolidation,
+            associative, systems, reward_pairing_decay, reward_tag_capture, reward_reconsolidation, dendritic_branches,
             synaptic_inertia, competence_gated_inertia, synaptic_asymmetry, synaptic_soft_bounds,
             synaptic_error_release, temporal_context, uncertainty_pause, context_gated_plasticity,
             context_protected_contradiction, failed_action_brake, failed_action_decay, failed_action_clear_on_reward,

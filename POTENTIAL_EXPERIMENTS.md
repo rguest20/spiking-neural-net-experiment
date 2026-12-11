@@ -621,3 +621,21 @@ These are hypotheses to test against the [current failure modes](FAILURE_MODES.m
     elixir→ingot reversal. Establish whether they share one mechanism, then
     verify zero-silence behavior on the four-seed, two-order workshop screen
     before changing the floor again.
+
+45. **Dendritic branch allocation on prediction surprise (#69).** Give reward
+    plastic synapses multiple consolidated stable compartments and use a
+    brain-wide belief to select among them after negative prediction errors or
+    sensory stalls. Test whether compartmental consolidation helps the learner
+    retain an earlier policy through a regime switch without changing the
+    one-branch control. Compare two and three branches on matched tournament
+    seeds, including Foraging and acquisition safeguards.
+
+    *Tested (#69).* Both branch counts raised Red-after-Blue retention and
+    geometric mean, while reducing Foraging and Sequential speed; neither met
+    the screen gate for confirmation. See
+    [results](EXPERIMENTS.md#69-smart-dendritic-branches).
+
+    **Follow-up (#70).** Begin with one active compartment and sprout a second
+    only after the primary trace is consolidated above a configured threshold
+    and a negative prediction error or sensory stall contradicts it. Test
+    whether this delays regime switching until a policy has formed.

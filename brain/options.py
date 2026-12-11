@@ -9,6 +9,7 @@ SYSTEMS = ("short-term", "reward", "replay", "prediction")
 # Stability and failed-action options before the generalization tournament: no inertia,
 # no temporal context or uncertainty pause, and no failed-action brake or jitter.
 STABILITY_PREVIOUS = {
+    "dendritic_branches": 1,
     "synaptic_inertia": 0.0,
     "synaptic_asymmetry": False,
     "competence_gated_inertia": True,

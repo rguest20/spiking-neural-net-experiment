@@ -220,6 +220,7 @@ impl Brain {
                     pairing_decay: config.reward_pairing_decay,
                     tag_capture: config.reward_tag_capture,
                     reconsolidate: config.reward_reconsolidation,
+                    dendritic_branches: config.dendritic_branches,
                     synaptic_inertia: config.synaptic_inertia,
                     competence_gated_inertia: config.competence_gated_inertia,
                     synaptic_asymmetry: config.synaptic_asymmetry,

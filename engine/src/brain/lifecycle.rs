@@ -25,6 +25,7 @@ impl Brain {
     pub fn reset_activity(&mut self) {
         self.pending_subgoal_reward = 0.0;
         self.lattice.reset_activity();
+        if let Some(reward) = self.lattice.reward.as_mut() { reward.reset_regime_belief(); }
         self.clear_failure_observation();
         self.clear_forward_pending();
     }
@@ -57,6 +58,7 @@ impl Brain {
         self.clear_failure_observation();
         self.reset_action_recency();
         self.lattice.reset_activity();
+        if let Some(reward) = self.lattice.reward.as_mut() { reward.reset_regime_belief(); }
         self.lattice.reset_context();
     }
 

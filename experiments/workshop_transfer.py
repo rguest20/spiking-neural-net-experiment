@@ -456,7 +456,7 @@ def main(argv=None) -> None:
     parser.add_argument("--presets", nargs="+", choices=PRESETS, default=PRESETS)
     parser.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
     parser.add_argument("--jobs", type=int, default=1)
-    parser.add_argument("--output", type=Path, default=Path("workshop_transfer.jsonl"))
+    parser.add_argument("--output", type=Path, default=Path("results/workshop_transfer.jsonl"))
     parser.add_argument("--no-episode-reset", action="store_true",
                         help="keep the brain state continuous between training episodes")
     parser.add_argument("--uninterrupted-probes", action="store_true",

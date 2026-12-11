@@ -3345,7 +3345,7 @@ The diagnostic restores thresholds and copies weights only in frozen counterfact
 ```sh
 python3 -m experiments.delayed_report_diagnostics --episodes 512 \
   --include-fixed-infrastructure \
-  --output delayed-report-diagnostics-512.jsonl
+  --output results/delayed-report-diagnostics-512.jsonl
 ```
 
 ### Intrinsic plasticity with fixed relays
@@ -3543,7 +3543,7 @@ sleep updates and synaptic transmissions.
 ```sh
 python3 -m experiments.intrinsic_suite delayed-report \
   --seeds 11 22 33 59 61 67 \
-  --output intrinsic-suite.jsonl
+  --output results/intrinsic-suite.jsonl
 ```
 
 This current runner accepts a benchmark name plus `--budget`, `--seeds`,
@@ -5167,8 +5167,8 @@ Suggested follow-ups (POTENTIAL_EXPERIMENTS #24):
 Reproduce:
 
 ```sh
-python -m experiments.generalization_tournament --stage screen --jobs 10 --output screen.jsonl > screen.md
-python -m experiments.generalization_tournament --stage confirm --finalists-from screen.jsonl --jobs 10 --output confirm.jsonl > confirm.md
+python -m experiments.generalization_tournament --stage screen --jobs 10 --output results/screen.jsonl > screen.md
+python -m experiments.generalization_tournament --stage confirm --finalists-from results/screen.jsonl --jobs 10 --output results/confirm.jsonl > confirm.md
 ```
 
 #### Promoted default and the reliability-gated VTE referee
@@ -5376,8 +5376,8 @@ Follow-ups are in POTENTIAL_EXPERIMENTS #24.
 Reproduce:
 
 ```sh
-python -m experiments.generalization_tournament --stage screen --seeds 17 29 47 59 61 67 --presets integrated_default biological_64 vte_lookahead vte_referee --jobs 8 --output referee_screen.jsonl
-python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_confirm.jsonl
+python -m experiments.generalization_tournament --stage screen --seeds 17 29 47 59 61 67 --presets integrated_default biological_64 vte_lookahead vte_referee --jobs 8 --output results/referee_screen.jsonl
+python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_confirm.jsonl
 ```
 
 ## 25. Brake-discounted covert change and thresholded habit uncertainty
@@ -5517,8 +5517,8 @@ and threshold-only controls, a scale-aware uncertainty signal, and general
 sensory-noise tolerance in stall detection. No additional learning changes
 were made to improve these negative results.
 
-Raw artifacts: [confirmation JSONL](referee_v2_confirm.jsonl) and
-[full diagnostic JSONL](referee_v2_trace.jsonl). Both match the repository's
+Raw artifacts: [confirmation JSONL](results/referee_v2_confirm.jsonl) and
+[full diagnostic JSONL](results/referee_v2_trace.jsonl). Both match the repository's
 existing JSONL ignore rule and remain available locally.
 
 Reproduce after rebuilding the extension:
@@ -5528,8 +5528,8 @@ Reproduce after rebuilding the extension:
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_v2_confirm.jsonl
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_v2_trace.jsonl
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_v2_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_v2_trace.jsonl
 ```
 
 Use a fresh tournament output path when rerunning changed engine code: the
@@ -5708,8 +5708,8 @@ gate to isolate the contribution of the spiking implementation, and test
 general population-size-aware inhibitory competition. Neither is implemented
 here. No gain or threshold was retuned to improve this run.
 
-Raw artifacts: [confirmation JSONL](referee_conflict_confirm.jsonl) and
-[full diagnostic JSONL](referee_conflict_trace.jsonl), retained locally under
+Raw artifacts: [confirmation JSONL](results/referee_conflict_confirm.jsonl) and
+[full diagnostic JSONL](results/referee_conflict_trace.jsonl), retained locally under
 the existing JSONL ignore rule.
 
 ```sh
@@ -5717,8 +5717,8 @@ the existing JSONL ignore rule.
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_conflict_confirm.jsonl
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_conflict_trace.jsonl
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_conflict_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_conflict_trace.jsonl
 ```
 
 Use a fresh output filename for changed engine code; the tournament runner
@@ -5880,8 +5880,8 @@ quadratic-only matched controls, and diagnostics of the pause override and
 habit/value/change contributions. No additional mechanisms were implemented
 or retuned to improve these results.
 
-Raw artifacts: [confirmation JSONL](referee_top2_confirm.jsonl) and
-[full diagnostic JSONL](referee_top2_trace.jsonl), retained locally under the
+Raw artifacts: [confirmation JSONL](results/referee_top2_confirm.jsonl) and
+[full diagnostic JSONL](results/referee_top2_trace.jsonl), retained locally under the
 existing JSONL ignore rule.
 
 ```sh
@@ -5889,8 +5889,8 @@ existing JSONL ignore rule.
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_top2_confirm.jsonl
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_top2_trace.jsonl
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_top2_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_top2_trace.jsonl
 ```
 
 Use a fresh tournament output filename after changing engine code; completed
@@ -6056,8 +6056,8 @@ scale, contact counts and pause overrides before proposing a different
 mechanism. No additional mechanism or parameter tuning was implemented after
 these negative results.
 
-Raw artifacts: [confirmation JSONL](referee_saturated_confirm.jsonl) and
-[full diagnostic JSONL](referee_saturated_trace.jsonl), retained locally under
+Raw artifacts: [confirmation JSONL](results/referee_saturated_confirm.jsonl) and
+[full diagnostic JSONL](results/referee_saturated_trace.jsonl), retained locally under
 the existing JSONL ignore rule.
 
 ```sh
@@ -6065,8 +6065,8 @@ the existing JSONL ignore rule.
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_saturated_confirm.jsonl
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_saturated_trace.jsonl
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_saturated_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_saturated_trace.jsonl
 ```
 
 Use a fresh output filename after changing engine code; the tournament runner
@@ -6226,7 +6226,7 @@ test file; the checkpoint's ratio and pause-override tests are restored.
 
 A fresh two-seed verification used the complete 1,024-episode-per-phase
 diagnostic protocol. For both seeds, the entire result dictionary exactly
-matches `referee_top2_trace.jsonl`: panels, training wins, duty counters,
+matches `results/referee_top2_trace.jsonl`: panels, training wins, duty counters,
 contacts, predicted values and every recorded route turn. Summary:
 
 | Restored seed | RaR | BaB | RaB | α duty | Conflict-spike duty |
@@ -6248,10 +6248,10 @@ No further gate or parameter tuning was attempted.
 
 Artifacts:
 
-- [Selective confirmation](referee_selective_confirm.jsonl).
-- [Selective diagnostic traces and duty](referee_selective_trace.jsonl).
-- [Decision, source hashes and restoration verification](referee_selective_decision.jsonl).
-- [Fresh restored checkpoint diagnostics](referee_top2_restored_trace.jsonl).
+- [Selective confirmation](results/referee_selective_confirm.jsonl).
+- [Selective diagnostic traces and duty](results/referee_selective_trace.jsonl).
+- [Decision, source hashes and restoration verification](results/referee_selective_decision.jsonl).
+- [Fresh restored checkpoint diagnostics](results/referee_top2_restored_trace.jsonl).
 
 The JSONL files remain available locally under the existing ignore rule.
 Re-running the candidate requires reapplying its formula and spike-only
@@ -6259,7 +6259,7 @@ uncertainty first; the current working tree intentionally runs the restored
 checkpoint. The candidate confirmation command was:
 
 ```sh
-python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_selective_confirm.jsonl
+python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_selective_confirm.jsonl
 ```
 
 Final verification commands after rebuilding the restored extension:
@@ -6268,7 +6268,7 @@ Final verification commands after rebuilding the restored extension:
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_top2_restored_trace.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_top2_restored_trace.jsonl
 ```
 
 Use fresh filenames for future candidate runs, since completed tournament
@@ -6464,8 +6464,8 @@ parameter search or cognitive controller is introduced here.
 
 Artifacts (local JSONL files follow the repository's existing ignore rule):
 
-- [Full fresh confirmation](referee_theta_confirm.jsonl).
-- [Seed 29/101 route, depth, precision and duty records](referee_theta_trace.jsonl).
+- [Full fresh confirmation](results/referee_theta_confirm.jsonl).
+- [Seed 29/101 route, depth, precision and duty records](results/referee_theta_trace.jsonl).
 
 Reproduction, after building the release extension:
 
@@ -6474,8 +6474,8 @@ Reproduction, after building the release extension:
 (cd engine && cargo test)
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m experiments.engine_regression
-.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output referee_theta_confirm.jsonl
-.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > referee_theta_trace.jsonl
+.venv/bin/python -m experiments.generalization_tournament --stage confirm --presets integrated_default vte_referee --jobs 8 --output results/referee_theta_confirm.jsonl
+.venv/bin/python -m experiments.dungeon_systems_trace --config configs/vte_referee.toml --seeds 29 101 --episodes 1024 --jobs 2 > results/referee_theta_trace.jsonl
 ```
 
 Use a fresh tournament output filename when rerunning changed source; completed
@@ -6560,8 +6560,8 @@ changes only config values; benchmark records and route traces were checked.
 
 Artifacts:
 
-- [Two-arm confirmation](theta_vs_decay_confirm.jsonl).
-- [Depth-six, decay-0.90 hallway diagnostics](theta_decay90_trace.jsonl).
+- [Two-arm confirmation](results/theta_vs_decay_confirm.jsonl).
+- [Depth-six, decay-0.90 hallway diagnostics](results/theta_decay90_trace.jsonl).
 
 The named ablation configs remain available under `configs/`. The selected
 referee preset is not changed because the depth-six/decay-0.90 arm missed the
@@ -6630,7 +6630,7 @@ No hallway trace was requested for this experiment.
 
 Artifacts:
 
-- [Adaptive-decay confirmation](referee_adaptive_decay_confirm.jsonl).
+- [Adaptive-decay confirmation](results/referee_adaptive_decay_confirm.jsonl).
 
 ## 33. Endogenous cue-triggered pattern-completion replay
 
@@ -6721,9 +6721,9 @@ bursts.
 
 Artifacts:
 
-- [Full three-arm confirmation](cue_replay_confirm_latest.jsonl).
-- [Seed 29/101 phase and route diagnostics](cue_replay_trace.jsonl).
-- [Sequential-skill trigger telemetry](cue_replay_sequence_telemetry.jsonl).
+- [Full three-arm confirmation](results/cue_replay_confirm_latest.jsonl).
+- [Seed 29/101 phase and route diagnostics](results/cue_replay_trace.jsonl).
+- [Sequential-skill trigger telemetry](results/cue_replay_sequence_telemetry.jsonl).
 
 ## 34. Cue replay familiarity from the maximum stable motor contact
 
@@ -6766,8 +6766,8 @@ extension was rebuilt from the restored source.
 
 Artifacts:
 
-- [Max-contact three-arm confirmation](cue_replay_maxstable_confirm.jsonl).
-- [Seed 29/101 max-contact trace](cue_replay_maxstable_trace.jsonl).
+- [Max-contact three-arm confirmation](results/cue_replay_maxstable_confirm.jsonl).
+- [Seed 29/101 max-contact trace](results/cue_replay_maxstable_trace.jsonl).
 
 ## 35. Held-out workshop switchyard transfer
 
@@ -6823,7 +6823,7 @@ Validation: the five fast environment tests pass, including both exact
 eight-move solutions, terminal reward rules, timeout and seeded observations.
 The full Python suite passes 281 tests; Rust tests pass 114 tests.
 
-Artifact: [12-seed workshop transfer results](workshop_transfer.jsonl).
+Artifact: [12-seed workshop transfer results](results/workshop_transfer.jsonl).
 
 ## 36. Endogenous controllable-subgoal dopamine
 
@@ -6973,8 +6973,8 @@ whether `reward_td = true` should become part of `vte_referee`. The TD-only
 control improves the tournament (+0.0064) and solves the workshop.
 
 **Artifacts:**
-- [workshop results](workshop_subgoal.jsonl)
-- [tournament confirmation](subgoal_tournament_confirm.jsonl)
+- [workshop results](results/workshop_subgoal.jsonl)
+- [tournament confirmation](results/subgoal_tournament_confirm.jsonl)
 
 ## 37. Promoting TD bootstrapping into the referee preset
 
@@ -7103,13 +7103,13 @@ retention and transfer.
 - Signaling revision regresses under TD. That was not investigated here.
 
 **Artifacts:**
-- [original tournament](exp37_orig_tournament.jsonl)
-- [fresh tournament](exp37_fresh_tournament.jsonl)
-- [pooled summaries](exp37_pooled_tournament.jsonl)
-- [original workshop](exp37_orig_workshop.jsonl)
-- [fresh workshop](exp37_fresh_workshop.jsonl)
-- [post-promotion integrated_default tournament](exp37_promoted_integrated_tournament.jsonl)
-- [post-promotion integrated_default workshop](exp37_promoted_integrated_workshop.jsonl)
+- [original tournament](results/exp37_orig_tournament.jsonl)
+- [fresh tournament](results/exp37_fresh_tournament.jsonl)
+- [pooled summaries](results/exp37_pooled_tournament.jsonl)
+- [original workshop](results/exp37_orig_workshop.jsonl)
+- [fresh workshop](results/exp37_fresh_workshop.jsonl)
+- [post-promotion integrated_default tournament](results/exp37_promoted_integrated_tournament.jsonl)
+- [post-promotion integrated_default workshop](results/exp37_promoted_integrated_workshop.jsonl)
 
 ## 38. Workshop transfer order and temporal-anchor ablation
 
@@ -7157,7 +7157,7 @@ population estimate. It supports follow-up testing and does not establish a
 mechanism for the variability.
 
 **Artifacts:**
-- [order diagnostic results](workshop_order_diagnostic.jsonl)
+- [order diagnostic results](results/workshop_order_diagnostic.jsonl)
 - [diagnostic runner](experiments/workshop_order_diagnostic.py)
 
 ## 39. Within-phase workshop learning dynamics
@@ -7208,7 +7208,7 @@ new random cohort. The trace records actions and environment milestones but
 not synaptic changes at every checkpoint. No architectural change was made.
 
 **Artifacts:**
-- [windowed training trace](workshop_learning_dynamics.jsonl)
+- [windowed training trace](results/workshop_learning_dynamics.jsonl)
 - [trace runner](experiments/workshop_learning_dynamics.py)
 
 ## 41. Local homeostatic motor competition on workshop reversal
@@ -7269,8 +7269,8 @@ The new silent failure in Seed 71 merits a separate matched diagnosis before
 testing such an intervention.
 
 **Artifacts:**
-- [workshop screen](exp41_local_homeostatic.jsonl)
-- [generalization tournament screen](exp41_tournament_screen.jsonl)
+- [workshop screen](results/exp41_local_homeostatic.jsonl)
+- [generalization tournament screen](results/exp41_tournament_screen.jsonl)
 - [workshop runner](experiments/workshop_transfer.py)
 - [candidate definition](experiments/generalization_tournament.py)
 
@@ -7321,8 +7321,8 @@ training. A next experiment should isolate the below-threshold drive path
 under Seed 71's reversal before adding an exploration floor.
 
 **Artifacts:**
-- [zero-sum workshop screen](exp42_workshop_zero_sum.jsonl)
-- [zero-sum tournament screen](exp42_tournament_screen.jsonl)
+- [zero-sum workshop screen](results/exp42_workshop_zero_sum.jsonl)
+- [zero-sum tournament screen](results/exp42_tournament_screen.jsonl)
 
 ## 40. Phase-switch cue-to-motor and reward telemetry
 
@@ -7400,7 +7400,7 @@ its reported contribution is the estimated change to stable contact drive.
 The probe does not isolate causal contributions among recurrent inputs.
 
 **Artifacts:**
-- [checkpoint telemetry](workshop_phase_b_telemetry.jsonl)
+- [checkpoint telemetry](results/workshop_phase_b_telemetry.jsonl)
 - [telemetry runner](experiments/workshop_phase_b_telemetry.py)
 
 ## 43. Tonic motor floor under strong inhibition
@@ -7469,8 +7469,8 @@ projected input, membrane state, refractory state and tick-time spike rejection
 for those events before adjusting the floor further.
 
 **Artifacts:**
-- [workshop screen](exp43_workshop_tonic.jsonl)
-- [generalization confirmation](exp43_tournament_confirm.jsonl)
+- [workshop screen](results/exp43_workshop_tonic.jsonl)
+- [generalization confirmation](results/exp43_tournament_confirm.jsonl)
 - [motor implementation](engine/src/brain/motor.rs)
 - [tonic TD preset](configs/vte_referee_td.toml)
 
@@ -7551,9 +7551,9 @@ construction remains opt-in and `integrated_previous` remains a control.
 
 **Artifacts:**
 
-- Seed 29 timing: [dendritic_spiking_vte_seed29.jsonl](dendritic_spiking_vte_seed29.jsonl)
-- Generalization confirmation: [dendritic_spiking_vte_tournament.jsonl](dendritic_spiking_vte_tournament.jsonl)
-- Workshop confirmation: [dendritic_spiking_vte_workshop.jsonl](dendritic_spiking_vte_workshop.jsonl)
+- Seed 29 timing: [dendritic_spiking_vte_seed29.jsonl](results/dendritic_spiking_vte_seed29.jsonl)
+- Generalization confirmation: [dendritic_spiking_vte_tournament.jsonl](results/dendritic_spiking_vte_tournament.jsonl)
+- Workshop confirmation: [dendritic_spiking_vte_workshop.jsonl](results/dendritic_spiking_vte_workshop.jsonl)
 
 ## 45. Zero-episode-reset continuous stream
 
@@ -7634,11 +7634,11 @@ empty.
 
 **Artifacts:**
 
-- Episodic Workshop: [exp45_workshop_episodic.jsonl](exp45_workshop_episodic.jsonl)
-- Continuous Workshop: [exp45_workshop_continuous.jsonl](exp45_workshop_continuous.jsonl)
-- Episodic Dungeon: [exp45_dungeon_episodic.jsonl](exp45_dungeon_episodic.jsonl)
-- Continuous Dungeon: [exp45_dungeon_continuous.jsonl](exp45_dungeon_continuous.jsonl)
-- Seed 17 and 29 boundary traces: [exp45_dungeon_boundary_diagnostics.jsonl](exp45_dungeon_boundary_diagnostics.jsonl)
+- Episodic Workshop: [exp45_workshop_episodic.jsonl](results/exp45_workshop_episodic.jsonl)
+- Continuous Workshop: [exp45_workshop_continuous.jsonl](results/exp45_workshop_continuous.jsonl)
+- Episodic Dungeon: [exp45_dungeon_episodic.jsonl](results/exp45_dungeon_episodic.jsonl)
+- Continuous Dungeon: [exp45_dungeon_continuous.jsonl](results/exp45_dungeon_continuous.jsonl)
+- Seed 17 and 29 boundary traces: [exp45_dungeon_boundary_diagnostics.jsonl](results/exp45_dungeon_boundary_diagnostics.jsonl)
 
 ## 46. Clear failure brakes on terminal outcomes
 
@@ -7710,9 +7710,9 @@ aggregate.
 
 **Artifacts:**
 
-- Reset-free Workshop: [exp46_workshop_continuous.jsonl](exp46_workshop_continuous.jsonl)
-- Reset-free Dungeon: [exp46_dungeon_continuous.jsonl](exp46_dungeon_continuous.jsonl)
-- Generalization confirmation: [exp46_tournament_confirm.jsonl](exp46_tournament_confirm.jsonl)
+- Reset-free Workshop: [exp46_workshop_continuous.jsonl](results/exp46_workshop_continuous.jsonl)
+- Reset-free Dungeon: [exp46_dungeon_continuous.jsonl](results/exp46_dungeon_continuous.jsonl)
+- Generalization confirmation: [exp46_tournament_confirm.jsonl](results/exp46_tournament_confirm.jsonl)
 
 ## #47: Endogenous Event Segmentation & Uninterrupted Frozen Probes
 
@@ -7785,8 +7785,8 @@ Dungeon:
 
 **Artifacts:**
 
-- Workshop results: [exp47_workshop_autonomous.jsonl](exp47_workshop_autonomous.jsonl)
-- Dungeon results: [exp47_dungeon_autonomous.jsonl](exp47_dungeon_autonomous.jsonl)
+- Workshop results: [exp47_workshop_autonomous.jsonl](results/exp47_workshop_autonomous.jsonl)
+- Dungeon results: [exp47_dungeon_autonomous.jsonl](results/exp47_dungeon_autonomous.jsonl)
 
 ## #48: Autonomous Continuous Generalization Confirmation
 
@@ -7813,7 +7813,7 @@ Dungeon:
 
 **Promotion outcome: not promoted.** The `autonomous_continuous` geometric mean is below the required `0.835` (and below #46's `0.837213`). Uncued Foraging also declined by 24.6 raw points, while Dungeon acquisition/retention and Signaling improved. Keep `ignore_terminal_flag = false` in `integrated_default` and `vte_referee`; retain `autonomous_continuous` as the opt-in preset.
 
-**Artifact:** [exp48_autonomous_tournament.jsonl](exp48_autonomous_tournament.jsonl)
+**Artifact:** [exp48_autonomous_tournament.jsonl](results/exp48_autonomous_tournament.jsonl)
 
 ## #49: Unexpected Reward Omission for Endogenous Segmentation
 
@@ -7857,7 +7857,7 @@ At threshold 0.15, omission boundaries averaged 115.5 in uncued Foraging and 161
 
 In the 12-seed tournament, training recorded 1,328 omission boundaries in uncued Foraging (110.7 per seed), 1,897 in cued Foraging (158.1 per seed), and 1,122 Red-phase plus 1,019 Blue-phase Dungeon boundaries (93.5 and 84.9 per seed). `integrated_default` recorded zero because it had the feature disabled during this comparison. The Dungeon counts confirm some firing beyond Foraging corridors; causal attribution within Dungeon is not available from this counter alone.
 
-**Artifacts:** [Four-seed screen](exp49_omission_screen.jsonl), [12-seed confirmation](exp49_omission_tournament.jsonl).
+**Artifacts:** [Four-seed screen](results/exp49_omission_screen.jsonl), [12-seed confirmation](results/exp49_omission_tournament.jsonl).
 
 ## #50: Consecutive Omission Segmentation for Uncued Foraging
 
@@ -7903,7 +7903,7 @@ The selected setting produced 137–162 omission-streak boundaries per Foraging 
 
 In confirmation, the selected setting averaged 146.3 streak boundaries per Foraging seed and zero in Dungeon. Existing omission boundaries averaged 117.4 per Foraging seed and 93.5 Red-phase / 84.9 Blue-phase per Dungeon seed. Peak-drop boundaries remained zero. These counters identify where the new mechanism fired; they do not establish that it caused the full score change, since the action and reward sequence also changed.
 
-**Artifacts:** [Four-seed screen](exp50_foraging_screen.jsonl), [boundary-count diagnostic rerun](exp50_foraging_screen_diagnostics.jsonl), [12-seed confirmation](exp50_foraging_tournament.jsonl).
+**Artifacts:** [Four-seed screen](results/exp50_foraging_screen.jsonl), [boundary-count diagnostic rerun](results/exp50_foraging_screen_diagnostics.jsonl), [12-seed confirmation](results/exp50_foraging_tournament.jsonl).
 
 ## #59: Continuous Cognitive Suite
 
@@ -7925,7 +7925,7 @@ The requested spatial obstacle coordinates did not produce the stated 12-step de
 
 **Interpretation.** All three variants selected the steady arm on every frozen risk probe, including after reversal. This suite did not show a measurable VTE effect on those one-state bandit choices; total reward was also equal across candidates. On the delayed chain, the VTE-disabled ablation had higher Step 0 entry and conditional Step 1 safe-pace rates, increasing joint chain success from 0.414 to 0.506. This does not support a claim that VTE improved causal attribution here. In the grid task, no candidate succeeded in the detour probes or took the exact 8-step shortcut. The VTE variants had an 8.3% baseline goal rate, versus 12.8% with VTE disabled; among successful probes pooled over phases, VTE variants used fewer steps on average (17.785 versus 20.875), but shortcut adoption remained zero. These low success rates and the adjusted maze geometry limit conclusions about spatial planning.
 
-**Artifact:** [12-seed cognitive suite](exp59_cognitive_suite.jsonl).
+**Artifact:** [12-seed cognitive suite](results/exp59_cognitive_suite.jsonl).
 
 ## #62: Spatial Map Calibration and Two-Step VTE Rollout
 
@@ -7969,4 +7969,26 @@ Depth 2 improved Step 0 entry and chain success by 0.042, with no change in risk
 
 The measured depth-1 control's geometric mean is 0.832285 in this rerun, below the historical #50 reference 0.841557 supplied for the promotion rule. Depth 2 exceeds that historical threshold and the measured control, improves both Dungeon metrics, and matches both Foraging scores. Combined with the Cognitive Suite's delayed-chain improvement, this meets the stated promotion rule. `vte_rollout_depth = 2` is promoted in `integrated_default.toml`, `vte_referee.toml`, `autonomous_continuous.toml` and the Python VTE referee options; the engine's general default remains 1 so other configurations are unchanged. Engine regression and post-promotion tests are run as part of this experiment.
 
-**Artifacts:** [12-seed cognitive suite](exp62_cognitive_suite.jsonl), [four-seed screen](exp62_tournament_screen.jsonl), [12-seed confirmation](exp62_tournament_confirm.jsonl).
+**Artifacts:** [12-seed cognitive suite](results/exp62_cognitive_suite.jsonl), [four-seed screen](results/exp62_tournament_screen.jsonl), [12-seed confirmation](results/exp62_tournament_confirm.jsonl).
+
+## #69 Smart Dendritic Branches
+
+**Question and mechanism.** Can a general reward-memory mechanism preserve consolidated stable traces from a prior regime while adapting after surprising negative prediction errors or sensory stalls? `dendritic_branches` defaults to 1 (the #62 scalar path) and accepts 1–8. With multiple branches, a brain-wide regime-belief vector is attracted toward its current dominant component at 0.995 per tick. A negative prediction error below -0.35 or an internal sensory stall moves up to `0.45 × magnitude` from the dominant component to the least-believed alternative; ties prefer an experienced alternative. Training may recruit an unused compartment, while frozen recall can select only an experienced one. Episode starts preserve belief; explicit activity and context resets return it to branch 0 while retaining compartment weights.
+
+Reward-plastic synapses lazily allocate stable strength compartments. Neural transmission and reward-value readout use their belief-weighted sum. Positive consolidation and negative reconsolidation update each compartment in proportion to current belief. The shared labile and fast traces remain shared. The mechanism reads only neural prediction errors, internal sensory overlap and learned branch usage; it has no task or environment labels.
+
+**Verification.** Rust tests confirm a one-branch action, topology and weight fingerprint identical to #62 (`c4991a0`), compartment-specific weakening under a negative update, frozen regime switching on a single strong prediction failure, episode belief preservation, and explicit reset behavior retaining learned compartment weights. `cargo test` and `.venv/bin/python -m unittest discover -s tests` passed (294 Python tests). The synthetic reward-circuit test isolates branch allocation and is an architectural control, not evidence of environment-level learning.
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59; fixed `PYTHONHASHSEED=0`; each candidate ran on the same unchanged benchmark protocols. Dungeon acquisition is the mean of frozen Red-after-Red and Blue-after-Blue panels; Red-after-Blue is shown as successes out of 120.
+
+| Candidate | Sequential speed | Sequential retention | Dungeon acquisition | Red-after-Blue | Doors changed | Signaling revised | Foraging uncued | Foraging cued | Geo. mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| #62 `integrated_default` | 0.8218 | 0.9385 | 0.9083 | 69/120 (0.5750) | 0.9792 | 0.7324 | 56.00 | 113.75 | 0.864978 |
+| `dendritic_2` | 0.8042 | 0.9507 | 0.8583 | 80/120 (0.6667) | 1.0000 | 0.8262 | 52.25 | 109.50 | 0.876472 |
+| `dendritic_3` | 0.7969 | 0.9453 | 0.8917 | 91/120 (0.7583) | 1.0000 | 0.7871 | 47.25 | 109.75 | 0.866288 |
+
+Both candidates improved Red-after-Blue retention and exceeded the screen geometric-mean reference. Neither preserved Foraging: both uncued and cued net reward declined for both candidates. `dendritic_2` also lowered Dungeon acquisition by 0.0500; `dendritic_3` lowered it by 0.0167 and lost two Red-after-Red successes (118/120 versus 120/120). Sequential speed declined in both arms. Doors and Signaling improved. Since neither candidate met the Foraging gate, the conditional 12-seed confirmation and Cognitive Suite were not run. No defaults or presets were promoted, and engine regression was not run.
+
+The screen supports improved retention alongside a broader learning cost, not a general improvement. The shared labile/fast traces and brain-wide belief may couple learning across otherwise unrelated environments; the screen does not identify which causes the Foraging and Sequential declines. A follow-up should test whether local or context-dependent branch belief can preserve the Dungeon retention effect without reducing unrelated acquisition.
+
+**Artifact:** [fixed-seed four-candidate screen](results/exp69_screen.jsonl). Confirmation and Cognitive Suite artifacts were not created because the prespecified screen gate failed.

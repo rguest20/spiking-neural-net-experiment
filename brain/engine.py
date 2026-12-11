@@ -41,6 +41,7 @@ def _real(value) -> bool:
 
 def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, associative=False, systems=(),
                     reward_pairing_decay=0.5, reward_tag_capture=1.0, reward_reconsolidation=True,
+                    dendritic_branches=1,
                     synaptic_inertia=None, competence_gated_inertia=None, synaptic_asymmetry=None, synaptic_soft_bounds=False,
                     synaptic_error_release=False, temporal_context=None, uncertainty_pause=None,
                     context_gated_plasticity=None, event_uncertainty=None,
@@ -166,6 +167,11 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("reward_tag_capture must be finite and in [0, 1]")
     if not isinstance(reward_reconsolidation, bool):
         raise ValueError("reward_reconsolidation must be a boolean")
+    if (isinstance(dendritic_branches, bool) or not isinstance(dendritic_branches, int)
+            or not 1 <= dendritic_branches <= 8):
+        raise ValueError("dendritic_branches must be an integer in 1..=8")
+    if dendritic_branches > 1 and "reward" not in systems:
+        raise ValueError("multiple dendritic branches require the neural reward system")
     if not isinstance(tonic_motor_drive, bool):
         raise ValueError("tonic_motor_drive must be a boolean")
     if not _real(synaptic_inertia) or synaptic_inertia < 0:
@@ -341,6 +347,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "recurrent_context": recurrent_context, "associative": associative, "systems": list(systems),
         "reward_pairing_decay": None if reward_pairing_decay is None else float(reward_pairing_decay),
         "reward_tag_capture": float(reward_tag_capture), "reward_reconsolidation": reward_reconsolidation,
+        "dendritic_branches": dendritic_branches,
         "synaptic_inertia": float(synaptic_inertia),
         "competence_gated_inertia": competence_gated_inertia,
         "synaptic_asymmetry": synaptic_asymmetry,

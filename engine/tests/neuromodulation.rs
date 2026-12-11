@@ -27,6 +27,7 @@ fn options() -> RewardOptions {
         pairing_decay: None,
         tag_capture: 0.0,
         reconsolidate: false,
+        dendritic_branches: 1,
         synaptic_inertia: 0.0,
         competence_gated_inertia: true,
         synaptic_asymmetry: false,
@@ -407,6 +408,50 @@ fn reconsolidation_revises_only_reactivated_consolidated_contacts() {
     assert_eq!(unused.stable, 0.5);
     let (legacy_used, _) = punished(false);
     assert_eq!(legacy_used.stable, 0.5);
+}
+
+#[test]
+fn dendritic_branches_retain_compartments_and_one_frozen_failure_switches_regime() {
+    let (mut lattice, mut system) = circuit(RewardOptions {
+        dendritic_branches: 2,
+        reconsolidate: true,
+        ..short_pairing()
+    });
+    system.regime_belief = vec![1.0, 0.0];
+    system.branch_usage = vec![100.0, 1.0];
+    {
+        let contact = link_mut(&mut lattice, SOURCE, MOTOR);
+        contact.labile = 0.1;
+        contact.stable = 0.5;
+        contact.stable_branches = vec![0.8, 0.25];
+        contact.refresh_weight();
+    }
+    let before = link(&lattice, SOURCE, MOTOR).stable_branches.clone();
+    pair(&mut lattice, &mut system);
+    feedback(&mut lattice, &mut system, -1.0);
+    let (branch_zero_loss, branch_one_loss, weights_before_failure) = {
+        let updated = link(&lattice, SOURCE, MOTOR);
+        assert!(updated.stable_branches[0] < before[0]);
+        assert!(updated.stable_branches[1] < before[1]);
+        let branch_zero_loss = before[0] - updated.stable_branches[0];
+        let branch_one_loss = before[1] - updated.stable_branches[1];
+        assert!(branch_zero_loss > branch_one_loss, "{branch_zero_loss} vs {branch_one_loss}");
+        assert!(updated.stable_for_belief(&[1.0, 0.0]) > updated.stable_for_belief(&[0.0, 1.0]));
+        (branch_zero_loss, branch_one_loss, updated.weight)
+    };
+    let _ = (branch_zero_loss, branch_one_loss);
+
+    // A frozen, strongly contradicted prediction shifts belief without changing weights.
+    system.regime_belief = vec![1.0, 0.0];
+    system.learning = false;
+    system.prediction = [1.0, 0.0];
+    feedback(&mut lattice, &mut system, -1.0);
+    assert_eq!(system.last_prediction_error, -2.0);
+    assert!(system.regime_belief[1] > system.regime_belief[0]);
+    assert_eq!(link(&lattice, SOURCE, MOTOR).weight, weights_before_failure);
+    let contact = link(&lattice, SOURCE, MOTOR);
+    assert!(contact.stable_for_belief(&system.regime_belief)
+        < contact.stable_for_belief(&[1.0, 0.0]));
 }
 
 #[test]

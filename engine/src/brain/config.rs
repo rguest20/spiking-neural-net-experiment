@@ -24,6 +24,8 @@ pub struct Config {
     pub reward_pairing_decay: Option<f64>,
     pub reward_tag_capture: f64,
     pub reward_reconsolidation: bool,
+    /// Number of stable dendritic compartments used by reward-plastic synapses (1 keeps legacy behavior).
+    pub dendritic_branches: usize,
     pub synaptic_inertia: f64,
     pub competence_gated_inertia: bool,
     pub synaptic_asymmetry: bool,
@@ -120,6 +122,7 @@ impl Default for Config {
             reward_pairing_decay: Some(0.5),
             reward_tag_capture: 1.0,
             reward_reconsolidation: true,
+            dendritic_branches: 1,
             synaptic_inertia: 0.0,
             competence_gated_inertia: true,
             synaptic_asymmetry: false,
@@ -301,6 +304,12 @@ impl Config {
             seen.push(system.clone());
         }
         let reward = self.systems.iter().any(|s| s == "reward");
+        if !(1..=8).contains(&self.dendritic_branches) {
+            return err("dendritic_branches must be in 1..=8");
+        }
+        if self.dendritic_branches > 1 && !reward {
+            return err("multiple dendritic branches require the neural reward system");
+        }
         if self.synaptic_inertia != 0.0 && !reward {
             return err("synaptic inertia requires the neural reward system");
         }
