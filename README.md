@@ -140,6 +140,23 @@ normalisation scale are in
 
 ## Shared-brain experiment
 
+### Local web demo
+
+Run the interactive Rule Crossing demo locally with the installed Rust engine:
+
+```sh
+.venv/bin/python -m demo
+```
+
+Then open <http://127.0.0.1:8000>. Each round sends raw traveler traits to a
+shared brain, receives its chosen gate, and returns only the environmental
+outcome as reward. The held-out score is measured on a copied brain with
+learning disabled; neural counters and action drive are read-only displays.
+The hidden rule is selected by the environment and is not included in the
+brain's observation. The spike-route panel records the cells that fired and
+the active contacts that carried drive during the latest decision. This is a
+demonstration interface, not a benchmark result.
+
 `SpikingBrain` shares sensory receptors and relays across action groups on one
 spiking lattice. Rule Crossing reuses one brain across its selected levels and
 rules; relational games reuse one across selected games; the playground uses one
