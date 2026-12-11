@@ -91,13 +91,14 @@ impl Brain {
                 mean_precision: first.precision, stop_reason: "max_depth",
                 spiking_feature_spikes: 0,
             };
-            if self.vte_max_depth > 1 {
+            let rollout_depth = self.vte_rollout_depth.min(self.vte_max_depth);
+            if rollout_depth > 1 {
                 if first_change < 0.12 { result.stop_reason = "stall"; }
                 else if first.precision < 0.60 { result.stop_reason = "precision"; }
                 else if first.value >= 0.35 { result.stop_reason = "landmark"; }
                 else {
                     let mut state = prediction.predicted_assembly(&first.activations);
-                    for depth in 2..=self.vte_max_depth {
+                    for depth in 2..=rollout_depth {
                         if state.is_empty() { result.stop_reason = "empty_assembly"; break; }
                         let mut best: Option<Forecast> = None;
                         // Greedy continuation, with stable menu-order ties and no RNG
@@ -248,7 +249,8 @@ impl Brain {
                 mean_precision: first_precision, stop_reason: "max_depth",
                 spiking_feature_spikes: first_feature_spikes,
             };
-            if self.vte_max_depth > 1 {
+            let rollout_depth = self.vte_rollout_depth.min(self.vte_max_depth);
+            if rollout_depth > 1 {
                 if first_change < 0.12 { result.stop_reason = "stall"; }
                 else if first_precision < 0.60 { result.stop_reason = "precision"; }
                 else if first_value >= 0.35 { result.stop_reason = "landmark"; }
@@ -258,7 +260,7 @@ impl Brain {
                         current_features.clear();
                         current_features.extend_from_slice(next_features);
                     }
-                    for depth in 2..=self.vte_max_depth {
+                    for depth in 2..=rollout_depth {
                         if scratch.current_features.is_empty() { result.stop_reason = "empty_assembly"; break; }
                         scratch.snapshot_membrane();
                         let mut best_utility = f64::NEG_INFINITY;

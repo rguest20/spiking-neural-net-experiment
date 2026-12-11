@@ -7926,3 +7926,47 @@ The requested spatial obstacle coordinates did not produce the stated 12-step de
 **Interpretation.** All three variants selected the steady arm on every frozen risk probe, including after reversal. This suite did not show a measurable VTE effect on those one-state bandit choices; total reward was also equal across candidates. On the delayed chain, the VTE-disabled ablation had higher Step 0 entry and conditional Step 1 safe-pace rates, increasing joint chain success from 0.414 to 0.506. This does not support a claim that VTE improved causal attribution here. In the grid task, no candidate succeeded in the detour probes or took the exact 8-step shortcut. The VTE variants had an 8.3% baseline goal rate, versus 12.8% with VTE disabled; among successful probes pooled over phases, VTE variants used fewer steps on average (17.785 versus 20.875), but shortcut adoption remained zero. These low success rates and the adjusted maze geometry limit conclusions about spatial planning.
 
 **Artifact:** [12-seed cognitive suite](exp59_cognitive_suite.jsonl).
+
+## #62: Spatial Map Calibration and Two-Step VTE Rollout
+
+**Question.** Does neutral movement feedback plus longer exposure let the continuous 2D benchmark measure route learning cleanly, and does a confidence-gated two-step VTE rollout improve delayed causal choices without harming the generalization suite?
+
+**Changes and controls.** `SpatialDetour` now gives `0.0` on non-goal moves and runs 250 attempts in each of the baseline, detour and shortcut phases, followed by 20 frozen probes per phase. The observable cardinal-grid shortest paths remain 8 → 12 → 8. The environmental shortest-path calculation is evaluation only; action choice remains with the brain. Added `vte_rollout_depth` (engine default 1, range 1–12) as a cap on the existing adaptive rollout, bounded by `vte_max_depth`. A depth-2 backup is discounted by 0.95 and accepted only after the downstream forward-model precision and change gates pass. Rust tests verify a learned two-step chain backs up value at depth 2 while depth 1 and an uncertain downstream prediction do not.
+
+**Verification.** `cargo test` passed all Rust unit, integration and doc tests. `.venv/bin/python -m unittest discover -s tests` passed all 294 tests. `git diff --check` passed. The Rust implementation is a general learned-forward-model mechanism. The calibration changes only the task's movement reward and exposure budget; probes are frozen copies and do not train the measured brain.
+
+**Twelve-seed Cognitive Suite.** Seeds 17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97 and 101. Rates are means across seeds. Risk choice and all other reported rates are frozen probes; safe pace is conditional on entering. Spatial mean steps pools successful frozen probes across phases.
+
+| Candidate | Safe choice | Reversal safe | Net reward | Step 0 enter | Step 1 safe pace | Chain success | Baseline goal | Detour goal | Shortcut adoption | Mean steps to goal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` (depth 1) | 1.000 | 1.000 | 119.188 | 0.372 | 0.667 | 0.372 | 0.088 | 0.000 | 0.000 | 17.599 |
+| `vte_depth_2` | 1.000 | 1.000 | 119.188 | 0.414 | 0.750 | 0.414 | 0.046 | 0.000 | 0.000 | 17.759 |
+
+Depth 2 improved Step 0 entry and chain success by 0.042, with no change in risk-reward results. It did not improve detour completion or shortcut adoption: both stayed at zero. Baseline goal rate fell from 0.088 to 0.046, and pooled mean steps rose slightly. The spatial task therefore still does not demonstrate route or shortcut learning despite the calibration.
+
+**Four-seed Generalization screen.** Seeds 17, 29, 47 and 59. Values are tournament means; dungeon shows acquisition and Red-after-Blue retention.
+
+| Candidate | Seq speed | Seq retention | Dungeon acquisition | Red after Blue | Doors | Signaling | Uncued | Cued | Geo. mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `integrated_default` | 0.822 | 0.938 | 0.829 | 0.417 | 0.979 | 0.732 | 56.0 | 113.8 | 0.836 |
+| `vte_depth_2` | 0.822 | 0.938 | 0.908 | 0.575 | 0.979 | 0.732 | 56.0 | 113.8 | 0.865 |
+
+**Twelve-seed Generalization confirmation.** Same 12 seeds as the Cognitive Suite; tournament metrics are raw means except normalized aggregates.
+
+| Metric | `integrated_default` (depth 1) | `vte_depth_2` | Change |
+| --- | ---: | ---: | ---: |
+| Sequential stability speed | 0.7904 | 0.7904 | 0.0000 |
+| Sequential stability retention | 0.9421 | 0.9421 | 0.0000 |
+| Dungeon acquisition | 0.8556 | 0.9014 | +0.0458 |
+| Dungeon Red-after-Blue retention | 0.4583 | 0.5944 | +0.1361 |
+| Doors adaptation | 0.9045 | 0.9045 | 0.0000 |
+| Signaling adaptation | 0.7806 | 0.7806 | 0.0000 |
+| Uncued Foraging net | 48.1 | 48.1 | 0.0 |
+| Cued Foraging net | 98.4 | 98.4 | 0.0 |
+| Mean normalized score | 0.8431 | 0.8592 | +0.0161 |
+| Geometric mean normalized | 0.832285 | **0.846893** | **+0.014608** |
+| Worst normalized metric | 0.580729 (sequential speed) | 0.580729 (sequential speed) | 0.000000 |
+
+The measured depth-1 control's geometric mean is 0.832285 in this rerun, below the historical #50 reference 0.841557 supplied for the promotion rule. Depth 2 exceeds that historical threshold and the measured control, improves both Dungeon metrics, and matches both Foraging scores. Combined with the Cognitive Suite's delayed-chain improvement, this meets the stated promotion rule. `vte_rollout_depth = 2` is promoted in `integrated_default.toml`, `vte_referee.toml`, `autonomous_continuous.toml` and the Python VTE referee options; the engine's general default remains 1 so other configurations are unchanged. Engine regression and post-promotion tests are run as part of this experiment.
+
+**Artifacts:** [12-seed cognitive suite](exp62_cognitive_suite.jsonl), [four-seed screen](exp62_tournament_screen.jsonl), [12-seed confirmation](exp62_tournament_confirm.jsonl).

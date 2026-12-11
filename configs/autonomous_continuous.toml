@@ -30,6 +30,7 @@ failure_jitter_gain = 0.35
 vte_lookahead = true
 spiking_vte = true
 vte_max_depth = 6
+vte_rollout_depth = 2
 vte_value_gain = 1.0
 vte_change_gain = 0.5
 forward_model_rate = 0.15

@@ -82,6 +82,8 @@ pub struct Config {
     pub spiking_vte: bool,
     /// Maximum read-only forward sweep depth; one preserves the legacy rollout.
     pub vte_max_depth: usize,
+    /// Forward depth used for candidate value backup, capped by `vte_max_depth`.
+    pub vte_rollout_depth: usize,
     pub vte_value_gain: f64,
     pub vte_change_gain: f64,
     /// Maximum referee weight. The arbitration weight is this times the forward model's
@@ -168,6 +170,7 @@ impl Default for Config {
             vte_lookahead: false,
             spiking_vte: false,
             vte_max_depth: 1,
+            vte_rollout_depth: 1,
             vte_value_gain: 0.0,
             vte_change_gain: 0.0,
             vte_habit_attenuation: 0.0,
@@ -413,6 +416,9 @@ impl Config {
         unit("vte_habit_attenuation", self.vte_habit_attenuation)?;
         if !(1..=12).contains(&self.vte_max_depth) {
             return err("vte_max_depth must be in 1..=12");
+        }
+        if !(1..=12).contains(&self.vte_rollout_depth) {
+            return err("vte_rollout_depth must be in 1..=12");
         }
         if self.vte_habit_attenuation > 0.0 && !self.vte_lookahead {
             return err("vte_habit_attenuation arbitrates in favour of VTE lookahead and requires it");

@@ -51,7 +51,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
                     endogenous_peak_drop_threshold=0.0,
                     endogenous_consecutive_omissions=0,
                     failure_jitter_gain=None,
-                    vte_lookahead=_UNSET, spiking_vte=False, vte_max_depth=_UNSET, vte_value_gain=_UNSET, vte_change_gain=_UNSET,
+                    vte_lookahead=_UNSET, spiking_vte=False, vte_max_depth=_UNSET, vte_rollout_depth=_UNSET,
+                    vte_value_gain=_UNSET, vte_change_gain=_UNSET,
                     forward_model_rate=0.15, vte_habit_attenuation=_UNSET, tonic_motor_drive=False,
                     subgoal_dopamine_gain=0.0,
                     cue_triggered_replay=False, cue_replay_ticks=4, cue_replay_cooldown=16,
@@ -151,6 +152,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         vte_lookahead = vte_referee_default
     if vte_max_depth is _UNSET:
         vte_max_depth = 6 if vte_referee_default else 1
+    if vte_rollout_depth is _UNSET:
+        vte_rollout_depth = 2 if vte_referee_default else 1
     if vte_value_gain is _UNSET:
         vte_value_gain = 1.0 if vte_referee_default else 0.0
     if vte_change_gain is _UNSET:
@@ -199,6 +202,8 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         raise ValueError("spiking_vte requires VTE lookahead")
     if isinstance(vte_max_depth, bool) or not isinstance(vte_max_depth, int) or not 1 <= vte_max_depth <= 12:
         raise ValueError("vte_max_depth must be an integer in 1..=12")
+    if isinstance(vte_rollout_depth, bool) or not isinstance(vte_rollout_depth, int) or not 1 <= vte_rollout_depth <= 12:
+        raise ValueError("vte_rollout_depth must be an integer in 1..=12")
     if not isinstance(cue_triggered_replay, bool):
         raise ValueError("cue_triggered_replay must be a boolean")
     if isinstance(cue_replay_ticks, bool) or not isinstance(cue_replay_ticks, int) or not 1 <= cue_replay_ticks <= 16:
@@ -356,6 +361,7 @@ def resolve_options(menus, seed, *, relay_copies=1, recurrent_context=False, ass
         "vte_lookahead": vte_lookahead, "spiking_vte": spiking_vte,
         "vte_value_gain": float(vte_value_gain),
         "vte_max_depth": vte_max_depth,
+        "vte_rollout_depth": vte_rollout_depth,
         "vte_change_gain": float(vte_change_gain), "forward_model_rate": float(forward_model_rate),
         "vte_habit_attenuation": float(vte_habit_attenuation),
         "tonic_motor_drive": tonic_motor_drive,

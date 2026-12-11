@@ -75,7 +75,8 @@ class RustEngineTest(unittest.TestCase):
                  {"associative": True, "recurrent_context": True}, {"plasticity": "value"},
                  {"systems": ("reward",), "novelty_gain": 0.5}, {"memory_release_scope": "local"},
                  {"context_mode": "sideways"}, {"readout_decay": 0.5}, {"tonic_motor_drive": 1},
-                 {"spiking_vte": True, "vte_lookahead": False}, {"spiking_vte": "yes"})
+                 {"spiking_vte": True, "vte_lookahead": False}, {"spiking_vte": "yes"},
+                 {"vte_rollout_depth": 0}, {"vte_rollout_depth": 13}, {"vte_rollout_depth": True})
         for options in cases:
             with self.subTest(options=options), self.assertRaises(ValueError):
                 RustSpikingBrain(MENUS, 1, **options)
@@ -98,11 +99,18 @@ class RustEngineTest(unittest.TestCase):
         self.assertEqual(config["failed_action_decay"], 0.985)
         self.assertTrue(config["failed_action_clear_on_reward"])
 
+    def test_vte_rollout_depth_defaults_to_one_and_round_trips(self):
+        defaults = resolve_options(MENUS, 29)
+        self.assertEqual(defaults["vte_rollout_depth"], 1)
+        for depth in (1, 2, 6):
+            parsed = tomllib.loads(RustSpikingBrain(MENUS, 29, vte_rollout_depth=depth).config_toml())
+            self.assertEqual(parsed["vte_rollout_depth"], depth)
+
     def test_vte_referee_is_default_for_associative_reward_prediction_brains(self):
         defaults = resolve_options(MENUS, 29, systems=FULL, associative=True)
         referee = load_config("vte_referee")
         for key in ("vte_lookahead", "vte_max_depth", "vte_value_gain", "vte_change_gain",
-                    "forward_model_rate", "vte_habit_attenuation", "failed_action_decay",
+                    "forward_model_rate", "vte_habit_attenuation", "vte_rollout_depth", "failed_action_decay",
                     "failed_action_clear_on_reward"):
             self.assertEqual(defaults[key], referee[key], key)
         self.assertFalse(defaults["spiking_vte"], "the implicit constructor remains on the legacy control")
@@ -168,6 +176,7 @@ class RustEngineTest(unittest.TestCase):
         pre_spiking = {**INTEGRATED_DEFAULT, "spiking_vte": False,
                        "ignore_terminal_flag": False, "endogenous_omission_threshold": 0.0,
                        "endogenous_consecutive_omissions": 0}
+        pre_spiking["vte_rollout_depth"] = 1
         cases = {
             "baseline": {"systems": ("reward",), **PREVIOUS_DEFAULTS},
             "integrated_previous": {"systems": FULL, **INTEGRATED_PREVIOUS_OPTIONS},

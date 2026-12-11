@@ -22,7 +22,7 @@ from brain.options import load_config
 
 
 SEEDS = (17, 29, 47, 59, 61, 67, 71, 79, 83, 89, 97, 101)
-CANDIDATES = ("integrated_default", "vte_referee", "no_vte_ablation")
+CANDIDATES = ("integrated_default", "vte_referee", "no_vte_ablation", "vte_depth_2")
 RISK_ACTIONS = ("steady", "volatile")
 CHAIN_ACTIONS = ("action0", "action1")
 GRID_ACTIONS = ("north", "south", "east", "west")
@@ -36,14 +36,18 @@ GRID_BLOCKS = {
     "detour": frozenset({(2, 2), (1, 3), (2, 3), (0, 2), (1, 0), (3, 1), (4, 3)}),
     "shortcut": frozenset({(1, 3), (2, 3), (0, 2), (1, 0), (3, 1), (4, 3)}),
 }
-GRID_ATTEMPTS = 80
-GRID_PROBES = 15
+GRID_ATTEMPTS = 250
+GRID_PROBES = 20
 GRID_MAX_STEPS = 25
+GRID_STEP_REWARD = 0.0
 
 
 def preset_options(candidate: str) -> dict:
     """Resolve a production preset and enforce continuous, no-VTE conditions."""
-    if candidate == "no_vte_ablation":
+    if candidate == "vte_depth_2":
+        options = load_config("integrated_default")
+        options["vte_rollout_depth"] = 2
+    elif candidate == "no_vte_ablation":
         options = load_config("integrated_default")
         options.update({
             "vte_lookahead": False,
@@ -251,7 +255,7 @@ class SpatialDetour:
                     and candidate not in self.blocked):
                 self.position = candidate
         reached = self.position == GRID_GOAL
-        reward = 1.0 if reached else -0.02
+        reward = 1.0 if reached else GRID_STEP_REWARD
         terminal = reached or self.steps >= GRID_MAX_STEPS
         return reward, terminal, reached
 

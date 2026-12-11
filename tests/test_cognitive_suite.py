@@ -5,6 +5,9 @@ from experiments.cognitive_suite import (
     CHAIN_ACTIONS,
     GRID_BLOCKS,
     GRID_GOAL,
+    GRID_ATTEMPTS,
+    GRID_PROBES,
+    GRID_STEP_REWARD,
     GRID_START,
     RISK_ACTIONS,
     CausalChain,
@@ -13,6 +16,7 @@ from experiments.cognitive_suite import (
     grid_shortest_path,
     preset_options,
     run_causal_chain,
+    _run_grid_phase,
 )
 
 
@@ -35,7 +39,7 @@ class _AlwaysActionZero:
 
 class CognitiveSuiteTests(unittest.TestCase):
     def test_production_candidates_and_continuous_vte_ablation_options(self):
-        self.assertEqual(CANDIDATES, ("integrated_default", "vte_referee", "no_vte_ablation"))
+        self.assertEqual(CANDIDATES, ("integrated_default", "vte_referee", "no_vte_ablation", "vte_depth_2"))
         self.assertTrue(preset_options("integrated_default")["ignore_terminal_flag"])
         ablation = preset_options("no_vte_ablation")
         self.assertTrue(ablation["ignore_terminal_flag"])
@@ -43,6 +47,9 @@ class CognitiveSuiteTests(unittest.TestCase):
         self.assertFalse(ablation["spiking_vte"])
         self.assertEqual(ablation["vte_value_gain"], 0.0)
         self.assertEqual(ablation["vte_change_gain"], 0.0)
+        depth_two = preset_options("vte_depth_2")
+        self.assertEqual(depth_two["vte_rollout_depth"], 2)
+        self.assertEqual(preset_options("integrated_default")["vte_rollout_depth"], 2)
 
     def test_risk_trap_has_stable_observation_and_expected_arm_returns(self):
         env = RiskRewardTrap(5)
@@ -63,11 +70,18 @@ class CognitiveSuiteTests(unittest.TestCase):
         self.assertEqual(CHAIN_ACTIONS, ("action0", "action1"))
 
     def test_grid_phases_have_eight_twelve_eight_step_optima(self):
+        self.assertEqual((GRID_ATTEMPTS, GRID_PROBES, GRID_STEP_REWARD), (250, 20, 0.0))
         self.assertEqual(grid_shortest_path(GRID_BLOCKS["baseline"]), 8)
         self.assertEqual(grid_shortest_path(GRID_BLOCKS["detour"]), 12)
         self.assertEqual(grid_shortest_path(GRID_BLOCKS["shortcut"]), 8)
         self.assertNotIn(GRID_START, GRID_BLOCKS["detour"])
         self.assertNotIn(GRID_GOAL, GRID_BLOCKS["detour"])
+
+    def test_spatial_phase_returns_frozen_probe_metrics(self):
+        metrics = _run_grid_phase(_AlwaysActionZero(), 17, "baseline", attempts=2, probes=3)
+        self.assertEqual(metrics["goal_rate"], 0.0)
+        self.assertIsNone(metrics["mean_steps_to_goal"])
+        self.assertEqual(metrics["shortcut_adoption_rate"], 0.0)
 
     def test_grid_observation_reports_location_and_visible_adjacent_walls(self):
         env = SpatialDetour("baseline")
@@ -76,6 +90,7 @@ class CognitiveSuiteTests(unittest.TestCase):
         self.assertIn("goal:4:4", observation)
         self.assertIn("wall:south", observation)
         self.assertIn("open:east", observation)
+        self.assertEqual(env.step("east"), (GRID_STEP_REWARD, False, False))
 
     def test_causal_probe_execution_does_not_call_episode_reset(self):
         brain = _AlwaysActionZero()

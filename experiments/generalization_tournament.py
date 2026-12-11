@@ -42,6 +42,7 @@ CANDIDATES = {
     "exp50_peak_drop_015_omissions_2": ("integrated_default", {
         "endogenous_peak_drop_threshold": 0.15, "endogenous_consecutive_omissions": 2,
     }),
+    "vte_depth_2": ("integrated_default", {"vte_rollout_depth": 2}),
     "baseline": ("baseline", {}),
     "inertia_64": ("biological_64", NO_CONTEXT),
     "inertia_512": ("biological_64", {**NO_CONTEXT, "synaptic_inertia": 512.0}),

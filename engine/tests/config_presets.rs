@@ -70,11 +70,13 @@ fn every_preset_matches_its_reference_config() {
     referee_local_tonic.ignore_terminal_flag = true;
     referee_local_tonic.endogenous_omission_threshold = 0.15;
     referee_local_tonic.endogenous_consecutive_omissions = 2;
+    referee_local_tonic.vte_rollout_depth = 2;
     let mut spiking_vte = referee_local_tonic.clone();
     spiking_vte.spiking_vte = true;
     spiking_vte.ignore_terminal_flag = false;
     spiking_vte.endogenous_omission_threshold = 0.0;
     spiking_vte.endogenous_consecutive_omissions = 0;
+    spiking_vte.vte_rollout_depth = 1;
     let mut autonomous_continuous = referee_local_tonic.clone();
     autonomous_continuous.ignore_terminal_flag = true;
     autonomous_continuous.endogenous_omission_threshold = 0.15;
@@ -107,6 +109,7 @@ fn every_preset_matches_its_reference_config() {
     decay985_depth1.endogenous_omission_threshold = 0.0;
     decay985_depth1.endogenous_consecutive_omissions = 0;
     decay985_depth1.vte_max_depth = 1;
+    decay985_depth1.vte_rollout_depth = 1;
 
     let mut expected = std::collections::BTreeMap::from([
         ("baseline.toml", baseline),

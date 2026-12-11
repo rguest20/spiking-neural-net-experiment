@@ -82,7 +82,7 @@ mod python {
             conjunction_fast_consolidation, sensory_memory, memory_action_reset, reward_td,
             td_discount, novelty_gain, novelty_value, frustration_gain, frustration_decay,
             frustration_mode, learned_memory_release, memory_keep_refresh, memory_release_scope,
-            local_gate_noise, vte_lookahead, spiking_vte, vte_max_depth, vte_value_gain, vte_change_gain, forward_model_rate,
+            local_gate_noise, vte_lookahead, spiking_vte, vte_max_depth, vte_rollout_depth, vte_value_gain, vte_change_gain, forward_model_rate,
             vte_habit_attenuation, tonic_motor_drive, subgoal_dopamine_gain,
         )
     }

@@ -30,6 +30,7 @@ fn spiking_config(seed: i128) -> Config {
     config.vte_value_gain = 0.0;
     config.vte_change_gain = 0.0;
     config.vte_max_depth = 6;
+    config.vte_rollout_depth = 6;
     config
 }
 
@@ -876,6 +877,7 @@ fn adaptive_sweep_reaches_a_learned_landmark_beyond_one_step() {
     let immediate = brain.vte_probe(0).unwrap();
     assert!(immediate.iter().all(|p| p.value.abs() < 0.05), "intermediate states must not already carry goal value: {immediate:?}");
     brain.vte_max_depth = 6;
+    brain.vte_rollout_depth = 6;
     let sweep = brain.vte_probe(0).unwrap();
     assert_eq!(sweep[0].depth, 2, "{sweep:?}");
     assert_eq!(sweep[0].value_depth, 2);
@@ -890,9 +892,33 @@ fn adaptive_sweep_reaches_a_learned_landmark_beyond_one_step() {
 }
 
 #[test]
+fn explicit_two_step_rollout_backs_up_only_a_confident_learned_chain() {
+    let mut brain = learned_chain(2);
+    brain.vte_max_depth = 6;
+    brain.vte_rollout_depth = 1;
+    let one_step = brain.vte_probe(0).unwrap();
+    assert_eq!(one_step[0].depth, 1, "depth one must retain the immediate outcome: {one_step:?}");
+    assert!(one_step[0].value.abs() < 0.05);
+
+    brain.vte_rollout_depth = 2;
+    let two_step = brain.vte_probe(0).unwrap();
+    assert_eq!(two_step[0].depth, 2, "the learned continuation should be evaluated: {two_step:?}");
+    assert_eq!(two_step[0].value_depth, 2);
+    assert!(two_step[0].value > one_step[0].value + 0.4, "{one_step:?} -> {two_step:?}");
+
+    let goal = fast_cell(&brain, "chain:2");
+    brain.lattice.prediction.as_mut().unwrap().forward.as_mut().unwrap()
+        .error_var.insert(goal, 1.0);
+    let uncertain = brain.vte_probe(0).unwrap();
+    assert_eq!(uncertain[0].stop_reason, "precision", "{uncertain:?}");
+    assert!(uncertain[0].value.abs() < 0.05, "low-precision downstream value must not be backed up: {uncertain:?}");
+}
+
+#[test]
 fn uncertain_downstream_assembly_cannot_back_up_a_distant_reward() {
     let mut brain = learned_chain(3);
     brain.vte_max_depth = 6;
+    brain.vte_rollout_depth = 6;
     let clean = brain.vte_probe(0).unwrap();
     assert_eq!(clean[0].depth, 3, "{clean:?}");
     assert!(clean[0].value > 0.4);
@@ -911,6 +937,7 @@ fn uncertain_downstream_assembly_cannot_back_up_a_distant_reward() {
 fn covert_sweeps_are_read_only_and_braked_first_steps_stop_immediately() {
     let mut brain = learned_chain(2);
     brain.vte_max_depth = 6;
+    brain.vte_rollout_depth = 6;
     let nodes = format!("{:?}", brain.lattice.nodes);
     let forward = forward_weights(&brain);
     let model = brain.lattice.prediction.as_ref().unwrap().forward.as_ref().unwrap().clone();
@@ -949,6 +976,7 @@ fn covert_sweeps_are_read_only_and_braked_first_steps_stop_immediately() {
 #[test]
 fn theta_depth_is_bounded_and_one_is_the_default() {
     assert_eq!(Config::default().vte_max_depth, 1);
+    assert_eq!(Config::default().vte_rollout_depth, 1);
     for depth in [0, 13, usize::MAX] {
         let mut config = vte_config(1);
         config.vte_max_depth = depth;
@@ -959,6 +987,16 @@ fn theta_depth_is_bounded_and_one_is_the_default() {
         config.vte_max_depth = depth;
         assert!(Brain::new(config).is_ok());
     }
+    for depth in [0, 13, usize::MAX] {
+        let mut config = vte_config(1);
+        config.vte_rollout_depth = depth;
+        assert!(Brain::new(config).is_err());
+    }
+    for depth in [1, 2, 12] {
+        let mut config = vte_config(1);
+        config.vte_rollout_depth = depth;
+        assert!(Brain::new(config).is_ok());
+    }
 }
 
 #[test]
@@ -966,6 +1004,7 @@ fn sweep_depth_bounds_a_confident_multi_state_cycle() {
     let mut brain = exploring(5);
     explore_loop(&mut brain, 400, None);
     brain.vte_max_depth = 6;
+    brain.vte_rollout_depth = 6;
     brain.sense(&state_a(), 0, false).unwrap();
     let predictions = brain.vte_probe(0).unwrap();
     assert_eq!(predictions[0].depth, 6, "{predictions:?}");
